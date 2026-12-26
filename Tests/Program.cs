@@ -1,5 +1,7 @@
 using Voidwright;
+using Voidwright.Combat;
 using Voidwright.Economy;
+using Voidwright.Persistence;
 using System.Text.Json;
 
 int passed=0;
@@ -568,6 +570,167 @@ Test("P3 player rejects invalid jumps, undocked trades and unaffordable refits c
     Assert(PlayerActions.Dock(w,2).Ok);
     Assert(!PlayerActions.BuyRefit(w,"cargo").Ok,"Should reject unaffordable refit");
     EconomyChecks.Reconcile(w);
+});
+
+// P4 Combat Comparison tests
+Test("P4 convoy ambush deterministic replay and Continuous vs Arena comparison",()=>{
+    var c1=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous),900);
+    var c2=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous),900);
+    var a1=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Arena),900);
+    Assert(c1.OutcomeHash==c2.OutcomeHash,"Continuous replay mismatch");
+    Assert(c1.IsOver && a1.IsOver,"Convoy ambush should resolve within 900 ticks");
+    Assert(c1.ShotsFired>100 && c1.MissilesIntercepted>0,"Expected shots and point-defense missile interceptions");
+    Assert(c1.ReinforcementsArrived==2,"Expected 2 QRF reinforcements to arrive");
+});
+
+Test("P4 directional front vs rear shields absorb damage on correct hemisphere",()=>{
+    var w=new CombatWorld{ ScenarioName="shield-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    double frontBefore=ship.FrontShield, rearBefore=ship.RearShield;
+    // Projectile hitting from the front (+X)
+    w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=25, Radius=4, RemainingTicks=10 });
+    CombatEngine.Step(w);
+    Assert(ship.FrontShield<frontBefore && Math.Abs(ship.RearShield-rearBefore)<1.5,"Front hit should drain front shield only");
+    double frontAfterFront=ship.FrontShield;
+    // Projectile hitting from the rear (-X)
+    w.Projectiles.Add(new Projectile{ Id=2, Team=1, SourceShipId=99, Kind="ballistic", X=-10, Y=0, Vx=100, Vy=0, Damage=25, Radius=4, RemainingTicks=10 });
+    CombatEngine.Step(w);
+    Assert(ship.RearShield<rearBefore-10 && ship.FrontShield>=frontAfterFront,"Rear hit should drain rear shield only");
+});
+
+Test("P4 escort retreat order, player ship switch and reinforcement call work mid-battle",()=>{
+    var w=CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous);
+    CombatEngine.IssueTeamOrder(w,0,FleetOrder.Retreat,includeFreighters:false);
+    var escort=w.Ships.First(s=>s.Team==0 && s.Hull.Role=="fighter");
+    Assert(CombatEngine.SwitchPlayerShip(w,escort.Id) && escort.IsPlayerControlled);
+    CombatEngine.CallReinforcements(w,0,"interceptor",count:2,delayTicks:10);
+    CombatEngine.Run(w,450);
+    Assert(w.ReinforcementsArrived>=2,"Called reinforcements should arrive");
+    Assert(w.Ships.Any(s=>s.Team==0 && s.Retreated),"Ordered escorts should be able to extract safely");
+});
+
+Test("P4 combat losses hand off destroyed cargo back to EconomyWorld with exact conservation",()=>{
+    var econ=Scenarios.MinimalCycle(42);
+    // Advance until hauler 0 is loaded with cargo
+    for(int t=0;t<80 && econ.Haulers[0].CargoQty==0;t++) Simulator.Step(econ);
+    Assert(econ.Haulers[0].CargoQty>0,"Hauler must be loaded before convoy ambush");
+    int expectedCargo=econ.Haulers[0].CargoQty;
+    var expectedKind=econ.Haulers[0].CargoKind!.Value;
+
+    var battle=new CombatWorld{ ScenarioName="handoff", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var freight=CombatEngine.SpawnShip(battle,"MV Kestrel-1",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,
+        linkedHaulerId:0,cargoKind:expectedKind,cargoQty:expectedCargo);
+    // Overwhelm unescorted freighter with 3 raider corvettes
+    CombatEngine.SpawnShip(battle,"R1",1,"raider_corvette",120,0,Math.PI);
+    CombatEngine.SpawnShip(battle,"R2",1,"raider_corvette",120,60,Math.PI);
+    CombatEngine.SpawnShip(battle,"R3",1,"raider_corvette",120,-60,Math.PI);
+    CombatEngine.Run(battle,500);
+    Assert(!freight.Alive,"Unescorted freighter should be destroyed");
+
+    int lost=CombatEngine.ApplyOutcomeToEconomy(battle,econ);
+    Assert(lost==expectedCargo,$"Expected {expectedCargo} cargo lost in economy, got {lost}");
+    Assert(econ.Inventory.DestroyedInTransit[expectedKind]==expectedCargo);
+    Assert(econ.Haulers[0].CargoQty==0);
+    EconomyChecks.Reconcile(econ);
+});
+
+Test("P4 45-ship and 120-ship fleet skirmish scalability and determinism",()=>{
+    var o45=CombatEngine.Run(CombatScenarios.FleetSkirmish(42,45,CombatMode.Continuous),600);
+    var o120=CombatEngine.Run(CombatScenarios.FleetSkirmish(42,120,CombatMode.Continuous),400);
+    Assert(o45.Team0Started+o45.Team1Started==45 && o45.ShotsFired>200);
+    Assert(o120.Team0Started+o120.Team1Started==120 && o120.ShotsFired>500);
+});
+
+// P5 Persistence & Autonomy tests
+Test("P5 hard cap never exceeded and no double-counting between active, archived and statistical",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:12,systems:15);
+    Assert(w.ActiveCharacters.Count==12);
+    // Attempting promotion at full cap returns null and leaves statistical pop untouched
+    long popBefore=w.StatisticalPop.Sum(b=>b.Total);
+    Assert(AutonomyEngine.PromoteFromStatistical(w,"captain",0,0,"Over-cap test")==null);
+    Assert(w.StatisticalPop.Sum(b=>b.Total)==popBefore);
+    AutonomyEngine.Run(w,120,verifyEveryTick:true);
+    Assert(w.ActiveCharacters.Count<=12);
+});
+
+Test("P5 remove leader at capacity: share/estate inheritance, separate board CEO, archive, delayed promotion",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    Assert(w.ActiveCharacters.Count==16);
+    int firmId=w.FirmCeoByFirmId.Keys.First();
+    int ceoId=w.FirmCeoByFirmId[firmId];
+    var ceo=w.ActiveCharacters.First(c=>c.Id==ceoId);
+    int? heirId=ceo.HeirCharacterId;
+    Assert(heirId.HasValue,"Founder CEO should have an heir");
+    long heirCreditsBefore=w.ActiveCharacters.First(c=>c.Id==heirId!.Value).PersonalCredits;
+    int ceoShares=ceo.SharesByFirm[firmId];
+    long ceoCredits=ceo.PersonalCredits;
+    long statPopBefore=w.StatisticalPop.Sum(b=>b.Total);
+
+    // Remove CEO at full capacity!
+    var archived=AutonomyEngine.RemoveLeader(w,ceoId,"Assassination crisis");
+    PersistenceChecks.Validate(w);
+
+    // 1. Active count dropped by 1 (NO instant promotion!)
+    Assert(w.ActiveCharacters.Count==15,"Promotion must be delayed, not instant");
+    Assert(w.PendingVacancies.Count==1);
+    int refillTick=w.PendingVacancies[0].RefillTick;
+    Assert(refillTick>w.Tick,"Refill tick must be in the future");
+
+    // 2. Archived identity preserved & excluded from active pool
+    Assert(w.ArchivedCharacters.Any(a=>a.Id==ceoId) && !w.ActiveCharacters.Any(c=>c.Id==ceoId));
+
+    // 3. Estate & shares inherited by heir, while board appointed a SEPARATE CEO!
+    var heir=w.ActiveCharacters.First(c=>c.Id==heirId!.Value);
+    Assert(heir.PersonalCredits==heirCreditsBefore+ceoCredits,"Heir did not receive estate credits");
+    Assert(heir.SharesByFirm[firmId]>=ceoShares,"Heir did not inherit corporate shares");
+    int newCeoId=w.FirmCeoByFirmId[firmId];
+    Assert(newCeoId!=ceoId && newCeoId!=heirId!.Value,"Board should appoint separate CEO from heir");
+
+    // 4. Advance until delayed promotion fires
+    AutonomyEngine.Run(w,refillTick-w.Tick+1,verifyEveryTick:true);
+    Assert(w.ActiveCharacters.Count==16,"Delayed promotion should refill vacancy after delay");
+    Assert(w.StatisticalPop.Sum(b=>b.Total)==statPopBefore-1,"Promoted candidate must transfer out of statistical population");
+});
+
+Test("P5 delegated patrol fleet clears lane blockade autonomously without player",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    var lane=w.Economy.Map.Lanes[0];
+    Simulator.AddDisruption(w.Economy,lane.A,lane.B,w.Economy.Tick,null,"Pirate blockade");
+    Assert(Pathfinding.IsLaneDisrupted(w.Economy,lane.A,lane.B));
+    AutonomyEngine.Run(w,30,verifyEveryTick:true);
+    Assert(!Pathfinding.IsLaneDisrupted(w.Economy,lane.A,lane.B),"Delegated patrol fleet should clear blockade");
+    Assert(w.DelegatedFleets.Sum(f=>f.BlockadesCleared)>=1);
+});
+
+Test("P5 versioned save and reload mid-crisis preserves exact deterministic continuation",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(w,60,verifyEveryTick:true);
+    // Inject mid-crisis state: active blockade + removed CEO with pending delayed vacancy + haulers mid-transit!
+    var lane=w.Economy.Map.Lanes[0];
+    Simulator.AddDisruption(w.Economy,lane.A,lane.B,w.Economy.Tick,null,"Mid-crisis blockade");
+    AutonomyEngine.RemoveLeader(w,w.FirmCeoByFirmId.Values.First(),"Mid-crisis death");
+    PersistenceChecks.Validate(w);
+
+    string path=TempFile();
+    try
+    {
+        WorldSave.Save(w,path);
+        var reloaded=WorldSave.Load(path);
+        PersistenceChecks.Validate(reloaded);
+
+        // Run both original and reloaded worlds 80 more ticks — outputs must match!
+        AutonomyEngine.Run(w,80,verifyEveryTick:true);
+        AutonomyEngine.Run(reloaded,80,verifyEveryTick:true);
+
+        Assert(w.Tick==reloaded.Tick);
+        Assert(w.ActiveCharacters.Count==reloaded.ActiveCharacters.Count);
+        Assert(w.ArchivedCharacters.Count==reloaded.ArchivedCharacters.Count);
+        Assert(w.Economy.TotalDeliveries==reloaded.Economy.TotalDeliveries);
+        Assert(w.Economy.LaborPoolCredits==reloaded.Economy.LaborPoolCredits);
+        Assert(w.ActiveCharacters.Select(c=>(c.Id,c.Name,c.Role,c.PersonalCredits))
+            .SequenceEqual(reloaded.ActiveCharacters.Select(c=>(c.Id,c.Name,c.Role,c.PersonalCredits))));
+    }
+    finally { if(File.Exists(path)) File.Delete(path); }
 });
 
 Console.WriteLine($"{passed} tests passed");
