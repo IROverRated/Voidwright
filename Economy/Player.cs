@@ -1,0 +1,370 @@
+namespace Voidwright.Economy;
+
+public sealed record RefitUpgrade(string Slot, int Tier, string Name, int Cost, string Summary);
+
+public sealed class PlayerJob
+{
+    public int Id { get; init; }
+    public int DestStationId { get; init; }
+    public string DestStationName { get; init; } = "";
+    public int DestSystemId { get; init; }
+    public Commodity Commodity { get; init; }
+    public int Quantity { get; init; }
+    public int Delivered { get; set; }
+    public long BonusCredits { get; init; }
+    public int AcceptedTick { get; set; }
+    public int DeadlineTick { get; init; }
+    public bool IsUrgentShortage { get; init; }
+    public bool Completed { get; set; }
+}
+
+public sealed class PlayerShip
+{
+    public int FirmId { get; init; }
+    public string ShipName { get; init; } = "MV Wayfarer";
+    public string HullName { get; init; } = "Kestrel Light Freighter";
+    public int CurrentSystemId { get; set; }
+    public int? DockedStationId { get; set; }
+    public Dictionary<Commodity, int> Cargo { get; } = new();
+    public int CargoCapacity { get; set; } = 16;
+    public int Fuel { get; set; } = 60;
+    public int FuelCapacity { get; set; } = 70;
+    public double CruiseSpeed { get; set; } = 55.0;
+    public double ThrustAccel { get; set; } = 260.0;
+    public double TurnSpeed { get; set; } = 3.2;
+    public int CargoTier { get; set; } = 1;
+    public int EngineTier { get; set; } = 1;
+    public int FuelTankTier { get; set; } = 1;
+    public PlayerJob? ActiveJob { get; set; }
+    public int JobsCompleted { get; set; }
+    public int TradesCompleted { get; set; }
+    public int JumpsCompleted { get; set; }
+    public List<string> Log { get; } = new();
+
+    public int GetCargo(Commodity c) => Cargo.GetValueOrDefault(c);
+    public int CargoUsed => Cargo.Values.Sum();
+    public int CargoFree => Math.Max(0, CargoCapacity - CargoUsed);
+
+    public void AddLog(int tick, string msg)
+    {
+        Log.Add($"[t={tick}] {msg}");
+        if (Log.Count > 30) Log.RemoveAt(0);
+    }
+}
+
+public static class PlayerActions
+{
+    static readonly RefitUpgrade[] Upgrades =
+    [
+        new("cargo", 2, "Expanded Cargo Bay", 1600, "Cargo capacity 16 -> 28"),
+        new("cargo", 3, "Heavy Freighter Hold", 3600, "Cargo capacity 28 -> 44"),
+        new("engine", 2, "Vector Thrusters", 1400, "Speed 55 -> 80, Accel +35%"),
+        new("engine", 3, "Overdrive Thrusters", 3200, "Speed 80 -> 110, Accel +70%"),
+        new("fuel", 2, "Long-Range Fuel Tanks", 1100, "Fuel capacity 70 -> 110"),
+        new("fuel", 3, "Cryo Auxiliary Tanks", 2500, "Fuel capacity 110 -> 160")
+    ];
+
+    public static PlayerShip EnablePlayer(EconomyWorld world, string captainName = "Independent Captain", long startingCredits = 3500)
+    {
+        if (world.Player != null) return world.Player;
+
+        var firm = new Firm
+        {
+            Id = world.Firms.Count,
+            Name = captainName,
+            Kind = "player",
+            Credits = startingCredits
+        };
+        world.Firms.Add(firm);
+        world.InitialTotalCredits += startingCredits;
+
+        // Start docked at the primary refinery or first available station
+        var startStation = world.Stations.FirstOrDefault(st => st.Role == "refinery") ?? world.Stations[0];
+        var ship = new PlayerShip
+        {
+            FirmId = firm.Id,
+            CurrentSystemId = startStation.SystemId,
+            DockedStationId = startStation.Id,
+            Fuel = 60,
+            FuelCapacity = 70,
+            CargoCapacity = 16
+        };
+        world.Inventory.Founding[Commodity.Fuel] += ship.Fuel;
+        ship.AddLog(world.Tick, $"Commissioned {ship.ShipName} ({ship.HullName}) docked at {startStation.Name} with {startingCredits} cr.");
+        world.Player = ship;
+        Pricing.RefreshQuotes(world);
+        EconomyChecks.Reconcile(world);
+        return ship;
+    }
+
+    public static Firm GetPlayerFirm(EconomyWorld world)
+    {
+        if (world.Player == null) throw new InvalidOperationException("Player is not enabled in this world.");
+        return world.GetFirm(world.Player.FirmId);
+    }
+
+    public static (bool Ok, string Message) Dock(EconomyWorld world, int stationId)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        var st = world.GetStation(stationId);
+        if (st.SystemId != p.CurrentSystemId)
+            return (false, $"{st.Name} is not in the current system.");
+        p.DockedStationId = stationId;
+        p.AddLog(world.Tick, $"Docked at {st.Name}.");
+        return (true, $"Docked at {st.Name}.");
+    }
+
+    public static void Undock(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null || !p.DockedStationId.HasValue) return;
+        string name = world.GetStation(p.DockedStationId.Value).Name;
+        p.DockedStationId = null;
+        p.AddLog(world.Tick, $"Undocked from {name}.");
+    }
+
+    public static int JumpFuelCost(EconomyWorld world, int fromSys, int toSys)
+    {
+        double dist = Pathfinding.Distance(world.Map, fromSys, toSys);
+        return Math.Max(1, (int)Math.Ceiling(dist * world.FuelUnitsPerDistance));
+    }
+
+    public static (bool Ok, string Message) JumpToSystem(EconomyWorld world, int targetSystemId)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (targetSystemId == p.CurrentSystemId)
+            return (false, "Already in that system.");
+        bool hasLane = world.Map.Lanes.Any(l =>
+            (l.A == p.CurrentSystemId && l.B == targetSystemId) ||
+            (l.B == p.CurrentSystemId && l.A == targetSystemId));
+        if (!hasLane)
+            return (false, "No hyperlane connects to that system.");
+        if (Pathfinding.IsLaneDisrupted(world, p.CurrentSystemId, targetSystemId))
+            return (false, "Hyperlane is currently blockaded / disrupted!");
+
+        int fuelCost = JumpFuelCost(world, p.CurrentSystemId, targetSystemId);
+        if (p.Fuel < fuelCost)
+            return (false, $"Insufficient fuel: need {fuelCost}, have {p.Fuel}.");
+
+        p.DockedStationId = null;
+        p.Fuel -= fuelCost;
+        world.Inventory.ConsumedByDemand[Commodity.Fuel] += fuelCost;
+        p.CurrentSystemId = targetSystemId;
+        p.JumpsCompleted++;
+        string sysName = string.IsNullOrEmpty(world.Map.Systems[targetSystemId].Name)
+            ? $"VW-{targetSystemId:D5}"
+            : world.Map.Systems[targetSystemId].Name;
+        p.AddLog(world.Tick, $"Jumped to {sysName} (-{fuelCost} Fuel).");
+        return (true, $"Arrived in {sysName} (-{fuelCost} Fuel).");
+    }
+
+    public static int GetStationSellPrice(Station st, Commodity c) =>
+        Pricing.SellPrice(c, st.GetStock(c), st.GetCapacity(c));
+
+    public static int GetStationBuyPrice(Station st, Commodity c)
+    {
+        var existing = st.Quotes.FirstOrDefault(q => !q.IsSell && q.Commodity == c);
+        if (existing != null) return existing.UnitPrice;
+        bool starved = st.Production.Any(r => r.Status.StartsWith("Missing", StringComparison.Ordinal))
+            || st.Demands.Any(d => d.Commodity == c && d.Status.StartsWith("Shortage", StringComparison.Ordinal));
+        int target = st.Demands.FirstOrDefault(d => d.Commodity == c)?.TargetStock
+            ?? Math.Max(20, st.GetCapacity(c) / 2);
+        return Pricing.BuyPrice(c, st.GetStock(c), target, starved);
+    }
+
+    public static (bool Ok, string Message) BuyCommodity(EconomyWorld world, Commodity c, int requestedQty)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to trade.");
+        if (requestedQty <= 0) return (false, "Quantity must be positive.");
+
+        var st = world.GetStation(p.DockedStationId.Value);
+        int avail = st.AvailableToSell(c);
+        if (avail <= 0) return (false, $"{st.Name} has no available {c} to sell.");
+        if (p.CargoFree <= 0) return (false, "Cargo hold is full.");
+
+        int unitPrice = GetStationSellPrice(st, c);
+        var playerFirm = world.GetFirm(p.FirmId);
+        int afford = (int)Math.Min(int.MaxValue, playerFirm.Credits / Math.Max(1, unitPrice));
+        int qty = Math.Min(requestedQty, Math.Min(avail, Math.Min(p.CargoFree, afford)));
+        if (qty <= 0) return (false, $"Insufficient credits for {c} ({unitPrice} cr/unit).");
+
+        long total = (long)qty * unitPrice;
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, total, $"{p.ShipName} bought {qty} {c} at {st.Name}"))
+            return (false, "Credit transfer failed.");
+
+        st.Stock[c] = st.GetStock(c) - qty;
+        p.Cargo[c] = p.GetCargo(c) + qty;
+        p.TradesCompleted++;
+        Pricing.RefreshQuotes(world);
+        p.AddLog(world.Tick, $"Bought {qty} {c} at {st.Name} for {total} cr ({unitPrice}/u).");
+        return (true, $"Bought {qty} {c} for {total} cr.");
+    }
+
+    public static (bool Ok, string Message) SellCommodity(EconomyWorld world, Commodity c, int requestedQty)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to trade.");
+        if (requestedQty <= 0) return (false, "Quantity must be positive.");
+
+        int onBoard = p.GetCargo(c);
+        if (onBoard <= 0) return (false, $"No {c} in cargo hold.");
+
+        var st = world.GetStation(p.DockedStationId.Value);
+        int space = st.AvailableSpace(c);
+        if (space <= 0) return (false, $"{st.Name} has no storage space for {c}.");
+
+        // Stations only buy goods they have capacity configured for
+        int unitPrice = GetStationBuyPrice(st, c);
+        long buyerAvailCash = Simulator.AvailableCash(world, st.OwnerFirmId);
+        int afford = (int)Math.Min(int.MaxValue, buyerAvailCash / Math.Max(1, unitPrice));
+        int qty = Math.Min(requestedQty, Math.Min(onBoard, Math.Min(space, afford)));
+        if (qty <= 0) return (false, $"{st.Name} cannot currently afford {c}.");
+
+        long total = (long)qty * unitPrice;
+        if (!Simulator.TryTransfer(world, st.OwnerFirmId, p.FirmId, total, $"{p.ShipName} sold {qty} {c} to {st.Name}"))
+            return (false, "Buyer payment failed.");
+
+        p.Cargo[c] = onBoard - qty;
+        if (p.Cargo[c] == 0) p.Cargo.Remove(c);
+        st.Stock[c] = st.GetStock(c) + qty;
+        p.TradesCompleted++;
+        Pricing.RefreshQuotes(world);
+
+        string bonusNote = "";
+        if (p.ActiveJob is PlayerJob job && !job.Completed && job.DestStationId == st.Id && job.Commodity == c)
+        {
+            job.Delivered += qty;
+            if (job.Delivered >= job.Quantity)
+            {
+                job.Completed = true;
+                long bonus = Math.Min(job.BonusCredits, Simulator.AvailableCash(world, st.OwnerFirmId));
+                if (bonus > 0)
+                    Simulator.TryTransfer(world, st.OwnerFirmId, p.FirmId, bonus, $"{p.ShipName} contract bonus at {st.Name}");
+                p.JobsCompleted++;
+                p.ActiveJob = null;
+                bonusNote = $" + {bonus} cr contract bonus!";
+                world.Events.Add(new SimEvent(world.Tick, "PlayerContractComplete", $"{p.ShipName} completed {job.Quantity} {c} delivery to {st.Name}."));
+            }
+        }
+
+        p.AddLog(world.Tick, $"Sold {qty} {c} to {st.Name} for {total} cr ({unitPrice}/u){bonusNote}");
+        return (true, $"Sold {qty} {c} for {total} cr{bonusNote}");
+    }
+
+    public static (bool Ok, string Message) Refuel(EconomyWorld world, int requestedQty)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked to refuel.");
+        int needed = p.FuelCapacity - p.Fuel;
+        if (needed <= 0) return (false, "Fuel tanks are already full.");
+
+        var st = world.GetStation(p.DockedStationId.Value);
+        int avail = st.AvailableToSell(Commodity.Fuel);
+        if (avail <= 0) return (false, $"{st.Name} has no Fuel available.");
+
+        int price = GetStationSellPrice(st, Commodity.Fuel);
+        var playerFirm = world.GetFirm(p.FirmId);
+        int afford = (int)Math.Min(int.MaxValue, playerFirm.Credits / Math.Max(1, price));
+        int qty = Math.Min(requestedQty > 0 ? requestedQty : needed, Math.Min(needed, Math.Min(avail, afford)));
+        if (qty <= 0) return (false, $"Insufficient credits for Fuel ({price} cr/u).");
+
+        long total = (long)qty * price;
+        Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, total, $"{p.ShipName} refueled {qty} at {st.Name}");
+        st.Stock[Commodity.Fuel] = st.GetStock(Commodity.Fuel) - qty;
+        p.Fuel += qty;
+        Pricing.RefreshQuotes(world);
+        p.AddLog(world.Tick, $"Refueled +{qty} Fuel at {st.Name} for {total} cr.");
+        return (true, $"Refueled +{qty} Fuel for {total} cr.");
+    }
+
+    public static List<PlayerJob> GetAvailableJobs(EconomyWorld world)
+    {
+        var jobs = new List<PlayerJob>();
+        int nextId = 1;
+        foreach (var st in world.Stations)
+        {
+            foreach (var q in st.Quotes.Where(x => !x.IsSell))
+            {
+                bool urgent = st.Production.Any(r => r.Status.StartsWith("Missing", StringComparison.Ordinal)
+                    && r.Inputs.Any(i => i.Commodity == q.Commodity))
+                    || st.Demands.Any(d => d.Commodity == q.Commodity && d.Status.StartsWith("Shortage", StringComparison.Ordinal));
+                int qty = Math.Clamp(q.AvailableQty, 4, 16);
+                long bonus = (long)Math.Round(qty * CommodityCatalog.BasePrice(q.Commodity) * (urgent ? 0.55 : 0.25));
+                jobs.Add(new PlayerJob
+                {
+                    Id = nextId++,
+                    DestStationId = st.Id,
+                    DestStationName = st.Name,
+                    DestSystemId = st.SystemId,
+                    Commodity = q.Commodity,
+                    Quantity = qty,
+                    BonusCredits = Math.Max(40, bonus),
+                    DeadlineTick = world.Tick + 120,
+                    IsUrgentShortage = urgent
+                });
+            }
+        }
+        return jobs.OrderByDescending(j => j.IsUrgentShortage)
+                   .ThenByDescending(j => j.BonusCredits)
+                   .Take(6)
+                   .ToList();
+    }
+
+    public static (bool Ok, string Message) AcceptJob(EconomyWorld world, PlayerJob job)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (p.ActiveJob != null) return (false, "Already carrying an active delivery contract.");
+        job.AcceptedTick = world.Tick;
+        p.ActiveJob = job;
+        string tag = job.IsUrgentShortage ? "URGENT " : "";
+        p.AddLog(world.Tick, $"Accepted {tag}contract: deliver {job.Quantity} {job.Commodity} to {job.DestStationName} (+{job.BonusCredits} cr bonus).");
+        return (true, $"Accepted contract to {job.DestStationName}.");
+    }
+
+    public static RefitUpgrade? GetNextRefit(PlayerShip p, string slot)
+    {
+        int nextTier = slot switch
+        {
+            "cargo" => p.CargoTier + 1,
+            "engine" => p.EngineTier + 1,
+            "fuel" => p.FuelTankTier + 1,
+            _ => -1
+        };
+        return Upgrades.FirstOrDefault(u => u.Slot == slot && u.Tier == nextTier);
+    }
+
+    public static (bool Ok, string Message) BuyRefit(EconomyWorld world, string slot)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to refit.");
+        var upgrade = GetNextRefit(p, slot);
+        if (upgrade == null) return (false, $"Slot '{slot}' is already at maximum tier.");
+
+        var playerFirm = world.GetFirm(p.FirmId);
+        if (playerFirm.Credits < upgrade.Cost)
+            return (false, $"Need {upgrade.Cost} cr for {upgrade.Name} (have {playerFirm.Credits} cr).");
+
+        var st = world.GetStation(p.DockedStationId.Value);
+        Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, upgrade.Cost, $"{p.ShipName} refit: {upgrade.Name}");
+
+        switch (slot)
+        {
+            case "cargo":
+                p.CargoTier = upgrade.Tier;
+                p.CargoCapacity = upgrade.Tier == 2 ? 28 : 44;
+                break;
+            case "engine":
+                p.EngineTier = upgrade.Tier;
+                p.CruiseSpeed = upgrade.Tier == 2 ? 80.0 : 110.0;
+                p.ThrustAccel = upgrade.Tier == 2 ? 350.0 : 440.0;
+                break;
+            case "fuel":
+                p.FuelTankTier = upgrade.Tier;
+                p.FuelCapacity = upgrade.Tier == 2 ? 110 : 160;
+                break;
+        }
+        p.AddLog(world.Tick, $"Installed {upgrade.Name} at {st.Name} (-{upgrade.Cost} cr).");
+        return (true, $"Installed {upgrade.Name}!");
+    }
+}

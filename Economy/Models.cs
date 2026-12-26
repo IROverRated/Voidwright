@@ -193,6 +193,7 @@ public sealed class EconomyWorld
     public List<Firm> Firms { get; } = new();
     public List<Station> Stations { get; } = new();
     public List<Hauler> Haulers { get; } = new();
+    public PlayerShip? Player { get; set; }
     public List<RouteDisruption> Disruptions { get; } = new();
     public CommodityLedger Inventory { get; } = new();
     public List<LedgerEntry> MoneyLedger { get; } = new();

@@ -77,6 +77,19 @@ public static class EconomyChecks
                 if (h.CargoKind == com) onHand += h.CargoQty;
                 if (com == Commodity.Fuel) onHand += h.Fuel;
             }
+            if (world.Player != null)
+            {
+                int pQty = world.Player.GetCargo(com);
+                if (pQty < 0)
+                    throw new InvalidDataException($"Negative player cargo for {com}: {pQty}.");
+                onHand += pQty;
+                if (com == Commodity.Fuel)
+                {
+                    if (world.Player.Fuel < 0 || world.Player.Fuel > world.Player.FuelCapacity)
+                        throw new InvalidDataException($"Invalid player fuel: {world.Player.Fuel}/{world.Player.FuelCapacity}.");
+                    onHand += world.Player.Fuel;
+                }
+            }
             long expected = world.Inventory.Founding[com]
                 + world.Inventory.Extracted[com]
                 + world.Inventory.Produced[com]
