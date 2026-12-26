@@ -1,10 +1,5 @@
 namespace Voidwright;
 
-public record Settings(int Seed=42,int Systems=500,string Shape="spiral",double Spacing=12,int Arms=4);
-public record Star(int Id,double X,double Y,string Type,int Planets,int Ore);
-public record Lane(int A,int B);
-public record Map(int Version, Settings Settings, Star[] Stars, Lane[] Lanes);
-
 public static class Generator
 {
     // Stable SplitMix64 streams. Stellar attributes never consume placement draws.
@@ -25,8 +20,8 @@ public static class Generator
            s.Shape is not ("spiral" or "ellipse") || !(s.Spacing is >=1 and <=500))
             throw new ArgumentException("Use 1..10000 systems, 1..12 arms, spiral or ellipse, spacing 1..500.");
         var rng = new Stream64((uint)s.Seed);
-        var stars = new List<Star>();
-        var grid = new Dictionary<(int,int),List<Star>>();
+        var stars = new List<StarSystem>();
+        var grid = new Dictionary<(int,int),List<StarSystem>>();
         bool Clear(int cx,int cy,double x,double y)
         {
             for(int i=cx-1;i<=cx+1;i++)
@@ -48,16 +43,16 @@ public static class Generator
             if(!Clear(key.Item1,key.Item2,x,y)) continue;
             int id=stars.Count;
             var attr=new Stream64(((ulong)(id+1)<<32)|(uint)s.Seed);
-            var star=new Star(id,x,y,"MMMMMKKGFA"[ (int)(attr.Next()*10) ].ToString(),(int)(attr.Next()*11),(int)(attr.Next()*101));
+            var star=new StarSystem(id,x,y,[new Star("MMMMMKKGFA"[ (int)(attr.Next()*10) ].ToString())],(int)(attr.Next()*11),(int)(attr.Next()*101));
             stars.Add(star);
             if(!grid.TryGetValue(key,out var list)) grid[key]=list=new();
             list.Add(star);
         }
-        return new(1,s,stars.ToArray(),Connect(stars));
+        return new(Map.CurrentVersion,s,stars.ToArray(),Connect(stars),[],[]);
     }
 
     // Dense Prim with nearest-neighbour shortcuts. Linear storage, quadratic time.
-    static Lane[] Connect(List<Star> stars)
+    static Lane[] Connect(List<StarSystem> stars)
     {
         int n=stars.Count, current=0;
         var used=new bool[n];

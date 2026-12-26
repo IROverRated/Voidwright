@@ -5,16 +5,16 @@ public static class Checks
     public static void Validate(Map map)
     {
         int n=map.Settings.Systems;
-        if(map.Version!=1 || map.Stars.Length!=n || n is <1 or >10000) throw new InvalidDataException("Invalid header");
+        if(map.Version!=Map.CurrentVersion || map.Systems.Length!=n || n is <1 or >10000) throw new InvalidDataException("Invalid header");
         var graph=Enumerable.Range(0,n).Select(_=>new List<int>()).ToArray();
         for(int i=0;i<n;i++)
         {
-            var a=map.Stars[i];
+            var a=map.Systems[i];
             if(a.Id!=i || !(a.X*a.X+a.Y*a.Y<=1000000.01) || a.Ore is <0 or >100 || a.Planets is <0 or >10)
                 throw new InvalidDataException($"Invalid system {i}");
             for(int j=0;j<i;j++)
             {
-                var b=map.Stars[j];
+                var b=map.Systems[j];
                 if((a.X-b.X)*(a.X-b.X)+(a.Y-b.Y)*(a.Y-b.Y)<Math.Pow(map.Settings.Spacing,2))
                     throw new InvalidDataException($"Spacing violation {i}/{j}");
             }

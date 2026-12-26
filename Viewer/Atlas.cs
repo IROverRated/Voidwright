@@ -16,7 +16,7 @@ public partial class Atlas : Node2D
     Vector2 Size=>GetViewportRect().Size;
     Vector2 Center=>new((Size.X+270)/2,Size.Y/2);
     float ScaleFactor=>Math.Min(Size.X-300,Size.Y-120)/2000*zoom;
-    Vector2 Pos(Star s)=>Center+pan+new Vector2((float)s.X,(float)s.Y)*ScaleFactor;
+    Vector2 Pos(StarSystem s)=>Center+pan+new Vector2((float)s.X,(float)s.Y)*ScaleFactor;
 
     public override void _Ready()
     {
@@ -64,7 +64,7 @@ public partial class Atlas : Node2D
         {
             if(map==null) throw new Exception("Generation failed");
             Checks.Validate(map);
-            GD.Print($"Atlas OK {map.Stars.Length} stars / {map.Lanes.Length} lanes");
+            GD.Print($"Atlas OK {map.Systems.Length} stars / {map.Lanes.Length} lanes");
         }
     }
     void Fit(){pan=Vector2.Zero;zoom=1;QueueRedraw();}
@@ -95,10 +95,10 @@ public partial class Atlas : Node2D
             }
             if(b.ButtonIndex==MouseButton.Left)
             {
-                var s=map.Stars.MinBy(t=>Pos(t).DistanceSquaredTo(b.Position))!;
+                var s=map.Systems.MinBy(t=>Pos(t).DistanceSquaredTo(b.Position))!;
                 if(Pos(s).DistanceTo(b.Position)>14) return;
                 selected=s.Id;
-                info.Text=$"VW-{s.Id:D5}    /    Class {s.Type}\nPlanets   {s.Planets}\nOre index   {s.Ore}/100\nRoutes   {map.Lanes.Count(l=>l.A==s.Id || l.B==s.Id)}\nX {s.X:F1}    Y {s.Y:F1}";
+                info.Text=$"VW-{s.Id:D5}    /    Class {s.Stars[0].Type}\nPlanets   {s.Planets}\nOre index   {s.Ore}/100\nRoutes   {map.Lanes.Count(l=>l.A==s.Id || l.B==s.Id)}\nX {s.X:F1}    Y {s.Y:F1}";
             }
         }
         else return;
@@ -110,19 +110,19 @@ public partial class Atlas : Node2D
         if(lanes) foreach(var e in map.Lanes)
         {
             bool active=e.A==selected || e.B==selected;
-            DrawLine(Pos(map.Stars[e.A]),Pos(map.Stars[e.B]),active?mint:new Color("294160"),active?2:1,true);
+            DrawLine(Pos(map.Systems[e.A]),Pos(map.Systems[e.B]),active?mint:new Color("294160"),active?2:1,true);
         }
-        foreach(var s in map.Stars)
+        foreach(var s in map.Systems)
         {
             Vector2 p=Pos(s);
             if(!GetViewportRect().HasPoint(p)) continue;
-            Color c=s.Type switch{"M"=>new("ff997a"),"K"=>new("ffcb85"),"A"=>new("95ceff"),_=>pale};
-            float r=Math.Clamp(45f/MathF.Sqrt(map.Stars.Length)*MathF.Sqrt(zoom),1.3f,5f);
+            Color c=s.Stars[0].Type switch{"M"=>new("ff997a"),"K"=>new("ffcb85"),"A"=>new("95ceff"),_=>pale};
+            float r=Math.Clamp(45f/MathF.Sqrt(map.Systems.Length)*MathF.Sqrt(zoom),1.3f,5f);
             DrawCircle(p,r*2.3f,new Color(c,.13f));
             DrawCircle(p,r,c);
             if(s.Id==selected) DrawArc(p,11,0,Mathf.Tau,36,mint,2,true);
         }
-        DrawString(ThemeDB.FallbackFont,new(296,34),$"SEED {map.Settings.Seed}     /     {map.Stars.Length:N0} SYSTEMS     /     {map.Lanes.Length:N0} LANES",fontSize:15,modulate:mint);
+        DrawString(ThemeDB.FallbackFont,new(296,34),$"SEED {map.Settings.Seed}     /     {map.Systems.Length:N0} SYSTEMS     /     {map.Lanes.Length:N0} LANES",fontSize:15,modulate:mint);
         DrawString(ThemeDB.FallbackFont,new(296,Size.Y-22),"Wheel to zoom     ·     Right-drag to pan     ·     Click a star to inspect",fontSize:15,modulate:dim);
     }
 }
