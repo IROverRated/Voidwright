@@ -1,10 +1,12 @@
 using Godot;
 using Voidwright;
+using Voidwright.Combat;
 using Voidwright.Economy;
+using Voidwright.Persistence;
 using System.Globalization;
 using System.Text;
 
-public enum AppMode { Lab, Observatory, Voyage }
+public enum AppMode { Lab, Observatory, Voyage, Combat, World }
 
 public partial class Atlas : Node2D
 {
@@ -12,9 +14,9 @@ public partial class Atlas : Node2D
     const float RightWidth = 296f;
 
     AppMode mode = AppMode.Lab;
-    Button? btnLab, btnObs, btnVoy;
-    VBoxContainer? labGroup, obsGroup, voyageGroup;
-    VBoxContainer? labRightGroup, obsRightGroup, voyageRightGroup;
+    Button? btnLab, btnObs, btnVoy, btnCbt, btnWld;
+    VBoxContainer? labGroup, obsGroup, voyageGroup, combatGroup, worldGroup;
+    VBoxContainer? labRightGroup, obsRightGroup, voyageRightGroup, combatRightGroup, worldRightGroup;
 
     // Galaxy Lab controls
     readonly OptionButton preset = new(), shape = new(), routing = new(), overlay = new();
@@ -49,7 +51,14 @@ public partial class Atlas : Node2D
     float ActiveRightWidth => (rightPanel != null && rightPanel.Visible) ? RightWidth : 0f;
     Vector2 Size => GetViewportRect().Size;
     Vector2 Center => new((LeftWidth + (Size.X - ActiveRightWidth)) / 2f, Size.Y / 2f);
-    Map? ActiveDisplayMap => mode == AppMode.Lab ? map : (mode == AppMode.Observatory ? obsWorld?.Map : voyageWorld?.Map);
+    Map? ActiveDisplayMap => mode switch
+    {
+        AppMode.Lab => map,
+        AppMode.Observatory => obsWorld?.Map,
+        AppMode.Voyage => voyageWorld?.Map,
+        AppMode.World => autoWorld?.Economy.Map,
+        _ => map
+    };
     float WorldRadius => (float)(ActiveDisplayMap?.Settings.Radius ?? 1000.0);
     float ScaleFactor => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 44f, Size.Y - 110f) / (2f * WorldRadius) * zoom);
     Vector2 Pos(double x, double y) => Center + pan + new Vector2((float)x, (float)y) * ScaleFactor;
@@ -75,17 +84,24 @@ public partial class Atlas : Node2D
         leftScroll.AddChild(rootUi);
 
         AddTitle(rootUi, "VOIDWRIGHT", 20, pale);
-        AddTitle(rootUi, "LAB 0.4  ·  P2  ·  P3", 11, mint);
+        AddTitle(rootUi, "P1 · P2 · P3 · P4 · P5", 11, mint);
 
-        // Mode selector bar
-        var modeRow = new HBoxContainer();
-        rootUi.AddChild(modeRow);
+        // Mode selector bar (2 compact rows for 5 clean modes)
+        var modeRow1 = new HBoxContainer();
+        rootUi.AddChild(modeRow1);
         btnLab = MakeModeBtn("Lab", () => SetMode(AppMode.Lab));
-        btnObs = MakeModeBtn("Observatory", () => SetMode(AppMode.Observatory));
+        btnObs = MakeModeBtn("Obs", () => SetMode(AppMode.Observatory));
         btnVoy = MakeModeBtn("Voyage", () => SetMode(AppMode.Voyage));
-        modeRow.AddChild(btnLab);
-        modeRow.AddChild(btnObs);
-        modeRow.AddChild(btnVoy);
+        modeRow1.AddChild(btnLab);
+        modeRow1.AddChild(btnObs);
+        modeRow1.AddChild(btnVoy);
+
+        var modeRow2 = new HBoxContainer();
+        rootUi.AddChild(modeRow2);
+        btnCbt = MakeModeBtn("Combat (P4)", () => SetMode(AppMode.Combat));
+        btnWld = MakeModeBtn("World (P5)", () => SetMode(AppMode.World));
+        modeRow2.AddChild(btnCbt);
+        modeRow2.AddChild(btnWld);
 
         labGroup = new VBoxContainer();
         labGroup.AddThemeConstantOverride("separation", 4);
@@ -101,6 +117,16 @@ public partial class Atlas : Node2D
         voyageGroup.AddThemeConstantOverride("separation", 5);
         rootUi.AddChild(voyageGroup);
         BuildVoyageLeftUi(voyageGroup);
+
+        combatGroup = new VBoxContainer { Visible = false };
+        combatGroup.AddThemeConstantOverride("separation", 5);
+        rootUi.AddChild(combatGroup);
+        BuildCombatLeftUi(combatGroup);
+
+        worldGroup = new VBoxContainer { Visible = false };
+        worldGroup.AddThemeConstantOverride("separation", 5);
+        rootUi.AddChild(worldGroup);
+        BuildWorldLeftUi(worldGroup);
 
         // Right inspector / docked station drawer
         rightPanel = new ColorRect
@@ -138,6 +164,16 @@ public partial class Atlas : Node2D
         rRoot.AddChild(voyageRightGroup);
         BuildVoyageRightUi(voyageRightGroup);
 
+        combatRightGroup = new VBoxContainer { Visible = false };
+        combatRightGroup.AddThemeConstantOverride("separation", 5);
+        rRoot.AddChild(combatRightGroup);
+        BuildCombatRightUi(combatRightGroup);
+
+        worldRightGroup = new VBoxContainer { Visible = false };
+        worldRightGroup.AddThemeConstantOverride("separation", 5);
+        rRoot.AddChild(worldRightGroup);
+        BuildWorldRightUi(worldRightGroup);
+
         ApplySettings(new Settings());
         GetViewport().SizeChanged += OnResize;
         Generate();
@@ -148,13 +184,18 @@ public partial class Atlas : Node2D
             if (map == null || topo == null) throw new Exception("Generation failed");
             Checks.Validate(map);
             SelectSystem(0);
-            // Smoke-test Observatory & P3 Voyage initialization headlessly
             StartObservatory("minimal");
             Simulator.Run(obsWorld!, 10, verifyEveryTick: true);
             RefreshObservatoryUi();
             StartVoyage("minimal");
             Simulator.Run(voyageWorld!, 10, verifyEveryTick: true);
             RefreshVoyageUi();
+            StartCombat();
+            CombatEngine.Run(combatWorld!, 20);
+            RefreshCombatUi();
+            StartAutonomyWorld();
+            AutonomyEngine.Run(autoWorld!, 10, verifyEveryTick: true);
+            RefreshWorldUi();
             SetMode(AppMode.Lab);
             GD.Print($"Atlas OK {map.Systems.Length} stars / {map.Lanes.Length} lanes");
         }
@@ -306,9 +347,13 @@ public partial class Atlas : Node2D
         if (labGroup != null) labGroup.Visible = mode == AppMode.Lab;
         if (obsGroup != null) obsGroup.Visible = mode == AppMode.Observatory;
         if (voyageGroup != null) voyageGroup.Visible = mode == AppMode.Voyage;
+        if (combatGroup != null) combatGroup.Visible = mode == AppMode.Combat;
+        if (worldGroup != null) worldGroup.Visible = mode == AppMode.World;
         if (labRightGroup != null) labRightGroup.Visible = mode == AppMode.Lab;
         if (obsRightGroup != null) obsRightGroup.Visible = mode == AppMode.Observatory;
         if (voyageRightGroup != null) voyageRightGroup.Visible = mode == AppMode.Voyage;
+        if (combatRightGroup != null) combatRightGroup.Visible = mode == AppMode.Combat;
+        if (worldRightGroup != null) worldRightGroup.Visible = mode == AppMode.World;
 
         if (mode == AppMode.Lab)
         {
@@ -328,6 +373,19 @@ public partial class Atlas : Node2D
             RefreshVoyageUi();
             Fit();
         }
+        else if (mode == AppMode.Combat)
+        {
+            if (combatWorld == null) StartCombat();
+            if (rightPanel != null) rightPanel.Visible = true;
+            RefreshCombatUi();
+        }
+        else if (mode == AppMode.World)
+        {
+            if (autoWorld == null) StartAutonomyWorld();
+            if (rightPanel != null) rightPanel.Visible = true;
+            RefreshWorldUi();
+            Fit();
+        }
         UpdateModeButtons();
         QueueRedraw();
     }
@@ -337,12 +395,16 @@ public partial class Atlas : Node2D
         if (btnLab != null) btnLab.Modulate = mode == AppMode.Lab ? mint : pale;
         if (btnObs != null) btnObs.Modulate = mode == AppMode.Observatory ? mint : pale;
         if (btnVoy != null) btnVoy.Modulate = mode == AppMode.Voyage ? mint : pale;
+        if (btnCbt != null) btnCbt.Modulate = mode == AppMode.Combat ? mint : pale;
+        if (btnWld != null) btnWld.Modulate = mode == AppMode.World ? mint : pale;
     }
 
     public override void _Process(double delta)
     {
         if (mode == AppMode.Observatory) ProcessObservatory(delta);
         else if (mode == AppMode.Voyage) ProcessVoyage(delta);
+        else if (mode == AppMode.Combat) ProcessCombat(delta);
+        else if (mode == AppMode.World) ProcessWorld(delta);
     }
 
     void OnResize()
@@ -523,16 +585,10 @@ public partial class Atlas : Node2D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (mode == AppMode.Observatory)
-        {
-            HandleObservatoryInput(e);
-            return;
-        }
-        if (mode == AppMode.Voyage)
-        {
-            HandleVoyageInput(e);
-            return;
-        }
+        if (mode == AppMode.Observatory) { HandleObservatoryInput(e); return; }
+        if (mode == AppMode.Voyage) { HandleVoyageInput(e); return; }
+        if (mode == AppMode.Combat) { HandleCombatInput(e); return; }
+        if (mode == AppMode.World) { HandleWorldInput(e); return; }
 
         if (map == null) return;
         if (e is InputEventMouseMotion m && m.ButtonMask.HasFlag(MouseButtonMask.Right)) pan += m.Relative;
@@ -577,6 +633,8 @@ public partial class Atlas : Node2D
     {
         if (mode == AppMode.Observatory) { DrawObservatory(); return; }
         if (mode == AppMode.Voyage) { DrawVoyage(); return; }
+        if (mode == AppMode.Combat) { DrawCombat(); return; }
+        if (mode == AppMode.World) { DrawWorld(); return; }
 
         if (map == null) return;
         string ov = Overlays[Math.Clamp(overlay.Selected, 0, Overlays.Length - 1)];
