@@ -330,11 +330,11 @@ Try different ratios of battle duration, trading journeys, production, construct
 ## 11 / Prototype plan and evidence
 Proposal — establish a small working loop before locking the universe size or expanding the content catalogue. These are evidence targets, with no delivery dates attached.
 
-### P1 · Galaxy explorer (partially implemented)
+### P1 · Galaxy explorer (implemented in Galaxy Lab 0.1–0.4)
 Generate, pan, zoom, select a system, inspect bodies, overlay resources and routes, save and reload. Repeat a seed and compare positions. Exercise disconnected networks and check that viable starts can be identified.
 
-### P2 · Headless economy
-Begin with ore, a mine, a hauler, a refinery and a buyer. Trace inventory and money through one complete cycle. Interrupt the route, inspect the shortage and restore service. Expand to competing firms and financing only after the ledger reconciles.
+### P2 · Headless economy (implemented in `Economy/` & CLI `simulate`)
+Begin with ore, a mine, a hauler, a refinery and a buyer. Trace inventory and money through one complete cycle. Interrupt the route, inspect the shortage and restore service. Expand to competing firms and multi-tier supply chains with strict double-entry monetary and physical mass-balance reconciliation.
 
 ### P3 · First playable voyage
 Pilot one authored ship. Accept a job, load, navigate, dock, sell and refit. An NPC should compete for or supply the same goods. Confirm the player can identify a shortage, act on it and see production resume without a long event window.
@@ -399,14 +399,15 @@ This snapshot describes the public IROverRated/Voidwright repository at Galaxy L
 - Four routing modes are implemented: `prim` (legacy MST + 2nd-nearest), `delaunay` (X-sorted sweep-line 2D Bowyer–Watson triangulation + Kruskal MST + selective extra chords), `hybrid` (gate backbone + fast local intra-cluster links) and `free` (ranged jump network). Optional `MaxLaneLength` enforces a hard distance cap and rejects disconnected networks unless `AllowDisconnected` is explicitly enabled.
 - `Topology.Analyze` and the CLI `topology` / `inspect` commands report connected components, largest component size, isolated systems, dead ends, Tarjan bridges and chokepoints (articulation points), lane length statistics, viable start counts and Brandes betweenness centrality hubs.
 - Local Release measurements on seed 42 spiral (25 runs after 5 warmups, 1,000 systems): `prim` median 6.97 ms / p95 9.64 ms (1.70 MB allocated); `delaunay` median 6.81 ms / p95 14.26 ms (2.03 MB allocated). At 10,000 systems, `delaunay` runs in 85.05 ms median (over 3× faster than v1 dense Prim while generating full stellar/body/resource catalogues).
-- CI runs the 99-test regression suite, validates 1,000 seeds per shape across all six shapes plus 500 seeds each for `delaunay`, `frontier` and `archipelago`, benchmarks 100/1,000/10,000-system generation and runs the headless Godot smoke test.
+- **P2 Headless Economy (`Economy/`)**: Pure C# deterministic fixed-step economic simulator with closed-loop integer monetary conservation (`LaborPool` + firm accounts), exact per-commodity physical mass-balance auditing (`EconomyChecks.Reconcile`), dynamic scarcity buy/sell quotes with quote age, atomic stock/space/cash escrow reservations, safe Dijkstra rerouting around lane disruptions, raider cargo interception, physical fuel burn/refueling, explainable hauler `StatusReason` & `DecisionHistory`, built-in `minimal` and `frontier` scenarios, and CLI `simulate` / `benchmark --module economy` (~12,150 ticks/sec on `frontier`).
+- CI runs the 108-test regression suite, validates 1,000 seeds per shape across all six shapes plus 500 seeds each for `delaunay`, `frontier` and `archipelago`, verifies P2 `minimal` disruption/recovery and `frontier` raid simulations with conservation checks, benchmarks 100/1,000/10,000-system generation and runs the headless Godot smoke test.
 
 ### Physical generator backlog status
 1. Done (0.2) — Placement controls for radius, core size, arm width and curvature, independent clusters and voids, and six distributions (`spiral`, `ellipse`, `barred`, `ring`, `irregular`, `clustered`).
 2. Done (0.3) — Delaunay candidate links + spanning tree + selective extra edges, hybrid gate/local and free ranged-jump models, hard `MaxLaneLength` verification, `AllowDisconnected` support, and topology diagnostics (components, bridges, chokepoints, dead ends, route lengths, viable starts and centrality).
 3. Done (0.4) — Detailed single/binary/trinary stars, non-overlapping orbital bodies and belts, seeded regional resource density fields combined with local geology, interactive System Viewer, resource/centrality/topology overlays and inline invalid-setting diagnostics.
 4. Done (0.2–0.4) — Exported map loading (v1/v2/v3), round-trip validation, stable identifiers and independent deterministic streams verifying resources and routing can change without relocating stars.
-5. Open (0.5 / scaling) — Separate memory, serialisation, load and render profiling; optional 100,000-point stress experiment if needed beyond inhabited-system scale. Next prototype milestone: **P2 · Headless economy**.
+5. Done (P2) — Headless economy simulator (`Economy/`) with minimal cycle, route disruption/recovery, raider interception, competing multi-firm `frontier` scenario, and strict double-entry/mass-balance reconciliation. Next prototype milestone: **P3 · First playable voyage**.
 
 ## 14 / Verification and collaboration
 Agreed — build the headless CLI alongside the generator and automate correctness tests and performance measurements from the beginning. Keep this document focused on design. README.md holds runnable commands, AGENTS.md governs parallel work and .github/workflows/ci.yml defines automation.

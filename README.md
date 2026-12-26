@@ -12,10 +12,21 @@ Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project a
     .\voidwright.cmd generate --preset frontier --systems 1000 --seed 12345 --out my-map.json
     .\voidwright.cmd topology --preset archipelago --systems 500
     .\voidwright.cmd inspect --input Reports/example.json
+    .\voidwright.cmd simulate --scenario minimal --ticks 260 --disrupt-tick 80 --restore-tick 160 --trace true
+    .\voidwright.cmd simulate --scenario frontier --ticks 300 --seed 42 --raid-tick 90
     .\voidwright.cmd validate --shape spiral --routing delaunay --systems 100 --seeds 1000
     .\voidwright.cmd benchmark --module galaxy --systems 1000 --routing delaunay --runs 25 --out my-run.json
+    .\voidwright.cmd benchmark --module economy --scenario frontier --ticks 300 --runs 25
 
 The CLI and tests only require .NET 10. The viewer uses Godot 4.8 .NET. The local Windows setup uses ../../../Tools/dotnet-10.0.405 and ../../../Tools/Godot_v4.8-stable_mono_win64 with an offline NuGet feed in ../../../Tools/Voidwright-cache/profile/NuGet (and falls back to ../../Tools). If relocating the source separately, install the SDK and put Godot .NET on PATH as godot with its SDK packages available to NuGet. The launcher resolves relative output paths from this folder and overwrites the named output. Omit --out for JSON on standard output. Failures return nonzero.
+
+## P2 · Headless Economy (`Economy/`)
+
+Engine-independent C# economic simulation built directly on `Galaxy` maps:
+- **Closed-loop double-entry conservation**: Integer credits conserve `InitialTotalCredits` across all firms and the `LaborPool` on every tick; physical mass balance reconciles every unit of `Ore`, `Metal`, `Fuel`, `RareOre`, `Electronics`, `HullParts`, and `Supplies` across stations, cargo holds, fuel tanks, extraction, recipes, consumption, and transit losses (`EconomyChecks.Reconcile`).
+- **Reservations & dynamic pricing**: Stations publish timestamped buy/sell quotes that respond to stock fill and starvation/shortages. Haulers evaluate net margin after fuel, wages, upkeep, and deadhead legs, atomically locking pickup stock, destination capacity, and buyer cash escrow.
+- **Disruptions, piracy & explainable automation**: Scheduled lane blockades force rerouting or explainable holding (`StatusReason` and `DecisionHistory`); raider interceptions destroy real cargo in transit and release destination escrow; low fuel triggers refueling trips or explicit `Stranded` diagnostics.
+- **Scenarios**: `minimal` (exact P2 ore → refinery → metal → buyer cycle) and `frontier` (competing firms, multi-tier supply chains, and multiple haulers seeded on any generated Voidwright galaxy).
 
 ## Galaxy v3
 
@@ -26,7 +37,7 @@ The CLI and tests only require .NET 10. The viewer uses Godot 4.8 .NET. The loca
 
 ## Regression workflow
 
-Tests is a dependency-free executable (99 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
+Tests is a dependency-free executable (108 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
 
 `Reports` contains initial v1 runs for seeds 42–1041 per shape, a 100-star snapshot (`Reports/example.json`, verified for v1 migration) and Release timings. Benchmark uses five warmups and repeats one seed, comparing median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine (excluding startup, validation, JSON and drawing).
 

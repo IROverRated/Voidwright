@@ -48,6 +48,17 @@ jobs:
           $rd = Get-Content "ci-results/delaunay.json" -Raw | ConvertFrom-Json
           if ($rd.Passed -ne 500) { throw "Incomplete sweep for delaunay" }
           "delaunay passed $($rd.Passed) seeds." >> $env:GITHUB_STEP_SUMMARY
+      - name: Verify P2 headless economy simulation and conservation
+        run: |
+          dotnet Cli/bin/Release/net10.0/Cli.dll simulate --scenario minimal --ticks 260 --disrupt-tick 80 --restore-tick 160 --trace true --out "ci-results/sim-minimal.json"
+          if ($LASTEXITCODE) { throw "Minimal economy simulation failed" }
+          $sm = Get-Content "ci-results/sim-minimal.json" -Raw | ConvertFrom-Json
+          if (-not $sm.Conservation.MoneyConserved -or -not $sm.Conservation.InventoryConserved) { throw "Minimal conservation failed" }
+          dotnet Cli/bin/Release/net10.0/Cli.dll simulate --scenario frontier --ticks 300 --seed 42 --raid-tick 90 --out "ci-results/sim-frontier.json"
+          if ($LASTEXITCODE) { throw "Frontier economy simulation failed" }
+          $sf = Get-Content "ci-results/sim-frontier.json" -Raw | ConvertFrom-Json
+          if (-not $sf.Conservation.MoneyConserved -or -not $sf.Conservation.InventoryConserved) { throw "Frontier conservation failed" }
+          "P2 economy minimal ($($sm.Conservation.TotalDeliveries) deliveries) and frontier ($($sf.Conservation.TotalDeliveries) deliveries) reconciled." >> $env:GITHUB_STEP_SUMMARY
       - name: Measure generation on an idle runner
         run: |
           "### Galaxy generation, seed 42" >> $env:GITHUB_STEP_SUMMARY
