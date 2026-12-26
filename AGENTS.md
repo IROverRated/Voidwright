@@ -19,7 +19,7 @@
 - Keep `Galaxy/` pure C# on .NET 10. Use double-precision X/Y world coordinates. Keep Godot types, camera transforms and display precision in `Viewer/` (Godot 4.8 .NET).
 - Use the shared generator from `Cli/` and `Viewer/`. Keep CLI JSON on stdout when no output path is supplied and diagnostics on stderr. Return nonzero on invalid input.
 - Preserve deterministic random streams, stable IDs, canonical lane order, minimum separation and connected routes. Bound retries and explain infeasible settings. For intentional output changes, review the version in `Galaxy/Generator.cs`, validation in `Galaxy/Checks.cs`, known-seed fixtures and documentation together. Investigate fixture drift before updating expectations.
-- Keep SDKs, editor binaries, caches, local profiles and credentials outside the public repository. Use `voidwright.cmd` from the checkout root. The Windows layout resolves tools under `../../Tools`. Keep `Reports/` as reference data unless refreshing baselines is in scope.
+- Keep SDKs, editor binaries, caches, local profiles and credentials outside the public repository. Use `voidwright.cmd` from the checkout root. The Windows layout resolves tools under `../../../Tools` (or `../../Tools`). Keep `Reports/` as reference data unless refreshing baselines is in scope.
 
 ## Verify changes
 

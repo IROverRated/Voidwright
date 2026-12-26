@@ -14,7 +14,7 @@ Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project a
     .\voidwright.cmd validate --shape ellipse --systems 100 --seeds 1000
     .\voidwright.cmd benchmark --module galaxy --systems 1000 --runs 25 --out my-run.json
 
-The CLI and tests only require .NET 10. The viewer uses Godot 4.8 .NET. The local Windows setup uses ../../Tools/dotnet-10.0.405 and ../../Tools/Godot_v4.8-stable_mono_win64 with an offline NuGet feed in ../../Tools/Voidwright-cache/profile/NuGet. If relocating the source separately, install the SDK and put Godot .NET on PATH as godot with its SDK packages available to NuGet. The launcher resolves relative output paths from this folder and overwrites the named output. Omit --out for JSON on standard output. Failures return nonzero.
+The CLI and tests only require .NET 10. The viewer uses Godot 4.8 .NET. The local Windows setup uses ../../../Tools/dotnet-10.0.405 and ../../../Tools/Godot_v4.8-stable_mono_win64 with an offline NuGet feed in ../../../Tools/Voidwright-cache/profile/NuGet (and falls back to ../../Tools). If relocating the source separately, install the SDK and put Godot .NET on PATH as godot with its SDK packages available to NuGet. The launcher resolves relative output paths from this folder and overwrites the named output. Omit --out for JSON on standard output. Failures return nonzero.
 
 ## Galaxy v2
 
