@@ -1,5 +1,7 @@
 using Voidwright;
+using Voidwright.Combat;
 using Voidwright.Economy;
+using Voidwright.Persistence;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -9,14 +11,18 @@ var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 if (args.Length == 0 || args[0] is "--help" or "help")
 {
     Console.WriteLine($"""
-    Voidwright | Galaxy Lab 0.4 + P2 Economy | snapshot v{Map.CurrentVersion}
+    Voidwright | Galaxy Lab 0.4 + P2 Economy + P4 Combat + P5 Autonomy | snapshot v{Map.CurrentVersion}
     generate  [--out map.json]
     validate  [--seeds 100] [--out report.json]
-    benchmark [--module galaxy|economy] [--runs 25] [--out report.json]
+    benchmark [--module galaxy|economy|combat] [--runs 25] [--out report.json]
     inspect   --input map.json [--out converted.json]
     topology  [--input map.json] [--out report.json]
     simulate  [--scenario minimal|frontier] [--ticks 240] [--seed 42] [--systems 15]
               [--disrupt-tick 0] [--restore-tick 0] [--raid-tick 0] [--trace false] [--out report.json]
+    combat    [--scenario convoy|skirmish] [--mode continuous|arena] [--ships 45]
+              [--seed 42] [--ticks 900] [--out report.json]
+    autonomy  [--ticks 300] [--cap 18] [--seed 42] [--systems 15] [--crisis-tick 120]
+              [--out report.json]
 
     Options for generate, validate, benchmark (--module galaxy) and topology (defaults shown):
       --seed 42 --systems 500 --shape spiral --spacing 12 --radius 1000
@@ -102,6 +108,93 @@ try
     }
 
     string output = Take("out", "");
+    if (args[0] == "combat")
+    {
+        string scenario = Take("scenario", "convoy");
+        string modeStr = Take("mode", "continuous");
+        int ships = Number("ships", 45);
+        int seed = Number("seed", 42);
+        int ticks = Number("ticks", 900);
+        CheckRemaining();
+        if (ticks is <1 or >50000) throw new ArgumentException("--ticks must be 1..50000.");
+        CombatMode cmode = modeStr.ToLowerInvariant() switch
+        {
+            "continuous" => CombatMode.Continuous,
+            "arena" => CombatMode.Arena,
+            _ => throw new ArgumentException("Unknown --mode. Choose continuous or arena.")
+        };
+        CombatWorld cw = scenario switch
+        {
+            "convoy" => CombatScenarios.ConvoyAmbush(seed, cmode),
+            "skirmish" => CombatScenarios.FleetSkirmish(seed, ships, cmode),
+            _ => throw new ArgumentException($"Unknown combat scenario '{scenario}'. Choose convoy or skirmish.")
+        };
+        long start = Stopwatch.GetTimestamp();
+        var outcome = CombatEngine.Run(cw, ticks);
+        double elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        var combatReport = new
+        {
+            Outcome = outcome,
+            ElapsedMs = Math.Round(elapsedMs, 3),
+            TicksPerSecond = elapsedMs > 0 ? Math.Round(outcome.Ticks / (elapsedMs / 1000.0), 1) : 0,
+            RecentEvents = cw.Events.TakeLast(10).ToArray()
+        };
+        var cJson = JsonSerializer.Serialize(combatReport, jsonOptions);
+        if (output == "") Console.WriteLine(cJson);
+        else { File.WriteAllText(output, cJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
+    if (args[0] == "autonomy")
+    {
+        int ticks = Number("ticks", 300);
+        int cap = Number("cap", 18);
+        int seed = Number("seed", 42);
+        int systems = Number("systems", 15);
+        int crisisTick = Number("crisis-tick", 120);
+        CheckRemaining();
+        if (ticks is <1 or >50000 || cap is <4 or >5000)
+            throw new ArgumentException("Check --ticks (1..50000) and --cap (4..5000).");
+
+        var aw = AutonomyEngine.Create(seed, cap, systems);
+        long start = Stopwatch.GetTimestamp();
+        bool crisisFired = false;
+        for (int i = 0; i < ticks; i++)
+        {
+            AutonomyEngine.Step(aw);
+            if (!crisisFired && crisisTick > 0 && aw.Tick >= crisisTick && aw.FirmCeoByFirmId.Count > 0)
+            {
+                int victimCeo = aw.FirmCeoByFirmId.Values.First();
+                AutonomyEngine.RemoveLeader(aw, victimCeo, "CLI crisis removal at capacity");
+                crisisFired = true;
+            }
+            PersistenceChecks.Validate(aw);
+        }
+        double elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        var autoReport = new
+        {
+            aw.Seed,
+            aw.Tick,
+            aw.CurrentYear,
+            aw.HardCap,
+            ActiveCharacters = aw.ActiveCharacters.Count,
+            ArchivedCharacters = aw.ArchivedCharacters.Count,
+            PendingVacancies = aw.PendingVacancies.Count,
+            StatisticalPopulation = aw.StatisticalPop.Sum(b => b.Total),
+            aw.PromotionsTotal,
+            aw.DeathsTotal,
+            aw.CorporateExpansions,
+            EconomyDeliveries = aw.Economy.TotalDeliveries,
+            MoneyConserved = (aw.Economy.LaborPoolCredits + aw.Economy.Firms.Sum(f => f.Credits)) == aw.Economy.InitialTotalCredits,
+            ElapsedMs = Math.Round(elapsedMs, 3),
+            RecentHistory = aw.History.TakeLast(10).ToArray()
+        };
+        var aJson = JsonSerializer.Serialize(autoReport, jsonOptions);
+        if (output == "") Console.WriteLine(aJson);
+        else { File.WriteAllText(output, aJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
     if (args[0] == "simulate")
     {
         string scenario = Take("scenario", "minimal");
@@ -278,11 +371,59 @@ try
         return 0;
     }
 
+    if (args[0] == "benchmark" && opts.TryGetValue("--module", out var modPeek2) && modPeek2 == "combat")
+    {
+        opts.Remove("--module");
+        int ships = Number("ships", 45);
+        int ticks = Number("ticks", 600);
+        int seed = Number("seed", 42);
+        int runs = Number("runs", 10);
+        CheckRemaining();
+        if (runs is <1 or >500 || ticks is <1 or >20000)
+            throw new ArgumentException("Check runs (1..500) or ticks (1..20000).");
+
+        for (int i = 0; i < 2; i++) CombatEngine.Run(CombatScenarios.FleetSkirmish(seed, ships), ticks);
+        double[] ms = new double[runs];
+        long bytes = 0;
+        CombatOutcome? last = null;
+        for (int i = 0; i < runs; i++)
+        {
+            var cw = CombatScenarios.FleetSkirmish(seed, ships);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            last = CombatEngine.Run(cw, ticks);
+            ms[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        var sorted = ms.Order().ToArray();
+        double median = (sorted[(runs - 1) / 2] + sorted[runs / 2]) / 2;
+        var benchRes = new
+        {
+            Module = "combat",
+            Ships = ships,
+            Seed = seed,
+            TicksRun = last?.Ticks ?? ticks,
+            Runtime = Environment.Version.ToString(),
+            CPU = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),
+            Runs = runs,
+            Warmup = 2,
+            MedianMs = Math.Round(median, 3),
+            P95Ms = Math.Round(sorted[(int)Math.Ceiling(.95 * runs) - 1], 3),
+            MeanAllocatedBytes = bytes / runs,
+            OutcomeHash = last?.OutcomeHash,
+            SamplesMs = ms
+        };
+        var benchJson = JsonSerializer.Serialize(benchRes, jsonOptions);
+        if (output == "") Console.WriteLine(benchJson);
+        else { File.WriteAllText(output, benchJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
     var s = ParseSettings();
     int seeds = args[0] == "validate" ? Number("seeds", 100) : 1;
     int runsVal = args[0] == "benchmark" ? Number("runs", 25) : 1;
     if (args[0] == "benchmark" && Take("module", "galaxy") != "galaxy")
-        throw new ArgumentException("Available benchmark modules: galaxy, economy.");
+        throw new ArgumentException("Available benchmark modules: galaxy, economy, combat.");
     CheckRemaining();
     if (seeds is <1 or >100000 || runsVal is <1 or >10000 || (long)s.Seed + seeds - 1 > int.MaxValue)
         throw new ArgumentException("Check seed range, runs (1..10000) or seeds (1..100000).");
