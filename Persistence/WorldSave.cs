@@ -1,0 +1,90 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Voidwright.Economy;
+
+namespace Voidwright.Persistence;
+
+public sealed record WorldSaveEnvelope(
+    int SaveVersion,
+    Map Map,
+    AutonomyWorld World);
+
+public static class WorldSave
+{
+    public const int CurrentSaveVersion = 1;
+
+    static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate
+    };
+
+    public static void Save(AutonomyWorld world, string path)
+    {
+        PersistenceChecks.Validate(world);
+        var envelope = new WorldSaveEnvelope(CurrentSaveVersion, world.Economy.Map, world);
+        string target = Path.GetFullPath(path);
+        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                JsonSerializer.Serialize(fs, envelope, JsonOpts);
+            File.Move(temp, target, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    public static AutonomyWorld Load(string path)
+    {
+        using var fs = File.OpenRead(path);
+        var envelope = JsonSerializer.Deserialize<WorldSaveEnvelope>(fs, JsonOpts)
+            ?? throw new InvalidDataException("Empty or unreadable Voidwright save file.");
+        if (envelope.SaveVersion != CurrentSaveVersion)
+            throw new InvalidDataException($"Unsupported save version {envelope.SaveVersion} (expected {CurrentSaveVersion}).");
+        if (envelope.Map == null || envelope.World == null || envelope.World.Economy == null)
+            throw new InvalidDataException("Incomplete Voidwright save file.");
+
+        Checks.Validate(envelope.Map);
+        // Reattach non-serialized Map reference inside EconomyWorld
+        var reloadedEcon = new EconomyWorld
+        {
+            ScenarioName = envelope.World.Economy.ScenarioName,
+            Seed = envelope.World.Economy.Seed,
+            Map = envelope.Map,
+            Tick = envelope.World.Economy.Tick,
+            InitialTotalCredits = envelope.World.Economy.InitialTotalCredits,
+            LaborPoolCredits = envelope.World.Economy.LaborPoolCredits,
+            Player = envelope.World.Economy.Player,
+            TotalDeliveries = envelope.World.Economy.TotalDeliveries,
+            CancelledContracts = envelope.World.Economy.CancelledContracts,
+            InterceptedShipments = envelope.World.Economy.InterceptedShipments,
+            FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
+            QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks
+        };
+        reloadedEcon.Firms.AddRange(envelope.World.Economy.Firms);
+        reloadedEcon.Stations.AddRange(envelope.World.Economy.Stations);
+        reloadedEcon.Haulers.AddRange(envelope.World.Economy.Haulers);
+        reloadedEcon.Disruptions.AddRange(envelope.World.Economy.Disruptions);
+        reloadedEcon.MoneyLedger.AddRange(envelope.World.Economy.MoneyLedger);
+        reloadedEcon.Events.AddRange(envelope.World.Economy.Events);
+        reloadedEcon.Checkpoints.AddRange(envelope.World.Economy.Checkpoints);
+        foreach (var c in CommodityCatalog.All)
+        {
+            reloadedEcon.Inventory.Founding[c] = envelope.World.Economy.Inventory.Founding.GetValueOrDefault(c);
+            reloadedEcon.Inventory.Extracted[c] = envelope.World.Economy.Inventory.Extracted.GetValueOrDefault(c);
+            reloadedEcon.Inventory.Produced[c] = envelope.World.Economy.Inventory.Produced.GetValueOrDefault(c);
+            reloadedEcon.Inventory.ConsumedByRecipe[c] = envelope.World.Economy.Inventory.ConsumedByRecipe.GetValueOrDefault(c);
+            reloadedEcon.Inventory.ConsumedByDemand[c] = envelope.World.Economy.Inventory.ConsumedByDemand.GetValueOrDefault(c);
+            reloadedEcon.Inventory.DestroyedInTransit[c] = envelope.World.Economy.Inventory.DestroyedInTransit.GetValueOrDefault(c);
+        }
+        foreach (var kv in envelope.World.Economy.PriceStats)
+            reloadedEcon.PriceStats[kv.Key] = kv.Value;
+
+        envelope.World.Economy = reloadedEcon;
+        PersistenceChecks.Validate(envelope.World);
+        return envelope.World;
+    }
+}
