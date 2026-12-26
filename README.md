@@ -1,6 +1,6 @@
-# Voidwright · Galaxy Lab 0.2
+# Voidwright · Galaxy Lab 0.4
 
-Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project and opens Godot. Wheel zooms around the pointer, right-drag pans, left-click inspects a star. Fit galaxy recentres. Use presets, adjust geometry/cluster/void settings, toggle lanes, region outlines and density overlay, or load and save JSON snapshots. Enter the same settings as a CLI run to reproduce a map. If generation fails the previous map remains visible.
+Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project and opens Godot. Wheel zooms around the pointer, right-drag pans, left-click opens the right-hand **System Viewer** with an orbital diagram, stellar properties, habitable zone band, and body deposits. Fit galaxy recentres. Choose presets, configure shapes, clusters, voids, travel routing (`prim`, `delaunay`, `hybrid`, `free`), max lane caps, disconnected networks and resource abundance, switch map overlays (density, metals, hydrogen, rare minerals, organics, centrality, topology bridges/chokepoints), or load and save JSON snapshots. Enter the same settings as a CLI run to reproduce a map. If generation fails the previous map remains visible with an inline diagnostic.
 
 [Game design document](docs/GDD.md) · [Formatted copy](docs/GDD.html)
 
@@ -9,26 +9,29 @@ Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project a
     .\voidwright.cmd test
     .\voidwright.cmd smoke
     .\voidwright.cmd viewer
-    .\voidwright.cmd generate --preset rift --systems 1000 --seed 12345 --out my-map.json
+    .\voidwright.cmd generate --preset frontier --systems 1000 --seed 12345 --out my-map.json
+    .\voidwright.cmd topology --preset archipelago --systems 500
     .\voidwright.cmd inspect --input Reports/example.json
-    .\voidwright.cmd validate --shape ellipse --systems 100 --seeds 1000
-    .\voidwright.cmd benchmark --module galaxy --systems 1000 --runs 25 --out my-run.json
+    .\voidwright.cmd validate --shape spiral --routing delaunay --systems 100 --seeds 1000
+    .\voidwright.cmd benchmark --module galaxy --systems 1000 --routing delaunay --runs 25 --out my-run.json
 
 The CLI and tests only require .NET 10. The viewer uses Godot 4.8 .NET. The local Windows setup uses ../../../Tools/dotnet-10.0.405 and ../../../Tools/Godot_v4.8-stable_mono_win64 with an offline NuGet feed in ../../../Tools/Voidwright-cache/profile/NuGet (and falls back to ../../Tools). If relocating the source separately, install the SDK and put Godot .NET on PATH as godot with its SDK packages available to NuGet. The launcher resolves relative output paths from this folder and overwrites the named output. Omit --out for JSON on standard output. Failures return nonzero.
 
-## Galaxy v2
+## Galaxy v3
 
-Settings default to seed 42 (signed 32-bit), 500 systems (1–10000), spacing 12 (1–500), radius 1000 (100–100000), and 4 arms (1–12). Supported shapes are `spiral`, `ellipse`, `barred`, `ring`, `irregular` and `clustered`. Six presets (`classic`, `islands`, `rift`, `bar`, `halo`, `cloud`) configure common layouts and can be overridden by explicit options. Independent seeded cluster and void regions overlay any shape. A bounded rejection sampler enforces spacing and void exclusion using a spatial grid. Dense Prim connects every star and second-nearest links add loops. No maximum lane length. Stellar types, planet counts and ore indices are illustrative. No orbital, economic or civilisation simulation yet. JSON is a v2 snapshot export (with v1 import support), not a playable save.
+- **Layouts & Regions**: Seed defaults to 42 (signed 32-bit), 500 systems (1–10000), spacing 12 (1–500), radius 1000 (100–100000), and 4 arms (1–12). Six shapes (`spiral`, `ellipse`, `barred`, `ring`, `irregular`, `clustered`) and eight presets (`classic`, `islands`, `rift`, `bar`, `halo`, `cloud`, `frontier`, `archipelago`). Independent seeded cluster and void regions overlay any shape.
+- **Travel & Topology (0.3)**: Four routing modes — `prim` (legacy MST + 2nd-nearest), `delaunay` (sweep-line 2D Delaunay triangulation + MST + selective extra chords), `hybrid` (gate backbone + fast local intra-cluster links), and `free` (ranged jump network). Optional `MaxLaneLength` cap and `AllowDisconnected` flag. `Topology.Analyze` computes connected components, Tarjan bridges and chokepoints, dead ends, isolated systems, lane length stats, viable starts, and Brandes betweenness centrality.
+- **Systems & Resources (0.4)**: Independent per-system streams generate deterministic names, single/binary/trinary stars across O/B/A/F/G/K/M/WD/NS/BH classes, non-overlapping orbital bodies (`molten`, `rocky`, `temperate`, `gas`, `ice`, `belt`, `rogue`) with temperature, atmosphere, water, habitability and moons. Seeded regional density fields combine with local geology and `ResourceAbundance` to produce complementary regional profiles of metals, hydrogen, rare minerals and organics without relocating stars.
+- **Snapshots**: JSON is a v3 snapshot export with automatic v1 and v2 import support. No orbital motion, economic or civilisation simulation yet.
 
 ## Regression workflow
 
-Tests is a dependency-free executable. Run test after changes, then validate both shapes. Validate starts at --seed, reports the first failing seed and checks pairwise separation, bounds, IDs, lane uniqueness, reachability and same-runtime JSON replay. Repeat that seed with generate. Run smoke for Godot integration. The renderer uses the same Galaxy project as Cli. Version deliberate generation changes and review the known coordinate fixture.
+Tests is a dependency-free executable (99 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
 
-Reports contains initial runs for seeds 42–1041 per shape, a 100-star snapshot and Release timings. Benchmark uses five warmups and repeats one seed. Compare median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine. Excludes startup, validation, JSON and drawing. Timing is diagnostic, not a CI threshold. Both routing and independent spacing validation are quadratic. Use small maps for large sweeps. The lab generates synchronously, so large maps may pause briefly.
-
+`Reports` contains initial v1 runs for seeds 42–1041 per shape, a 100-star snapshot (`Reports/example.json`, verified for v1 migration) and Release timings. Benchmark uses five warmups and repeats one seed, comparing median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine (excluding startup, validation, JSON and drawing).
 
 ## GitHub Actions
 
-[Voidwright CI](https://github.com/IROverRated/Voidwright/actions/workflows/ci.yml) runs on pushes to main and pull requests. Use **Run workflow** to repeat a measurement manually. Two Windows runners isolate the headless Godot smoke test from the Release CLI and regression suite.
+[Voidwright CI](https://github.com/IROverRated/Voidwright/actions/workflows/ci.yml) runs on pushes to `main` and pull requests. Use **Run workflow** to repeat a measurement manually. Two Windows runners isolate the headless Godot smoke test from the Release CLI and regression suite.
 
-Each successful galaxy job checks seeds 42–1041 for both shapes and measures spiral generation at 100, 1,000 and 10,000 systems with seed 42. Open the run summary for timings and allocations. Download **galaxy-results** within 30 days for the two validation reports and three raw benchmark files. Hosted CPU performance varies. Investigate timing changes on the same machine before treating them as regressions.
+Each successful galaxy job runs the regression executable, checks 1,000 seeds per shape across all six shapes plus 500 seeds each for `delaunay`, `frontier` and `archipelago`, and measures spiral generation at 100, 1,000 and 10,000 systems with seed 42. Open the run summary for timings and allocations. Download **galaxy-results** within 30 days for validation reports and raw benchmark files.

@@ -36,6 +36,18 @@ jobs:
             if ($r.Passed -ne 1000) { throw "Incomplete sweep for $shape" }
             "$shape passed $($r.Passed) seeds." >> $env:GITHUB_STEP_SUMMARY
           }
+          foreach ($preset in 'frontier', 'archipelago') {
+            dotnet Cli/bin/Release/net10.0/Cli.dll validate --systems 100 --seed 42 --seeds 500 --preset $preset --out "ci-results/preset-$preset.json"
+            if ($LASTEXITCODE) { throw "Validation failed for preset $preset" }
+            $r = Get-Content "ci-results/preset-$preset.json" -Raw | ConvertFrom-Json
+            if ($r.Passed -ne 500) { throw "Incomplete sweep for preset $preset" }
+            "preset $preset passed $($r.Passed) seeds." >> $env:GITHUB_STEP_SUMMARY
+          }
+          dotnet Cli/bin/Release/net10.0/Cli.dll validate --systems 100 --seed 42 --seeds 500 --shape spiral --routing delaunay --out "ci-results/delaunay.json"
+          if ($LASTEXITCODE) { throw "Validation failed for delaunay" }
+          $rd = Get-Content "ci-results/delaunay.json" -Raw | ConvertFrom-Json
+          if ($rd.Passed -ne 500) { throw "Incomplete sweep for delaunay" }
+          "delaunay passed $($rd.Passed) seeds." >> $env:GITHUB_STEP_SUMMARY
       - name: Measure generation on an idle runner
         run: |
           "### Galaxy generation, seed 42" >> $env:GITHUB_STEP_SUMMARY
