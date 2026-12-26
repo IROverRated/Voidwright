@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Galaxy/Galaxy.csproj" />
+    <ProjectReference Include="../../src/Economy/Economy.csproj" />
+    <ProjectReference Include="../../src/Combat/Combat.csproj" />
+    <ProjectReference Include="../../src/Persistence/Persistence.csproj" />
+  </ItemGroup>
+</Project>

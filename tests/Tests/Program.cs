@@ -83,7 +83,7 @@ Test("reject non-increasing orbital bands",()=>{
 });
 
 // v1 migration against Reports/example.json
-string examplePath=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","..","..","Reports","example.json"));
+string examplePath=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","..","..","..","Reports","example.json"));
 Test("v1 migrate Reports/example.json preserves coordinates and lanes verbatim",()=>{
     var migrated=Snapshots.Load(examplePath);
     Assert(migrated.Version==Map.CurrentVersion);

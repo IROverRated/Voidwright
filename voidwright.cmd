@@ -18,20 +18,20 @@ for /d %%D in ("%WORK%\Godot_v4.8-stable_mono_win64*") do for %%F in ("%%D\Godot
 if /i "%~1"=="viewer" goto viewer
 if /i "%~1"=="smoke" goto viewer
 if /i "%~1"=="test" goto test
-dotnet build Cli -c Release -v quiet 1>&2 || goto finish
-dotnet Cli\bin\Release\net10.0\Cli.dll %*
+dotnet build src/Cli -c Release -v quiet 1>&2 || goto finish
+dotnet src\Cli\bin\Release\net10.0\Cli.dll %*
 goto finish
 :test
-dotnet build Tests -c Release -v quiet 1>&2 || goto finish
-dotnet Tests\bin\Release\net10.0\Tests.dll
+dotnet build tests/Tests -c Release -v quiet 1>&2 || goto finish
+dotnet tests\Tests\bin\Release\net10.0\Tests.dll
 goto finish
 :viewer
-dotnet build Viewer -v quiet 1>&2 || goto finish
+dotnet build src/Viewer -v quiet 1>&2 || goto finish
 if /i "%~1"=="smoke" goto smoke
-"%GODOT%" --path Viewer
+"%GODOT%" --path src/Viewer
 goto finish
 :smoke
-"%GODOT%" --headless --path Viewer --quit-after 4 -- --smoke
+"%GODOT%" --headless --path src/Viewer --quit-after 4 -- --smoke
 :finish
 set "RESULT=%ERRORLEVEL%"
 popd
