@@ -1,6 +1,6 @@
 namespace Voidwright;
 
-public static class Generator
+public static partial class Generator
 {
     // Stable SplitMix64 streams. Stellar attributes never consume placement draws.
     sealed class Stream64(ulong state)
@@ -16,39 +16,59 @@ public static class Generator
 
     public static Map Create(Settings s)
     {
-        if(s.Systems is <1 or >10000 || s.Arms is <1 or >12 ||
-           s.Shape is not ("spiral" or "ellipse") || !(s.Spacing is >=1 and <=500))
-            throw new ArgumentException("Use 1..10000 systems, 1..12 arms, spiral or ellipse, spacing 1..500.");
+        s.Validate();
+        var voids = Anchors(Stream(s,0x564F4944),s.Radius,s.Voids,s.VoidRadius,[]);
+        var clusters = Anchors(Stream(s,0x434C5354),s.Radius,s.Clusters,s.ClusterRadius,voids);
+        Region[] knots = s.Shape=="clustered"
+            ? Anchors(Stream(s,0x4B4E4F54),s.Radius,8,.21*s.Radius,[]) : [];
+        double phase = Stream(s,0x49525247).Next()*Math.Tau;
+        int quota = clusters.Length==0 ? 0 : (int)Math.Round(s.Systems*s.ClusterFraction,MidpointRounding.AwayFromZero);
+        var overlay = Stream(s,0x4D454D42);
         var rng = new Stream64((uint)s.Seed);
-        var stars = new List<StarSystem>();
+        var stars = new List<StarSystem>(s.Systems);
         var grid = new Dictionary<(int,int),List<StarSystem>>();
         bool Clear(int cx,int cy,double x,double y)
         {
+            if (DistanceSquared(x,y)>s.Radius*s.Radius) return false;
+            foreach (var hole in voids)
+                if (DistanceSquared(x-hole.X,y-hole.Y)<=hole.Radius*hole.Radius) return false;
             for(int i=cx-1;i<=cx+1;i++)
             for(int j=cy-1;j<=cy+1;j++)
                 if(grid.TryGetValue((i,j),out var cell))
                     foreach(var t in cell)
-                        if((x-t.X)*(x-t.X)+(y-t.Y)*(y-t.Y)<s.Spacing*s.Spacing) return false;
+                        if(DistanceSquared(x-t.X,y-t.Y)<s.Spacing*s.Spacing) return false;
             return true;
         }
+
+        int clusterIndex=0;
         for(int tries=0;stars.Count<s.Systems;tries++)
         {
-            if(tries>=s.Systems*150) throw new ArgumentException($"Placed {stars.Count}/{s.Systems}. Reduce spacing or system count.");
-            double r=Math.Sqrt(rng.Next()), a=rng.Next()*Math.Tau;
-            bool spiral=s.Shape=="spiral";
-            if(spiral && rng.Next()>.14)
-                a=Math.Floor(a*s.Arms/Math.Tau)*Math.Tau/s.Arms+4.6*r+(rng.Next()+rng.Next()-1)*.65;
-            double x=Math.Round(1000*r*Math.Cos(a),6), y=Math.Round((spiral?1000:680)*r*Math.Sin(a),6);
+            int id=stars.Count;
+            if (tries>=s.Systems*150)
+            {
+                string hint = id<quota
+                    ? "Increase cluster radius or reduce the clustered fraction or spacing."
+                    : "Increase galaxy radius or reduce spacing, void coverage or system count.";
+                throw new ArgumentException($"Placed {id}/{s.Systems}. {hint}");
+            }
+
+            // Fill the tighter constraints first. Retry each of the first members
+            // on its own anchor, then let any cluster with space accept members.
+            Region? cluster = id>=quota ? null : clusters[id<clusters.Length ? id : clusterIndex];
+            if (cluster!=null) clusterIndex=(clusterIndex+1)%clusters.Length;
+            var (u,v) = cluster==null ? BasePoint(s,rng,knots,phase) : InRegion(overlay,cluster,s.Radius);
+            double x=Math.Round(u,6), y=Math.Round(v,6);
+            if (cluster!=null && DistanceSquared(x-cluster.X,y-cluster.Y)>cluster.Radius*cluster.Radius) continue;
             var key=((int)Math.Floor(x/s.Spacing),(int)Math.Floor(y/s.Spacing));
             if(!Clear(key.Item1,key.Item2,x,y)) continue;
-            int id=stars.Count;
             var attr=new Stream64(((ulong)(id+1)<<32)|(uint)s.Seed);
-            var star=new StarSystem(id,x,y,[new Star("MMMMMKKGFA"[ (int)(attr.Next()*10) ].ToString())],(int)(attr.Next()*11),(int)(attr.Next()*101));
+            var primary=new Star("MMMMMKKGFA"[(int)(attr.Next()*10)].ToString());
+            var star=new StarSystem(id,x,y,[primary],(int)(attr.Next()*11),(int)(attr.Next()*101),cluster?.Id);
             stars.Add(star);
             if(!grid.TryGetValue(key,out var list)) grid[key]=list=new();
             list.Add(star);
         }
-        return new(Map.CurrentVersion,s,stars.ToArray(),Connect(stars),[],[]);
+        return new(Map.CurrentVersion,s,stars.ToArray(),Connect(stars),clusters,voids);
     }
 
     // Dense Prim with nearest-neighbour shortcuts. Linear storage, quadratic time.
