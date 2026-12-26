@@ -6,7 +6,7 @@ using Voidwright.Persistence;
 using System.Globalization;
 using System.Text;
 
-public enum AppMode { Lab, Observatory, Voyage, Combat, World }
+public enum AppMode { Lab, Observatory, Voyage, Combat, World, Campaign }
 
 public partial class Atlas : Node2D
 {
@@ -14,9 +14,9 @@ public partial class Atlas : Node2D
     const float RightWidth = 296f;
 
     AppMode mode = AppMode.Lab;
-    Button? btnLab, btnObs, btnVoy, btnCbt, btnWld;
-    VBoxContainer? labGroup, obsGroup, voyageGroup, combatGroup, worldGroup;
-    VBoxContainer? labRightGroup, obsRightGroup, voyageRightGroup, combatRightGroup, worldRightGroup;
+    Button? btnLab, btnObs, btnVoy, btnCbt, btnWld, btnCmp;
+    VBoxContainer? labGroup, obsGroup, voyageGroup, combatGroup, worldGroup, campaignGroup;
+    VBoxContainer? labRightGroup, obsRightGroup, voyageRightGroup, combatRightGroup, worldRightGroup, campaignRightGroup;
 
     // Galaxy Lab controls
     readonly OptionButton preset = new(), shape = new(), routing = new(), overlay = new();
@@ -57,6 +57,7 @@ public partial class Atlas : Node2D
         AppMode.Observatory => obsWorld?.Map,
         AppMode.Voyage => voyageWorld?.Map,
         AppMode.World => autoWorld?.Economy.Map,
+        AppMode.Campaign => campaign?.World.Economy.Map,
         _ => map
     };
     float WorldRadius => (float)(ActiveDisplayMap?.Settings.Radius ?? 1000.0);
@@ -84,9 +85,9 @@ public partial class Atlas : Node2D
         leftScroll.AddChild(rootUi);
 
         AddTitle(rootUi, "VOIDWRIGHT", 20, pale);
-        AddTitle(rootUi, "P1 · P2 · P3 · P4 · P5", 11, mint);
+        AddTitle(rootUi, "P1–P6 UNIFIED WORKBENCH", 11, mint);
 
-        // Mode selector bar (2 compact rows for 5 clean modes)
+        // Mode selector bar (2 compact rows for 6 clean modes)
         var modeRow1 = new HBoxContainer();
         rootUi.AddChild(modeRow1);
         btnLab = MakeModeBtn("Lab", () => SetMode(AppMode.Lab));
@@ -98,10 +99,12 @@ public partial class Atlas : Node2D
 
         var modeRow2 = new HBoxContainer();
         rootUi.AddChild(modeRow2);
-        btnCbt = MakeModeBtn("Combat (P4)", () => SetMode(AppMode.Combat));
-        btnWld = MakeModeBtn("World (P5)", () => SetMode(AppMode.World));
+        btnCbt = MakeModeBtn("Combat", () => SetMode(AppMode.Combat));
+        btnWld = MakeModeBtn("World", () => SetMode(AppMode.World));
+        btnCmp = MakeModeBtn("Campaign", () => SetMode(AppMode.Campaign));
         modeRow2.AddChild(btnCbt);
         modeRow2.AddChild(btnWld);
+        modeRow2.AddChild(btnCmp);
 
         labGroup = new VBoxContainer();
         labGroup.AddThemeConstantOverride("separation", 4);
@@ -127,6 +130,11 @@ public partial class Atlas : Node2D
         worldGroup.AddThemeConstantOverride("separation", 5);
         rootUi.AddChild(worldGroup);
         BuildWorldLeftUi(worldGroup);
+
+        campaignGroup = new VBoxContainer { Visible = false };
+        campaignGroup.AddThemeConstantOverride("separation", 5);
+        rootUi.AddChild(campaignGroup);
+        BuildCampaignLeftUi(campaignGroup);
 
         // Right inspector / docked station drawer
         rightPanel = new ColorRect
@@ -174,6 +182,11 @@ public partial class Atlas : Node2D
         rRoot.AddChild(worldRightGroup);
         BuildWorldRightUi(worldRightGroup);
 
+        campaignRightGroup = new VBoxContainer { Visible = false };
+        campaignRightGroup.AddThemeConstantOverride("separation", 5);
+        rRoot.AddChild(campaignRightGroup);
+        BuildCampaignRightUi(campaignRightGroup);
+
         ApplySettings(new Settings());
         GetViewport().SizeChanged += OnResize;
         Generate();
@@ -196,6 +209,9 @@ public partial class Atlas : Node2D
             StartAutonomyWorld();
             AutonomyEngine.Run(autoWorld!, 10, verifyEveryTick: true);
             RefreshWorldUi();
+            StartCampaign(42);
+            CampaignEngine.Step(campaign!);
+            RefreshCampaignUi();
             SetMode(AppMode.Lab);
             GD.Print($"Atlas OK {map.Systems.Length} stars / {map.Lanes.Length} lanes");
         }
@@ -349,11 +365,13 @@ public partial class Atlas : Node2D
         if (voyageGroup != null) voyageGroup.Visible = mode == AppMode.Voyage;
         if (combatGroup != null) combatGroup.Visible = mode == AppMode.Combat;
         if (worldGroup != null) worldGroup.Visible = mode == AppMode.World;
+        if (campaignGroup != null) campaignGroup.Visible = mode == AppMode.Campaign;
         if (labRightGroup != null) labRightGroup.Visible = mode == AppMode.Lab;
         if (obsRightGroup != null) obsRightGroup.Visible = mode == AppMode.Observatory;
         if (voyageRightGroup != null) voyageRightGroup.Visible = mode == AppMode.Voyage;
         if (combatRightGroup != null) combatRightGroup.Visible = mode == AppMode.Combat;
         if (worldRightGroup != null) worldRightGroup.Visible = mode == AppMode.World;
+        if (campaignRightGroup != null) campaignRightGroup.Visible = mode == AppMode.Campaign;
 
         if (mode == AppMode.Lab)
         {
@@ -386,6 +404,12 @@ public partial class Atlas : Node2D
             RefreshWorldUi();
             Fit();
         }
+        else if (mode == AppMode.Campaign)
+        {
+            if (campaign == null) StartCampaign(42);
+            if (rightPanel != null) rightPanel.Visible = true;
+            RefreshCampaignUi();
+        }
         UpdateModeButtons();
         QueueRedraw();
     }
@@ -397,6 +421,7 @@ public partial class Atlas : Node2D
         if (btnVoy != null) btnVoy.Modulate = mode == AppMode.Voyage ? mint : pale;
         if (btnCbt != null) btnCbt.Modulate = mode == AppMode.Combat ? mint : pale;
         if (btnWld != null) btnWld.Modulate = mode == AppMode.World ? mint : pale;
+        if (btnCmp != null) btnCmp.Modulate = mode == AppMode.Campaign ? mint : pale;
     }
 
     public override void _Process(double delta)
@@ -405,6 +430,7 @@ public partial class Atlas : Node2D
         else if (mode == AppMode.Voyage) ProcessVoyage(delta);
         else if (mode == AppMode.Combat) ProcessCombat(delta);
         else if (mode == AppMode.World) ProcessWorld(delta);
+        else if (mode == AppMode.Campaign) ProcessCampaign(delta);
     }
 
     void OnResize()
@@ -589,6 +615,7 @@ public partial class Atlas : Node2D
         if (mode == AppMode.Voyage) { HandleVoyageInput(e); return; }
         if (mode == AppMode.Combat) { HandleCombatInput(e); return; }
         if (mode == AppMode.World) { HandleWorldInput(e); return; }
+        if (mode == AppMode.Campaign) { HandleCampaignInput(e); return; }
 
         if (map == null) return;
         if (e is InputEventMouseMotion m && m.ButtonMask.HasFlag(MouseButtonMask.Right)) pan += m.Relative;
@@ -635,6 +662,7 @@ public partial class Atlas : Node2D
         if (mode == AppMode.Voyage) { DrawVoyage(); return; }
         if (mode == AppMode.Combat) { DrawCombat(); return; }
         if (mode == AppMode.World) { DrawWorld(); return; }
+        if (mode == AppMode.Campaign) { DrawCampaign(); return; }
 
         if (map == null) return;
         string ov = Overlays[Math.Clamp(overlay.Selected, 0, Overlays.Length - 1)];
