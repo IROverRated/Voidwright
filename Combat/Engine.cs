@@ -1,0 +1,556 @@
+using System.Security.Cryptography;
+using System.Text;
+using Voidwright.Economy;
+
+namespace Voidwright.Combat;
+
+public static class CombatEngine
+{
+    public static CombatShip SpawnShip(
+        CombatWorld world,
+        string name,
+        int team,
+        string hullId,
+        double x,
+        double y,
+        double angle,
+        FleetOrder order = FleetOrder.Attack,
+        bool isPlayer = false,
+        int? escortTargetId = null,
+        int? linkedHaulerId = null,
+        Commodity? cargoKind = null,
+        int cargoQty = 0)
+    {
+        var hull = HullCatalog.Get(hullId);
+        var ship = new CombatShip
+        {
+            Id = world.NextShipId++,
+            Name = name,
+            Team = team,
+            Hull = hull,
+            X = x,
+            Y = y,
+            Angle = angle,
+            FrontShield = hull.MaxShield * 0.5,
+            RearShield = hull.MaxShield * 0.5,
+            Armor = hull.MaxArmor,
+            HullHp = hull.MaxHull,
+            Order = order,
+            IsPlayerControlled = isPlayer,
+            EscortTargetId = escortTargetId,
+            LinkedHaulerId = linkedHaulerId,
+            CargoKind = cargoKind,
+            CargoQty = cargoQty,
+            Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, AimAngle = angle + hp.NeutralAngle }).ToArray()
+        };
+        world.Ships.Add(ship);
+        if (team == 0) world.Team0Started++;
+        else world.Team1Started++;
+        return ship;
+    }
+
+    public static bool SwitchPlayerShip(CombatWorld world, int shipId)
+    {
+        var target = world.Ships.FirstOrDefault(s => s.Id == shipId && s.Alive && !s.Retreated && s.Team == 0);
+        if (target == null) return false;
+        foreach (var s in world.Ships) s.IsPlayerControlled = false;
+        target.IsPlayerControlled = true;
+        world.Events.Add(new CombatEvent(world.Tick, "ControlSwitch", $"Switched pilot control to {target.Name}."));
+        return true;
+    }
+
+    public static void IssueTeamOrder(CombatWorld world, int team, FleetOrder order, bool includeFreighters = false)
+    {
+        foreach (var s in world.Ships)
+        {
+            if (s.Team != team || !s.Alive || s.Retreated || s.IsPlayerControlled) continue;
+            if (!includeFreighters && s.Hull.Role == "freighter") continue;
+            s.Order = order;
+        }
+        world.Events.Add(new CombatEvent(world.Tick, "FleetOrder", $"Team {team} escorts ordered to {order}."));
+    }
+
+    public static void CallReinforcements(CombatWorld world, int team, string hullId = "interceptor", int count = 2, int delayTicks = 45)
+    {
+        double spawnX = team == 0 ? -world.BoundaryRadius * 0.72 : world.BoundaryRadius * 0.72;
+        double spawnY = (world.NextRand() - 0.5) * 420;
+        world.Reinforcements.Add(new ReinforcementWave(
+            world.Tick + delayTicks, team, hullId, count, spawnX, spawnY, FleetOrder.Attack,
+            team == 0 ? "QRF" : "Raider-Wing"));
+        world.Events.Add(new CombatEvent(world.Tick, "ReinforcementsCalled", $"Team {team} called {count}x {hullId} arriving at t={world.Tick + delayTicks}."));
+    }
+
+    public static void Step(CombatWorld world, PlayerFlightInput? playerInput = null)
+    {
+        world.Tick++;
+
+        // 1. Deploy scheduled reinforcement waves
+        for (int i = 0; i < world.Reinforcements.Count; i++)
+        {
+            var wave = world.Reinforcements[i];
+            if (wave.Deployed || world.Tick < wave.ArrivalTick) continue;
+            wave.Deployed = true;
+            double heading = wave.Team == 0 ? 0.0 : Math.PI;
+            for (int k = 0; k < wave.Count; k++)
+            {
+                double offsetY = (k - (wave.Count - 1) * 0.5) * 55;
+                SpawnShip(world, $"{wave.Prefix}-{world.NextShipId}", wave.Team, wave.HullId,
+                    wave.SpawnX, wave.SpawnY + offsetY, heading, wave.Order);
+                world.ReinforcementsArrived++;
+            }
+            world.Events.Add(new CombatEvent(world.Tick, "ReinforcementsArrived", $"Team {wave.Team} {wave.Count}x {wave.HullId} entered the sector."));
+        }
+
+        // 2. Ship movement, shield recharge, heat dissipation, AI & turret firing
+        for (int i = 0; i < world.Ships.Count; i++)
+        {
+            var s = world.Ships[i];
+            if (!s.Alive || s.Retreated) continue;
+
+            // Recharge directional shields & cool heat
+            double halfShield = s.Hull.MaxShield * 0.5;
+            s.FrontShield = Math.Min(halfShield, s.FrontShield + s.Hull.ShieldRechargePerTick);
+            s.RearShield = Math.Min(halfShield, s.RearShield + s.Hull.ShieldRechargePerTick);
+            s.Heat = Math.Max(0, s.Heat - s.Hull.HeatDissipationPerTick);
+            if (s.Overheated && s.Heat <= s.Hull.MaxHeat * 0.35) s.Overheated = false;
+
+            if (s.IsPlayerControlled && playerInput != null)
+                StepPlayerShip(world, s, playerInput);
+            else
+                StepAiShip(world, s);
+
+            // Integrate inertial position
+            double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
+            if (speed > s.Hull.MaxSpeed)
+            {
+                double scale = s.Hull.MaxSpeed / speed;
+                s.Vx *= scale;
+                s.Vy *= scale;
+            }
+            s.X += s.Vx * CombatWorld.Dt;
+            s.Y += s.Vy * CombatWorld.Dt;
+
+            // Boundary / Retreat extraction handling
+            double distOrigin = Math.Sqrt(s.X * s.X + s.Y * s.Y);
+            if (s.Order == FleetOrder.Retreat && distOrigin >= world.BoundaryRadius * 0.88)
+            {
+                s.Retreated = true;
+                world.Events.Add(new CombatEvent(world.Tick, "Retreat", $"{s.Name} extracted safely from the engagement."));
+                continue;
+            }
+            if (world.Mode == CombatMode.Arena && distOrigin > world.BoundaryRadius)
+            {
+                // Bounded arena softly clamps non-retreating ships back inside the perimeter
+                double nx = s.X / distOrigin, ny = s.Y / distOrigin;
+                s.X = nx * world.BoundaryRadius;
+                s.Y = ny * world.BoundaryRadius;
+                s.Vx *= 0.5;
+                s.Vy *= 0.5;
+            }
+        }
+
+        // 3. Advance projectiles & resolve collisions
+        StepProjectiles(world);
+    }
+
+    public static CombatOutcome Run(CombatWorld world, int maxTicks)
+    {
+        for (int i = 0; i < maxTicks; i++)
+        {
+            Step(world);
+            if (IsBattleOver(world) && world.Reinforcements.All(r => r.Deployed))
+                break;
+        }
+        return BuildOutcome(world);
+    }
+
+    public static bool IsBattleOver(CombatWorld world)
+    {
+        bool t0 = world.Ships.Any(s => s.Team == 0 && s.Alive && !s.Retreated);
+        bool t1 = world.Ships.Any(s => s.Team == 1 && s.Alive && !s.Retreated);
+        return !t0 || !t1;
+    }
+
+    // Continuity handoff: apply real destroyed convoy cargo & losses back to EconomyWorld!
+    public static int ApplyOutcomeToEconomy(CombatWorld battle, EconomyWorld economy)
+    {
+        int totalDestroyed = 0;
+        foreach (var s in battle.Ships)
+        {
+            if (s.Alive || s.CargoQty <= 0 || !s.CargoKind.HasValue) continue;
+            if (s.LinkedHaulerId is int hid && hid >= 0 && hid < economy.Haulers.Count)
+            {
+                totalDestroyed += Simulator.InterceptHauler(economy, hid, $"Destroyed in combat ({battle.ScenarioName})");
+            }
+            else
+            {
+                totalDestroyed += s.CargoQty;
+            }
+        }
+        EconomyChecks.Reconcile(economy);
+        return totalDestroyed;
+    }
+
+    public static CombatOutcome BuildOutcome(CombatWorld world)
+    {
+        int t0Alive = world.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
+        int t1Alive = world.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
+        int t0Ret = world.Ships.Count(s => s.Team == 0 && s.Retreated);
+        int t1Ret = world.Ships.Count(s => s.Team == 1 && s.Retreated);
+        int t0Lost = world.Ships.Count(s => s.Team == 0 && !s.Alive);
+        int t1Lost = world.Ships.Count(s => s.Team == 1 && !s.Alive);
+        int cargoLost = world.Ships.Where(s => !s.Alive).Sum(s => s.CargoQty);
+
+        var hashInput = new StringBuilder();
+        hashInput.Append($"{world.Tick}|{t0Alive}|{t1Alive}|{t0Lost}|{t1Lost}|{t0Ret}|{t1Ret}|{world.ShotsFired}|{world.MissilesIntercepted}|");
+        foreach (var s in world.Ships)
+            hashInput.Append($"{s.Id}:{s.Alive}:{s.Retreated}:{(int)Math.Round(s.X)}:{(int)Math.Round(s.Y)}:{(int)Math.Round(s.HullHp)};");
+        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hashInput.ToString())))[..12];
+
+        return new CombatOutcome(
+            Scenario: world.ScenarioName,
+            Mode: world.Mode.ToString(),
+            Seed: world.Seed,
+            Ticks: world.Tick,
+            Team0Started: world.Team0Started,
+            Team1Started: world.Team1Started,
+            Team0Alive: t0Alive,
+            Team1Alive: t1Alive,
+            Team0Lost: t0Lost,
+            Team1Lost: t1Lost,
+            Team0Retreated: t0Ret,
+            Team1Retreated: t1Ret,
+            ShotsFired: world.ShotsFired,
+            MissilesIntercepted: world.MissilesIntercepted,
+            TotalDamageDealt: Math.Round(world.TotalDamageDealt, 1),
+            CargoLostUnits: cargoLost,
+            ReinforcementsArrived: world.ReinforcementsArrived,
+            IsOver: IsBattleOver(world),
+            OutcomeHash: hash);
+    }
+
+    static void StepPlayerShip(CombatWorld world, CombatShip s, PlayerFlightInput inp)
+    {
+        if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * CombatWorld.Dt;
+        if (inp.TurnRight) s.Angle += s.Hull.TurnRate * CombatWorld.Dt;
+        s.Thrusting = inp.Thrust;
+        if (inp.Thrust)
+        {
+            s.Vx += Math.Cos(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
+            s.Vy += Math.Sin(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
+        }
+        if (inp.Brake)
+        {
+            s.Vx *= 0.90;
+            s.Vy *= 0.90;
+        }
+
+        var nearestEnemy = FindNearestEnemy(world, s);
+        FireTurrets(world, s, nearestEnemy, manualPrimaryFire: inp.Fire);
+    }
+
+    static void StepAiShip(CombatWorld world, CombatShip s)
+    {
+        s.Thrusting = false;
+        var enemy = FindNearestEnemy(world, s);
+
+        if (s.Order == FleetOrder.Retreat)
+        {
+            double escapeAngle = s.Team == 0 ? Math.PI : 0.0;
+            if (Math.Abs(s.X) + Math.Abs(s.Y) > 20) escapeAngle = Math.Atan2(s.Y, s.X);
+            SteerTowardsAngle(s, escapeAngle, thrust: true);
+            FireTurrets(world, s, enemy, manualPrimaryFire: null);
+            return;
+        }
+
+        if (s.Order == FleetOrder.Escort && s.EscortTargetId is int eid)
+        {
+            var ward = world.Ships.FirstOrDefault(x => x.Id == eid && x.Alive && !x.Retreated);
+            if (ward != null)
+            {
+                double distWard = Dist(s.X, s.Y, ward.X, ward.Y);
+                if (distWard > 150)
+                {
+                    SteerTowardsAngle(s, Math.Atan2(ward.Y - s.Y, ward.X - s.X), thrust: true);
+                }
+                else if (enemy != null && Dist(s.X, s.Y, enemy.X, enemy.Y) < 520)
+                {
+                    SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: Dist(s.X, s.Y, enemy.X, enemy.Y) > 190);
+                }
+                else
+                {
+                    s.Vx *= 0.95;
+                    s.Vy *= 0.95;
+                }
+                FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                return;
+            }
+        }
+
+        if (s.Order == FleetOrder.Hold)
+        {
+            s.Vx *= 0.92;
+            s.Vy *= 0.92;
+            if (enemy != null) SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
+            FireTurrets(world, s, enemy, manualPrimaryFire: null);
+            return;
+        }
+
+        // Default Attack AI (freighters slowly evade while escorts/raiders engage)
+        if (enemy != null)
+        {
+            double dx = enemy.X - s.X, dy = enemy.Y - s.Y;
+            double d = Math.Sqrt(dx * dx + dy * dy);
+            double desiredRange = s.Hull.Role == "freighter" ? 420 : s.Hull.Role == "fighter" ? 170 : 280;
+            if (s.Hull.Role == "freighter" && d < 320)
+            {
+                SteerTowardsAngle(s, Math.Atan2(-dy, -dx), thrust: true);
+            }
+            else if (d > desiredRange)
+            {
+                SteerTowardsAngle(s, Math.Atan2(dy, dx), thrust: true);
+            }
+            else
+            {
+                // Orbit/strafe smoothly around optimal engagement range
+                SteerTowardsAngle(s, Math.Atan2(dy, dx) + 0.55, thrust: true);
+            }
+        }
+        else
+        {
+            s.Vx *= 0.95;
+            s.Vy *= 0.95;
+        }
+
+        FireTurrets(world, s, enemy, manualPrimaryFire: null);
+    }
+
+    static void FireTurrets(CombatWorld world, CombatShip s, CombatShip? enemy, bool? manualPrimaryFire)
+    {
+        double cos = Math.Cos(s.Angle), sin = Math.Sin(s.Angle);
+        foreach (var turret in s.Turrets)
+        {
+            if (turret.Cooldown > 0) turret.Cooldown--;
+            var hp = turret.Def;
+            double wx = s.X + hp.LocalX * cos - hp.LocalY * sin;
+            double wy = s.Y + hp.LocalX * sin + hp.LocalY * cos;
+
+            // Point-defense automatically targets incoming enemy missiles
+            if (hp.WeaponKind == "pd")
+            {
+                var missile = FindNearestHostileMissile(world, s.Team, wx, wy, hp.Range);
+                if (missile != null)
+                {
+                    double aim = Math.Atan2(missile.Y - wy, missile.X - wx);
+                    turret.AimAngle = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
+                    if (turret.Cooldown == 0 && !s.Overheated)
+                    {
+                        turret.Cooldown = hp.CooldownTicks;
+                        s.Heat += hp.HeatCost;
+                        if (s.Heat >= s.Hull.MaxHeat) s.Overheated = true;
+                        missile.Active = false;
+                        world.MissilesIntercepted++;
+                        world.ShotsFired++;
+                        continue;
+                    }
+                }
+            }
+
+            if (enemy == null && manualPrimaryFire != true) continue;
+
+            double targetAngle = enemy != null
+                ? LeadAngle(wx, wy, enemy.X, enemy.Y, enemy.Vx, enemy.Vy, hp.ProjectileSpeed)
+                : s.Angle + hp.NeutralAngle;
+
+            double clamped = ClampToTraverse(s.Angle + hp.NeutralAngle, targetAngle, hp.TraverseLimitRad);
+            turret.AimAngle = clamped;
+
+            if (turret.Cooldown > 0 || s.Overheated) continue;
+
+            bool shouldFire = manualPrimaryFire.HasValue
+                ? (manualPrimaryFire.Value && hp.WeaponKind != "pd")
+                : (enemy != null
+                   && Dist(wx, wy, enemy.X, enemy.Y) <= hp.Range
+                   && Math.Abs(WrapAngle(targetAngle - clamped)) <= 0.22);
+
+            if (!shouldFire) continue;
+
+            turret.Cooldown = hp.CooldownTicks;
+            s.Heat += hp.HeatCost;
+            if (s.Heat >= s.Hull.MaxHeat) s.Overheated = true;
+
+            int lifeTicks = Math.Max(8, (int)Math.Ceiling((hp.Range / hp.ProjectileSpeed) / CombatWorld.Dt));
+            world.Projectiles.Add(new Projectile
+            {
+                Id = world.NextProjectileId++,
+                Team = s.Team,
+                SourceShipId = s.Id,
+                Kind = hp.WeaponKind,
+                X = wx,
+                Y = wy,
+                Vx = Math.Cos(clamped) * hp.ProjectileSpeed + s.Vx * 0.25,
+                Vy = Math.Sin(clamped) * hp.ProjectileSpeed + s.Vy * 0.25,
+                Damage = hp.Damage,
+                Radius = hp.WeaponKind == "missile" ? 4.5 : 2.8,
+                RemainingTicks = lifeTicks,
+                TargetShipId = hp.WeaponKind == "missile" ? enemy?.Id : null
+            });
+            world.ShotsFired++;
+        }
+    }
+
+    static void StepProjectiles(CombatWorld world)
+    {
+        for (int i = world.Projectiles.Count - 1; i >= 0; i--)
+        {
+            var pr = world.Projectiles[i];
+            if (!pr.Active) { world.Projectiles.RemoveAt(i); continue; }
+            pr.RemainingTicks--;
+            if (pr.RemainingTicks <= 0) { world.Projectiles.RemoveAt(i); continue; }
+
+            // Gentle homing guidance for missiles
+            if (pr.Kind == "missile" && pr.TargetShipId is int tid)
+            {
+                var tgt = world.Ships.FirstOrDefault(s => s.Id == tid && s.Alive && !s.Retreated);
+                if (tgt != null)
+                {
+                    double desired = Math.Atan2(tgt.Y - pr.Y, tgt.X - pr.X);
+                    double cur = Math.Atan2(pr.Vy, pr.Vx);
+                    double spd = Math.Sqrt(pr.Vx * pr.Vx + pr.Vy * pr.Vy);
+                    double nextAng = cur + Math.Clamp(WrapAngle(desired - cur), -0.10, 0.10);
+                    pr.Vx = Math.Cos(nextAng) * spd;
+                    pr.Vy = Math.Sin(nextAng) * spd;
+                }
+            }
+
+            pr.X += pr.Vx * CombatWorld.Dt;
+            pr.Y += pr.Vy * CombatWorld.Dt;
+
+            // Check hits against opposing ships
+            for (int j = 0; j < world.Ships.Count; j++)
+            {
+                var ship = world.Ships[j];
+                if (!ship.Alive || ship.Retreated || ship.Team == pr.Team) continue;
+                double hitR = ship.Hull.Radius + pr.Radius;
+                double dx = pr.X - ship.X, dy = pr.Y - ship.Y;
+                if (dx * dx + dy * dy <= hitR * hitR)
+                {
+                    ApplyDamage(world, ship, pr);
+                    pr.Active = false;
+                    world.Projectiles.RemoveAt(i);
+                    break;
+                }
+            }
+        }
+    }
+
+    static void ApplyDamage(CombatWorld world, CombatShip ship, Projectile pr)
+    {
+        double dmg = pr.Damage;
+        world.TotalDamageDealt += dmg;
+
+        // Directional shield arc: check if impact hits front hemisphere or rear hemisphere
+        double fx = Math.Cos(ship.Angle), fy = Math.Sin(ship.Angle);
+        double ix = pr.X - ship.X, iy = pr.Y - ship.Y;
+        bool hitsFront = (ix * fx + iy * fy) >= 0;
+
+        if (hitsFront)
+        {
+            double absorbed = Math.Min(ship.FrontShield, dmg);
+            ship.FrontShield -= absorbed;
+            dmg -= absorbed;
+        }
+        else
+        {
+            double absorbed = Math.Min(ship.RearShield, dmg);
+            ship.RearShield -= absorbed;
+            dmg -= absorbed;
+        }
+
+        if (dmg > 0 && ship.Armor > 0)
+        {
+            // Armor absorbs 70% of remaining damage until depleted
+            double armorTake = Math.Min(ship.Armor, dmg * 0.75);
+            ship.Armor -= armorTake;
+            dmg -= armorTake;
+        }
+
+        if (dmg > 0)
+        {
+            ship.HullHp = Math.Max(0, ship.HullHp - dmg);
+            if (ship.HullHp <= 0)
+            {
+                ship.Alive = false;
+                string cargoMsg = ship.CargoQty > 0 ? $" (lost {ship.CargoQty} {ship.CargoKind})" : "";
+                world.Events.Add(new CombatEvent(world.Tick, "ShipDestroyed", $"{ship.Name} destroyed{cargoMsg}."));
+            }
+        }
+    }
+
+    static CombatShip? FindNearestEnemy(CombatWorld world, CombatShip self)
+    {
+        CombatShip? best = null;
+        double bestD2 = double.PositiveInfinity;
+        for (int i = 0; i < world.Ships.Count; i++)
+        {
+            var other = world.Ships[i];
+            if (!other.Alive || other.Retreated || other.Team == self.Team) continue;
+            double dx = other.X - self.X, dy = other.Y - self.Y;
+            double d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) { bestD2 = d2; best = other; }
+        }
+        return best;
+    }
+
+    static Projectile? FindNearestHostileMissile(CombatWorld world, int myTeam, double x, double y, double range)
+    {
+        Projectile? best = null;
+        double bestD2 = range * range;
+        for (int i = 0; i < world.Projectiles.Count; i++)
+        {
+            var pr = world.Projectiles[i];
+            if (!pr.Active || pr.Team == myTeam || pr.Kind != "missile") continue;
+            double dx = pr.X - x, dy = pr.Y - y;
+            double d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) { bestD2 = d2; best = pr; }
+        }
+        return best;
+    }
+
+    static void SteerTowardsAngle(CombatShip s, double targetAngle, bool thrust)
+    {
+        double diff = WrapAngle(targetAngle - s.Angle);
+        double maxStep = s.Hull.TurnRate * CombatWorld.Dt;
+        s.Angle = WrapAngle(s.Angle + Math.Clamp(diff, -maxStep, maxStep));
+        if (thrust && Math.Abs(diff) < 1.35)
+        {
+            s.Thrusting = true;
+            s.Vx += Math.Cos(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
+            s.Vy += Math.Sin(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
+        }
+    }
+
+    static double LeadAngle(double sx, double sy, double tx, double ty, double tvx, double tvy, double projSpeed)
+    {
+        double dx = tx - sx, dy = ty - sy;
+        double t = Math.Min(1.5, Math.Sqrt(dx * dx + dy * dy) / Math.Max(1.0, projSpeed));
+        return Math.Atan2(dy + tvy * t, dx + tvx * t);
+    }
+
+    static double ClampToTraverse(double neutral, double desired, double limit)
+    {
+        if (limit >= Math.PI - 0.01) return desired;
+        double diff = WrapAngle(desired - neutral);
+        return WrapAngle(neutral + Math.Clamp(diff, -limit, limit));
+    }
+
+    static double WrapAngle(double a)
+    {
+        while (a > Math.PI) a -= Math.Tau;
+        while (a < -Math.PI) a += Math.Tau;
+        return a;
+    }
+
+    static double Dist(double x1, double y1, double x2, double y2) =>
+        Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+}

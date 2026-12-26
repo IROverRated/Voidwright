@@ -1,0 +1,89 @@
+using Voidwright.Economy;
+
+namespace Voidwright.Combat;
+
+public static class CombatScenarios
+{
+    public static readonly string[] Names = ["convoy", "skirmish"];
+
+    // Exact GDD Section 09 Convoy Ambush comparison scenario (identical ships & positions in Continuous vs Arena).
+    public static CombatWorld ConvoyAmbush(int seed = 42, CombatMode mode = CombatMode.Continuous)
+    {
+        var world = new CombatWorld
+        {
+            ScenarioName = "convoy",
+            Mode = mode,
+            Seed = seed,
+            BoundaryRadius = mode == CombatMode.Arena ? 1100 : 2400,
+            RngState = (ulong)(uint)seed ^ 0x434F4D4254UL
+        };
+
+        // Convoy freighters carrying real cargo
+        var freight1 = CombatEngine.SpawnShip(world, "MV Kestrel-A", team: 0, "kestrel_freighter", -360, -45, 0,
+            FleetOrder.Hold, cargoKind: Commodity.Ore, cargoQty: 16);
+        var freight2 = CombatEngine.SpawnShip(world, "MV Kestrel-B", team: 0, "kestrel_freighter", -390, 55, 0,
+            FleetOrder.Hold, cargoKind: Commodity.Metal, cargoQty: 12);
+
+        // Player Patrol Frigate + 2 Escort Interceptors
+        CombatEngine.SpawnShip(world, "VNS Aegis (Player)", team: 0, "patrol_frigate", -240, 0, 0,
+            FleetOrder.Attack, isPlayer: true);
+        CombatEngine.SpawnShip(world, "Escort Dart-1", team: 0, "interceptor", -290, -105, 0,
+            FleetOrder.Escort, escortTargetId: freight1.Id);
+        CombatEngine.SpawnShip(world, "Escort Dart-2", team: 0, "interceptor", -290, 105, 0,
+            FleetOrder.Escort, escortTargetId: freight2.Id);
+
+        // Raider attacking force (1 Corvette + 4 Interceptors)
+        CombatEngine.SpawnShip(world, "Corsair Fang", team: 1, "raider_corvette", 360, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 410, -140, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 410, -55, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-3", team: 1, "interceptor", 410, 55, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-4", team: 1, "interceptor", 410, 140, Math.PI, FleetOrder.Attack);
+
+        // Scheduled friendly QRF reinforcement wave
+        world.Reinforcements.Add(new ReinforcementWave(
+            ArrivalTick: 180, Team: 0, HullId: "interceptor", Count: 2,
+            SpawnX: -620, SpawnY: 0, Order: FleetOrder.Attack, Prefix: "Patrol-QRF"));
+
+        return world;
+    }
+
+    // Scalable fleet engagement supporting GDD Section 10's 45, 120, and 350-ship load tests.
+    public static CombatWorld FleetSkirmish(int seed = 42, int totalShips = 45, CombatMode mode = CombatMode.Continuous)
+    {
+        totalShips = Math.Clamp(totalShips, 4, 500);
+        int team0Count = totalShips / 2;
+        int team1Count = totalShips - team0Count;
+
+        var world = new CombatWorld
+        {
+            ScenarioName = $"skirmish-{totalShips}",
+            Mode = mode,
+            Seed = seed,
+            BoundaryRadius = Math.Max(1400, 900 + totalShips * 6),
+            RngState = (ulong)(uint)seed ^ ((ulong)totalShips << 32) ^ 0x534B4952UL
+        };
+
+        void SpawnSide(int team, int count)
+        {
+            double baseX = team == 0 ? -420 : 420;
+            double heading = team == 0 ? 0.0 : Math.PI;
+            int rows = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(count * 1.5)));
+            for (int i = 0; i < count; i++)
+            {
+                int row = i % rows;
+                int col = i / rows;
+                double x = baseX + (team == 0 ? -col * 75 : col * 75) + (world.NextRand() - 0.5) * 20;
+                double y = (row - (rows - 1) * 0.5) * 65 + (world.NextRand() - 0.5) * 18;
+                string hull = (i % 5 == 0)
+                    ? (team == 0 ? "patrol_frigate" : "raider_corvette")
+                    : "interceptor";
+                CombatEngine.SpawnShip(world, $"T{team}-{(hull == "interceptor" ? "Ftr" : "Cap")}-{i + 1}",
+                    team, hull, x, y, heading, FleetOrder.Attack, isPlayer: team == 0 && i == 0);
+            }
+        }
+
+        SpawnSide(0, team0Count);
+        SpawnSide(1, team1Count);
+        return world;
+    }
+}

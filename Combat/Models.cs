@@ -1,0 +1,142 @@
+using Voidwright.Economy;
+
+namespace Voidwright.Combat;
+
+public enum CombatMode
+{
+    Continuous, // Option C: continuous 2D space with strategic zoom & seamless arrival/retreat
+    Arena       // Option A: bounded tactical arena box
+}
+
+public enum FleetOrder
+{
+    Attack,
+    Escort,
+    Retreat,
+    Hold
+}
+
+public sealed class TurretState
+{
+    public HardpointDef Def { get; init; } = null!;
+    public double AimAngle { get; set; }
+    public int Cooldown { get; set; }
+}
+
+public sealed class CombatShip
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public int Team { get; init; } // 0 = Convoy/Player, 1 = Raiders
+    public HullDef Hull { get; init; } = null!;
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Vx { get; set; }
+    public double Vy { get; set; }
+    public double Angle { get; set; }
+    public double FrontShield { get; set; }
+    public double RearShield { get; set; }
+    public double Armor { get; set; }
+    public double HullHp { get; set; }
+    public double Heat { get; set; }
+    public bool Overheated { get; set; }
+    public bool Alive { get; set; } = true;
+    public bool Retreated { get; set; }
+    public FleetOrder Order { get; set; } = FleetOrder.Attack;
+    public int? EscortTargetId { get; set; }
+    public bool IsPlayerControlled { get; set; }
+    public bool Thrusting { get; set; }
+    public TurretState[] Turrets { get; init; } = [];
+
+    // Optional economy link for continuity handoff
+    public int? LinkedHaulerId { get; init; }
+    public Commodity? CargoKind { get; set; }
+    public int CargoQty { get; set; }
+}
+
+public sealed class Projectile
+{
+    public int Id { get; init; }
+    public int Team { get; init; }
+    public int SourceShipId { get; init; }
+    public string Kind { get; init; } = "ballistic";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Vx { get; set; }
+    public double Vy { get; set; }
+    public double Damage { get; init; }
+    public double Radius { get; init; } = 3.0;
+    public int RemainingTicks { get; set; }
+    public int? TargetShipId { get; init; }
+    public bool Active { get; set; } = true;
+}
+
+public sealed record ReinforcementWave(
+    int ArrivalTick,
+    int Team,
+    string HullId,
+    int Count,
+    double SpawnX,
+    double SpawnY,
+    FleetOrder Order,
+    string Prefix)
+{
+    public bool Deployed { get; set; }
+}
+
+public sealed record CombatEvent(int Tick, string Kind, string Detail);
+
+public sealed record PlayerFlightInput(bool Thrust, bool Brake, bool TurnLeft, bool TurnRight, bool Fire);
+
+public sealed record CombatOutcome(
+    string Scenario,
+    string Mode,
+    int Seed,
+    int Ticks,
+    int Team0Started,
+    int Team1Started,
+    int Team0Alive,
+    int Team1Alive,
+    int Team0Lost,
+    int Team1Lost,
+    int Team0Retreated,
+    int Team1Retreated,
+    int ShotsFired,
+    int MissilesIntercepted,
+    double TotalDamageDealt,
+    int CargoLostUnits,
+    int ReinforcementsArrived,
+    bool IsOver,
+    string OutcomeHash);
+
+public sealed class CombatWorld
+{
+    public const double Dt = 1.0 / 30.0;
+
+    public string ScenarioName { get; init; } = "";
+    public CombatMode Mode { get; init; }
+    public int Seed { get; init; }
+    public double BoundaryRadius { get; init; } = 1600;
+    public int Tick { get; set; }
+    public List<CombatShip> Ships { get; } = new();
+    public List<Projectile> Projectiles { get; } = new();
+    public List<ReinforcementWave> Reinforcements { get; } = new();
+    public List<CombatEvent> Events { get; } = new();
+    public int NextShipId { get; set; }
+    public int NextProjectileId { get; set; }
+    public int Team0Started { get; set; }
+    public int Team1Started { get; set; }
+    public int ShotsFired { get; set; }
+    public int MissilesIntercepted { get; set; }
+    public double TotalDamageDealt { get; set; }
+    public int ReinforcementsArrived { get; set; }
+    public ulong RngState { get; set; }
+
+    public double NextRand()
+    {
+        ulong v = RngState += 0x9E3779B97F4A7C15UL;
+        v = (v ^ (v >> 30)) * 0xBF58476D1CE4E5B9UL;
+        v = (v ^ (v >> 27)) * 0x94D049BB133111EBUL;
+        return ((v ^ (v >> 31)) >> 11) / 9007199254740992d;
+    }
+}
