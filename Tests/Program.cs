@@ -8,7 +8,7 @@ void Test(string name,Action run)
     Console.WriteLine("PASS "+name);
     passed++;
 }
-void Assert(bool ok){if(!ok) throw new Exception("Failed assertion");}
+void Assert(bool ok, string msg = "Failed assertion"){if(!ok) throw new Exception(msg);}
 void Reject<T>(Action run) where T:Exception
 {
     try{run();}catch(T){return;}
@@ -22,27 +22,102 @@ Test("v1 known coordinates",()=>Assert(a.Systems[0].X==-786.963809 && a.Systems[
 Test("JSON round trip",()=>Checks.Validate(JsonSerializer.Deserialize<Map>(JsonSerializer.Serialize(a))!));
 Test("identical replay",()=>Assert(JsonSerializer.Serialize(a)==JsonSerializer.Serialize(Generator.Create(s))));
 Test("seed changes layout",()=>Assert(a.Systems[0].X!=Generator.Create(s with{Seed=43}).Systems[0].X));
-Test("attributes independent of geometry",()=>Assert(a.Systems.Select(x=>(x.Stars[0].Type,x.Ore,x.Planets)).SequenceEqual(
-    Generator.Create(s with{Shape="ellipse"}).Systems.Select(x=>(x.Stars[0].Type,x.Ore,x.Planets)))));
+
+// Stream independence checks
+Test("stars, names and body geometry independent of shape",()=>{
+    var ell=Generator.Create(s with{Shape="ellipse"});
+    Assert(a.Systems.Select(x=>(x.Name,x.Planets,x.Stars.Length,x.Stars[0])).SequenceEqual(
+        ell.Systems.Select(x=>(x.Name,x.Planets,x.Stars.Length,x.Stars[0]))));
+    for(int i=0;i<a.Systems.Length;i++)
+    {
+        var b1=a.Systems[i].Bodies!;
+        var b2=ell.Systems[i].Bodies!;
+        Assert(b1.Length==b2.Length);
+        for(int k=0;k<b1.Length;k++)
+            Assert(b1[k].Kind==b2[k].Kind && b1[k].OrbitAu==b2[k].OrbitAu && b1[k].Habitability==b2[k].Habitability);
+    }
+});
+
+Test("routing mode independent of systems and resources",()=>{
+    var del=Generator.Create(s with{Routing="delaunay"});
+    var hyb=Generator.Create(s with{Routing="hybrid"});
+    var fre=Generator.Create(s with{Routing="free",AllowDisconnected=true});
+    string baseSys=JsonSerializer.Serialize(a.Systems);
+    Assert(baseSys==JsonSerializer.Serialize(del.Systems));
+    Assert(baseSys==JsonSerializer.Serialize(hyb.Systems));
+    Assert(baseSys==JsonSerializer.Serialize(fre.Systems));
+});
+
+Test("resource abundance tuning leaves coordinates, stars and lanes unchanged",()=>{
+    var poor=Generator.Create(s with{ResourceAbundance=0.4});
+    var rich=Generator.Create(s with{ResourceAbundance=2.5});
+    Assert(poor.Systems.Select(x=>(x.Id,x.X,x.Y,x.Name,x.Stars[0])).SequenceEqual(
+        rich.Systems.Select(x=>(x.Id,x.X,x.Y,x.Name,x.Stars[0]))));
+    Assert(poor.Lanes.SequenceEqual(rich.Lanes));
+    double poorAvg=poor.Systems.Average(x=>x.Resources!.Metals+x.Resources!.Hydrogen+x.Resources!.RareMinerals);
+    double richAvg=rich.Systems.Average(x=>x.Resources!.Metals+x.Resources!.Hydrogen+x.Resources!.RareMinerals);
+    Assert(richAvg>poorAvg*1.5, $"Expected richAvg ({richAvg}) > 1.5 * poorAvg ({poorAvg})");
+});
+
+// Core validation rejections
 Test("reject disconnected map",()=>Reject<InvalidDataException>(()=>Checks.Validate(a with{Lanes=[]})));
 Test("reject duplicate lane",()=>Reject<InvalidDataException>(()=>Checks.Validate(a with{Lanes=[..a.Lanes,a.Lanes[0]]})));
 Test("reject invalid endpoint",()=>Reject<InvalidDataException>(()=>Checks.Validate(a with{Lanes=[new(0,100)]})));
+Test("reject invalid lane kind",()=>Reject<InvalidDataException>(()=>Checks.Validate(a with{Lanes=[a.Lanes[0] with{Kind="warp"},..a.Lanes.Skip(1)]})));
+Test("reject lane exceeding MaxLaneLength",()=>Reject<InvalidDataException>(()=>Checks.Validate(a with{Settings=s with{MaxLaneLength=5}})));
 Test("reject overlapping stars",()=>{
     var stars=a.Systems.ToArray();
     stars[1]=stars[0] with{Id=1};
     Reject<InvalidDataException>(()=>Checks.Validate(a with{Systems=stars}));
 });
+Test("reject non-increasing orbital bands",()=>{
+    var sysWithBodies=a.Systems.First(x=>x.Bodies is {Length:>=2});
+    var badBodies=sysWithBodies.Bodies!.ToArray();
+    badBodies[1]=badBodies[1] with{OrbitAu=badBodies[0].OrbitAu};
+    var copy=a.Systems.ToArray();
+    copy[sysWithBodies.Id]=sysWithBodies with{Bodies=badBodies};
+    Reject<InvalidDataException>(()=>Checks.Validate(a with{Systems=copy}));
+});
 
 // v1 migration against Reports/example.json
 string examplePath=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","..","..","Reports","example.json"));
-Test("v1 migrate Reports/example.json matches seed 42 100-system default",()=>{
+Test("v1 migrate Reports/example.json preserves coordinates and lanes verbatim",()=>{
     var migrated=Snapshots.Load(examplePath);
-    Assert(JsonSerializer.Serialize(migrated)==JsonSerializer.Serialize(a));
+    Assert(migrated.Version==Map.CurrentVersion);
+    Assert(migrated.Systems.Length==100 && migrated.Lanes.Length==137);
+    Assert(migrated.Systems.Select(x=>(x.Id,x.X,x.Y)).SequenceEqual(a.Systems.Select(x=>(x.Id,x.X,x.Y))));
+    Assert(migrated.Lanes.Select(l=>(l.A,l.B)).SequenceEqual(a.Lanes.Select(l=>(l.A,l.B))));
 });
 
-// Exact v2 save/load round trip
-Test("v2 snapshot save and load round trip",()=>{
-    var rich=Generator.Create(Presets.Create("rift",77));
+// v2 migration round trip
+Test("v2 snapshot migrates cleanly to v3",()=>{
+    string v2Json = """
+    {
+      "Version": 2,
+      "Settings": { "Seed": 42, "Systems": 2, "Shape": "spiral", "Spacing": 12, "Arms": 4 },
+      "Systems": [
+        { "Id": 0, "X": 10, "Y": 20, "Stars": [{ "Type": "G" }], "Planets": 3, "Ore": 55 },
+        { "Id": 1, "X": 50, "Y": 60, "Stars": [{ "Type": "K" }], "Planets": 2, "Ore": 40 }
+      ],
+      "Lanes": [{ "A": 0, "B": 1 }],
+      "Clusters": [],
+      "Voids": []
+    }
+    """;
+    string path=TempFile();
+    try
+    {
+        File.WriteAllText(path,v2Json);
+        var loaded=Snapshots.Load(path);
+        Assert(loaded.Version==Map.CurrentVersion);
+        Assert(loaded.Systems.Length==2 && loaded.Lanes.Length==1 && loaded.Lanes[0].Kind=="lane");
+    }
+    finally { if(File.Exists(path)) File.Delete(path); }
+});
+
+// Exact v3 save/load round trip
+Test("v3 snapshot save and load round trip",()=>{
+    var rich=Generator.Create(Presets.Create("frontier",77));
     string path=TempFile();
     try
     {
@@ -58,8 +133,8 @@ foreach (var (label, content) in new[]
 {
     ("bad version 99", "{\"Version\":99}"),
     ("missing version", "{\"Settings\":{}}"),
-    ("string version", "{\"Version\":\"2\"}"),
-    ("incomplete v2", "{\"Version\":2}"),
+    ("string version", "{\"Version\":\"3\"}"),
+    ("incomplete v3", "{\"Version\":3}"),
     ("missing v1 stars", "{\"Version\":1,\"Settings\":{\"Seed\":42,\"Systems\":1}}")
 })
 {
@@ -117,6 +192,131 @@ Test("cluster quota and void exclusion",()=>{
     Assert(m.Voids.Length==3);
 });
 
+// 0.3 Routing modes & MaxLaneLength / AllowDisconnected checks
+foreach (string mode in Settings.RoutingModes)
+{
+    Test($"routing {mode} valid and repeatable",()=>{
+        var cfg=new Settings(Seed:99,Systems:120,Shape:"spiral",Clusters:3,ClusterRadius:130,
+            Routing:mode,AllowDisconnected:mode=="free");
+        var m1=Generator.Create(cfg);
+        var m2=Generator.Create(cfg);
+        Checks.Validate(m1);
+        Assert(JsonSerializer.Serialize(m1)==JsonSerializer.Serialize(m2));
+    });
+}
+
+Test("delaunay ExtraLinks=0 forms pure spanning tree",()=>{
+    var m=Generator.Create(new Settings(Seed:42,Systems:100,Routing:"delaunay",ExtraLinks:0));
+    Checks.Validate(m);
+    var t=Topology.Analyze(m);
+    Assert(m.Lanes.Length==99 && t.Summary.Bridges==99 && t.Summary.IsConnected);
+});
+
+Test("delaunay ExtraLinks=0.5 adds loops and lowers bridges",()=>{
+    var tree=Generator.Create(new Settings(Seed:42,Systems:100,Routing:"delaunay",ExtraLinks:0));
+    var loopy=Generator.Create(new Settings(Seed:42,Systems:100,Routing:"delaunay",ExtraLinks:0.5));
+    Checks.Validate(loopy);
+    var tTree=Topology.Analyze(tree);
+    var tLoopy=Topology.Analyze(loopy);
+    Assert(loopy.Lanes.Length>tree.Lanes.Length);
+    Assert(tLoopy.Summary.Bridges<tTree.Summary.Bridges);
+});
+
+Test("hybrid emits both gate and local lanes",()=>{
+    var m=Generator.Create(Presets.Create("frontier",42));
+    Checks.Validate(m);
+    Assert(m.Lanes.Any(l=>l.Kind=="gate"));
+    Assert(m.Lanes.Any(l=>l.Kind=="local"));
+});
+
+Test("free emits jump lanes within MaxLaneLength",()=>{
+    var m=Generator.Create(new Settings(Seed:42,Systems:120,Routing:"free",MaxLaneLength:160,AllowDisconnected:true));
+    Checks.Validate(m);
+    Assert(m.Lanes.Length>0 && m.Lanes.All(l=>l.Kind=="jump"));
+    var t=Topology.Analyze(m);
+    Assert(t.Summary.MaxLaneLength<=160.01);
+});
+
+foreach (string mode in Settings.RoutingModes)
+{
+    Test($"tight MaxLaneLength rejected when AllowDisconnected=false ({mode})",()=>
+        Reject<ArgumentException>(()=>Generator.Create(new Settings(Seed:42,Systems:80,Routing:mode,MaxLaneLength:40,AllowDisconnected:false))));
+    Test($"tight MaxLaneLength allowed when AllowDisconnected=true ({mode})",()=>{
+        var m=Generator.Create(new Settings(Seed:42,Systems:80,Routing:mode,MaxLaneLength:80,AllowDisconnected:true));
+        Checks.Validate(m);
+        var t=Topology.Analyze(m);
+        Assert(!t.Summary.IsConnected && t.Summary.Components>1 && t.Summary.ViableStartSystems<80);
+    });
+}
+
+// Exact Tarjan bridge/chokepoint/dead-end/centrality oracle on synthetic barbell graph
+Test("topology exact barbell graph oracle",()=>{
+    var cfg=new Settings(Seed:1,Systems:7,Spacing:10,AllowDisconnected:false);
+    StarSystem Sys(int id,double x,double y)=>new(id,x,y,[new Star("G")],1,50,null,$"S{id}");
+    var systems=new[]{
+        Sys(0,0,0), Sys(1,0,30), Sys(2,30,15),
+        Sys(3,80,15), Sys(4,110,0), Sys(5,110,30), Sys(6,140,30)
+    };
+    var lanes=new Lane[]{
+        new(0,1), new(0,2), new(1,2),
+        new(2,3),
+        new(3,4), new(3,5), new(4,5),
+        new(5,6)
+    };
+    var synth=new Map(Map.CurrentVersion,cfg,systems,lanes,[],[]);
+    Checks.Validate(synth);
+    var rep=Topology.Analyze(synth);
+    Assert(rep.Summary.IsConnected && rep.Summary.Components==1);
+    Assert(rep.Summary.Bridges==2, $"Bridges={rep.Summary.Bridges}");
+    Assert(rep.BridgeLaneIndices.SequenceEqual([3,7]));
+    Assert(rep.ChokepointSystemIds.SequenceEqual([2,3,5]));
+    Assert(rep.DeadEndSystemIds.SequenceEqual([6]));
+    Assert(rep.Summary.IsolatedSystems==0 && rep.Summary.ViableStartSystems==7);
+    Assert(rep.Summary.TopHubs[0].SystemId is 2 or 3);
+});
+
+Test("topology exact disconnected graph oracle",()=>{
+    var cfg=new Settings(Seed:1,Systems:6,Spacing:10,AllowDisconnected:true);
+    StarSystem Sys(int id,double x,double y)=>new(id,x,y,[new Star("G")],1,50,null,$"S{id}");
+    var systems=new[]{ Sys(0,0,0), Sys(1,30,0), Sys(2,60,0), Sys(3,200,0), Sys(4,230,0), Sys(5,400,0) };
+    var lanes=new Lane[]{ new(0,1), new(1,2), new(3,4) };
+    var synth=new Map(Map.CurrentVersion,cfg,systems,lanes,[],[]);
+    Checks.Validate(synth);
+    var rep=Topology.Analyze(synth);
+    Assert(!rep.Summary.IsConnected && rep.Summary.Components==3);
+    Assert(rep.Summary.LargestComponentSize==3 && rep.Summary.IsolatedSystems==1 && rep.Summary.ViableStartSystems==3);
+});
+
+// 0.4 Stellar catalog, orbital bodies and regional resources checks
+Test("0.4 catalog diversity, orbital bodies and regional resource variance",()=>{
+    var m=Generator.Create(new Settings(Seed:42,Systems:500,Routing:"delaunay"));
+    Checks.Validate(m);
+    Assert(m.Systems.All(x=>!string.IsNullOrWhiteSpace(x.Name)));
+    Assert(m.Systems.Any(x=>x.Stars.Length==1) && m.Systems.Any(x=>x.Stars.Length==2) && m.Systems.Any(x=>x.Stars.Length==3));
+    var types=m.Systems.SelectMany(x=>x.Stars).Select(st=>st.Type).ToHashSet();
+    foreach (string expected in new[]{"M","K","G","F","A","WD"}) Assert(types.Contains(expected), $"Missing star type {expected}");
+    Assert(types.Contains("O") || types.Contains("B") || types.Contains("NS") || types.Contains("BH"));
+    var allBodies=m.Systems.SelectMany(x=>x.Bodies!).ToArray();
+    Assert(allBodies.Any(b=>b.Kind=="belt"));
+    Assert(allBodies.Any(b=>b.Kind=="temperate" && b.Habitability>=0.4));
+    Assert(allBodies.Any(b=>b.Kind=="gas" && b.Moons>0));
+    Assert(m.Systems.All(x=>x.Planets==x.Bodies!.Count(b=>b.Kind!="belt")));
+    // Verify regional variance so systems are not uniformly self-sufficient
+    double StdDev(IEnumerable<double> vals)
+    {
+        var arr=vals.ToArray();
+        double mean=arr.Average();
+        return Math.Sqrt(arr.Average(v=>(v-mean)*(v-mean)));
+    }
+    Assert(StdDev(m.Systems.Select(x=>(double)x.Resources!.Metals))>10);
+    Assert(StdDev(m.Systems.Select(x=>(double)x.Resources!.Hydrogen))>10);
+    Assert(StdDev(m.Systems.Select(x=>(double)x.Resources!.RareMinerals))>10);
+    Assert(StdDev(m.Systems.Select(x=>(double)x.Resources!.Organics))>10);
+    // Verify not every system is rich in all 4 simultaneously
+    int superRich=m.Systems.Count(x=>x.Resources!.Metals>75 && x.Resources!.Hydrogen>75 && x.Resources!.RareMinerals>75 && x.Resources!.Organics>75);
+    Assert(superRich<m.Systems.Length*0.15, $"Too many universally rich systems: {superRich}");
+});
+
 // All 6 shapes at various sizes
 foreach(int n in new[]{1,2,3,50,200})
 foreach(string shape in Settings.Shapes)
@@ -134,7 +334,12 @@ foreach(var bad in new[]{
     new Settings(Clusters:65),
     new Settings(Voids:-1),
     new Settings(CoreFraction:1.5),
-    new Settings(Systems:100,Voids:1,VoidRadius:2000)
+    new Settings(Systems:100,Voids:1,VoidRadius:2000),
+    new Settings(Routing:"wormhole"),
+    new Settings(MaxLaneLength:-10),
+    new Settings(ExtraLinks:1.5),
+    new Settings(ResourceAbundance:0.05),
+    new Settings(ResourceAbundance:10)
 })
     Test("reject "+bad,()=>Reject<ArgumentException>(()=>Generator.Create(bad)));
 
