@@ -1,13 +1,22 @@
 using Godot;
 using Voidwright;
+using Voidwright.Economy;
 using System.Globalization;
 using System.Text;
 
+public enum AppMode { Lab, Observatory, Voyage }
+
 public partial class Atlas : Node2D
 {
-    const float LeftWidth = 248f;
-    const float RightWidth = 286f;
+    const float LeftWidth = 256f;
+    const float RightWidth = 296f;
 
+    AppMode mode = AppMode.Lab;
+    Button? btnLab, btnObs, btnVoy;
+    VBoxContainer? labGroup, obsGroup, voyageGroup;
+    VBoxContainer? labRightGroup, obsRightGroup, voyageRightGroup;
+
+    // Galaxy Lab controls
     readonly OptionButton preset = new(), shape = new(), routing = new(), overlay = new();
     readonly LineEdit seed = new(), count = new(), spacing = new(), radius = new(),
         arms = new(), armWidth = new(), curvature = new(), coreFrac = new(), interArm = new(),
@@ -19,8 +28,10 @@ public partial class Atlas : Node2D
     readonly Label statusLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     readonly Label sysTitle = new(), sysMeta = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     readonly Label sysBodyList = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+
     readonly Color mint = new("65e0c2"), pale = new("e5efff"), dim = new("94aac6"),
-        coral = new("ff7a7a"), amber = new("ffb347"), violet = new("b88cff"), emerald = new("5de397");
+        coral = new("ff7a7a"), amber = new("ffb347"), violet = new("b88cff"), emerald = new("5de397"),
+        cyan = new("5cc8ff");
 
     ColorRect? leftPanel, rightPanel;
     ScrollContainer? leftScroll, rightScroll;
@@ -38,17 +49,18 @@ public partial class Atlas : Node2D
     float ActiveRightWidth => (rightPanel != null && rightPanel.Visible) ? RightWidth : 0f;
     Vector2 Size => GetViewportRect().Size;
     Vector2 Center => new((LeftWidth + (Size.X - ActiveRightWidth)) / 2f, Size.Y / 2f);
-    float WorldRadius => (float)(map?.Settings.Radius ?? 1000.0);
-    float ScaleFactor => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 36f, Size.Y - 110f) / (2f * WorldRadius) * zoom);
+    Map? ActiveDisplayMap => mode == AppMode.Lab ? map : (mode == AppMode.Observatory ? obsWorld?.Map : voyageWorld?.Map);
+    float WorldRadius => (float)(ActiveDisplayMap?.Settings.Radius ?? 1000.0);
+    float ScaleFactor => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 44f, Size.Y - 110f) / (2f * WorldRadius) * zoom);
     Vector2 Pos(double x, double y) => Center + pan + new Vector2((float)x, (float)y) * ScaleFactor;
     Vector2 Pos(StarSystem s) => Pos(s.X, s.Y);
 
     public override void _Ready()
     {
-        GetWindow().MinSize = new Vector2I(1020, 720);
+        GetWindow().MinSize = new Vector2I(1040, 720);
         var compactTheme = new Theme { DefaultFontSize = 12 };
 
-        // Left settings & diagnostics panel
+        // Left sidebar
         leftPanel = new ColorRect { Color = new("101d31"), Size = new(LeftWidth, Size.Y), Theme = compactTheme };
         AddChild(leftPanel);
         leftScroll = new ScrollContainer
@@ -58,36 +70,131 @@ public partial class Atlas : Node2D
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
         leftPanel.AddChild(leftScroll);
-        var ui = new VBoxContainer { CustomMinimumSize = new(LeftWidth - 32, 0) };
-        ui.AddThemeConstantOverride("separation", 4);
-        leftScroll.AddChild(ui);
+        var rootUi = new VBoxContainer { CustomMinimumSize = new(LeftWidth - 32, 0) };
+        rootUi.AddThemeConstantOverride("separation", 5);
+        leftScroll.AddChild(rootUi);
 
-        void Title(VBoxContainer parent, string text, int size, Color c)
-        {
-            var label = new Label { Text = text };
-            label.AddThemeFontSizeOverride("font_size", size);
-            label.AddThemeColorOverride("font_color", c);
-            parent.AddChild(label);
-        }
-        void Field(string name, Control control)
-        {
-            var row = new HBoxContainer();
-            ui.AddChild(row);
-            row.AddChild(new Label { Text = name, CustomMinimumSize = new(82, 0) });
-            control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            control.CustomMinimumSize = new(0, 22);
-            row.AddChild(control);
-        }
-        void ActionButton(string name, Action f)
-        {
-            var button = new Button { Text = name, CustomMinimumSize = new(0, 24) };
-            button.Pressed += f;
-            ui.AddChild(button);
-        }
+        AddTitle(rootUi, "VOIDWRIGHT", 20, pale);
+        AddTitle(rootUi, "LAB 0.4  ·  P2  ·  P3", 11, mint);
 
-        Title(ui, "VOIDWRIGHT", 20, pale);
-        Title(ui, "GALAXY LAB  /  04", 11, mint);
+        // Mode selector bar
+        var modeRow = new HBoxContainer();
+        rootUi.AddChild(modeRow);
+        btnLab = MakeModeBtn("Lab", () => SetMode(AppMode.Lab));
+        btnObs = MakeModeBtn("Observatory", () => SetMode(AppMode.Observatory));
+        btnVoy = MakeModeBtn("Voyage", () => SetMode(AppMode.Voyage));
+        modeRow.AddChild(btnLab);
+        modeRow.AddChild(btnObs);
+        modeRow.AddChild(btnVoy);
 
+        labGroup = new VBoxContainer();
+        labGroup.AddThemeConstantOverride("separation", 4);
+        rootUi.AddChild(labGroup);
+        BuildLabLeftUi(labGroup);
+
+        obsGroup = new VBoxContainer { Visible = false };
+        obsGroup.AddThemeConstantOverride("separation", 5);
+        rootUi.AddChild(obsGroup);
+        BuildObservatoryLeftUi(obsGroup);
+
+        voyageGroup = new VBoxContainer { Visible = false };
+        voyageGroup.AddThemeConstantOverride("separation", 5);
+        rootUi.AddChild(voyageGroup);
+        BuildVoyageLeftUi(voyageGroup);
+
+        // Right inspector / docked station drawer
+        rightPanel = new ColorRect
+        {
+            Color = new("101d31"),
+            Position = new(Size.X - RightWidth, 0),
+            Size = new(RightWidth, Size.Y),
+            Theme = compactTheme,
+            Visible = false
+        };
+        AddChild(rightPanel);
+        rightScroll = new ScrollContainer
+        {
+            Position = new(10, 10),
+            Size = new(RightWidth - 20, Math.Max(100, Size.Y - 20)),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        rightPanel.AddChild(rightScroll);
+        var rRoot = new VBoxContainer { CustomMinimumSize = new(RightWidth - 32, 0) };
+        rRoot.AddThemeConstantOverride("separation", 5);
+        rightScroll.AddChild(rRoot);
+
+        labRightGroup = new VBoxContainer();
+        labRightGroup.AddThemeConstantOverride("separation", 5);
+        rRoot.AddChild(labRightGroup);
+        BuildLabRightUi(labRightGroup);
+
+        obsRightGroup = new VBoxContainer { Visible = false };
+        obsRightGroup.AddThemeConstantOverride("separation", 5);
+        rRoot.AddChild(obsRightGroup);
+        BuildObservatoryRightUi(obsRightGroup);
+
+        voyageRightGroup = new VBoxContainer { Visible = false };
+        voyageRightGroup.AddThemeConstantOverride("separation", 5);
+        rRoot.AddChild(voyageRightGroup);
+        BuildVoyageRightUi(voyageRightGroup);
+
+        ApplySettings(new Settings());
+        GetViewport().SizeChanged += OnResize;
+        Generate();
+        UpdateModeButtons();
+
+        if (OS.GetCmdlineUserArgs().Contains("--smoke"))
+        {
+            if (map == null || topo == null) throw new Exception("Generation failed");
+            Checks.Validate(map);
+            SelectSystem(0);
+            // Smoke-test Observatory & P3 Voyage initialization headlessly
+            StartObservatory("minimal");
+            Simulator.Run(obsWorld!, 10, verifyEveryTick: true);
+            RefreshObservatoryUi();
+            StartVoyage("minimal");
+            Simulator.Run(voyageWorld!, 10, verifyEveryTick: true);
+            RefreshVoyageUi();
+            SetMode(AppMode.Lab);
+            GD.Print($"Atlas OK {map.Systems.Length} stars / {map.Lanes.Length} lanes");
+        }
+    }
+
+    Button MakeModeBtn(string text, Action onPress)
+    {
+        var b = new Button { Text = text, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
+        b.Pressed += onPress;
+        return b;
+    }
+
+    void AddTitle(VBoxContainer parent, string text, int size, Color c)
+    {
+        var label = new Label { Text = text };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", c);
+        parent.AddChild(label);
+    }
+
+    void AddField(VBoxContainer parent, string name, Control control)
+    {
+        var row = new HBoxContainer();
+        parent.AddChild(row);
+        row.AddChild(new Label { Text = name, CustomMinimumSize = new(82, 0) });
+        control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        control.CustomMinimumSize = new(0, 22);
+        row.AddChild(control);
+    }
+
+    Button AddBtn(VBoxContainer parent, string name, Action f)
+    {
+        var button = new Button { Text = name, CustomMinimumSize = new(0, 24) };
+        button.Pressed += f;
+        parent.AddChild(button);
+        return button;
+    }
+
+    void BuildLabLeftUi(VBoxContainer ui)
+    {
         preset.AddItem("Custom");
         foreach (var p in Presets.Names) preset.AddItem(p);
         preset.ItemSelected += idx =>
@@ -102,28 +209,28 @@ public partial class Atlas : Node2D
         foreach (var ov in Overlays) overlay.AddItem(ov);
         overlay.ItemSelected += _ => QueueRedraw();
 
-        Field("Preset", preset);
-        Field("Seed", seed);
-        Field("Systems", count);
-        Field("Shape", shape);
-        Field("Spacing", spacing);
-        Field("Radius", radius);
-        Field("Arms", arms);
-        Field("Arm width", armWidth);
-        Field("Curvature", curvature);
-        Field("Core frac", coreFrac);
-        Field("Inter-arm", interArm);
-        Field("Clusters", clusters);
-        Field("Cluster frac", clusterFrac);
-        Field("Cluster rad", clusterRad);
-        Field("Voids", voids);
-        Field("Void rad", voidRad);
-        Field("Routing", routing);
-        Field("Max lane", maxLane);
-        Field("Extra links", extraLinks);
+        AddField(ui, "Preset", preset);
+        AddField(ui, "Seed", seed);
+        AddField(ui, "Systems", count);
+        AddField(ui, "Shape", shape);
+        AddField(ui, "Spacing", spacing);
+        AddField(ui, "Radius", radius);
+        AddField(ui, "Arms", arms);
+        AddField(ui, "Arm width", armWidth);
+        AddField(ui, "Curvature", curvature);
+        AddField(ui, "Core frac", coreFrac);
+        AddField(ui, "Inter-arm", interArm);
+        AddField(ui, "Clusters", clusters);
+        AddField(ui, "Cluster frac", clusterFrac);
+        AddField(ui, "Cluster rad", clusterRad);
+        AddField(ui, "Voids", voids);
+        AddField(ui, "Void rad", voidRad);
+        AddField(ui, "Routing", routing);
+        AddField(ui, "Max lane", maxLane);
+        AddField(ui, "Extra links", extraLinks);
         ui.AddChild(allowSplit);
-        Field("Resources", resAbundance);
-        Field("Overlay", overlay);
+        AddField(ui, "Resources", resAbundance);
+        AddField(ui, "Overlay", overlay);
 
         var genRow = new HBoxContainer();
         ui.AddChild(genRow);
@@ -134,7 +241,7 @@ public partial class Atlas : Node2D
         genRow.AddChild(genBtn);
         genRow.AddChild(rndBtn);
 
-        ActionButton("Fit galaxy", Fit);
+        AddBtn(ui, "Fit galaxy", Fit);
 
         var togRow = new HBoxContainer();
         ui.AddChild(togRow);
@@ -170,30 +277,12 @@ public partial class Atlas : Node2D
         AddChild(saveDialog);
         saveBtn.Pressed += () => saveDialog.PopupCenteredRatio(0.6f);
 
-        Title(ui, "TOPOLOGY & STATUS", 11, mint);
+        AddTitle(ui, "TOPOLOGY & STATUS", 11, mint);
         ui.AddChild(statusLabel);
+    }
 
-        // Right System Viewer drawer (shown when inspecting a system)
-        rightPanel = new ColorRect
-        {
-            Color = new("101d31"),
-            Position = new(Size.X - RightWidth, 0),
-            Size = new(RightWidth, Size.Y),
-            Theme = compactTheme,
-            Visible = false
-        };
-        AddChild(rightPanel);
-        rightScroll = new ScrollContainer
-        {
-            Position = new(10, 10),
-            Size = new(RightWidth - 20, Math.Max(100, Size.Y - 20)),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        };
-        rightPanel.AddChild(rightScroll);
-        var rui = new VBoxContainer { CustomMinimumSize = new(RightWidth - 32, 0) };
-        rui.AddThemeConstantOverride("separation", 5);
-        rightScroll.AddChild(rui);
-
+    void BuildLabRightUi(VBoxContainer rui)
+    {
         var rHead = new HBoxContainer();
         rui.AddChild(rHead);
         sysTitle.AddThemeFontSizeOverride("font_size", 15);
@@ -201,26 +290,59 @@ public partial class Atlas : Node2D
         sysTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         rHead.AddChild(sysTitle);
         var closeBtn = new Button { Text = "×", CustomMinimumSize = new(24, 22) };
-        closeBtn.Pressed += () => { selected = -1; rightPanel.Visible = false; QueueRedraw(); };
+        closeBtn.Pressed += () => { selected = -1; if (rightPanel != null) rightPanel.Visible = false; QueueRedraw(); };
         rHead.AddChild(closeBtn);
 
         diagram = new SystemDiagram { CustomMinimumSize = new(RightWidth - 34, 156) };
         rui.AddChild(diagram);
         rui.AddChild(sysMeta);
-        Title(rui, "STARS & ORBITAL BODIES", 11, mint);
+        AddTitle(rui, "STARS & ORBITAL BODIES", 11, mint);
         rui.AddChild(sysBodyList);
+    }
 
-        ApplySettings(new Settings());
-        GetViewport().SizeChanged += OnResize;
-        Generate();
+    void SetMode(AppMode next)
+    {
+        mode = next;
+        if (labGroup != null) labGroup.Visible = mode == AppMode.Lab;
+        if (obsGroup != null) obsGroup.Visible = mode == AppMode.Observatory;
+        if (voyageGroup != null) voyageGroup.Visible = mode == AppMode.Voyage;
+        if (labRightGroup != null) labRightGroup.Visible = mode == AppMode.Lab;
+        if (obsRightGroup != null) obsRightGroup.Visible = mode == AppMode.Observatory;
+        if (voyageRightGroup != null) voyageRightGroup.Visible = mode == AppMode.Voyage;
 
-        if (OS.GetCmdlineUserArgs().Contains("--smoke"))
+        if (mode == AppMode.Lab)
         {
-            if (map == null || topo == null) throw new Exception("Generation failed");
-            Checks.Validate(map);
-            SelectSystem(0);
-            GD.Print($"Atlas OK {map.Systems.Length} stars / {map.Lanes.Length} lanes");
+            if (rightPanel != null) rightPanel.Visible = selected >= 0;
         }
+        else if (mode == AppMode.Observatory)
+        {
+            if (obsWorld == null) StartObservatory("frontier");
+            if (rightPanel != null) rightPanel.Visible = true;
+            RefreshObservatoryUi();
+            Fit();
+        }
+        else if (mode == AppMode.Voyage)
+        {
+            if (voyageWorld == null) StartVoyage("frontier");
+            if (rightPanel != null) rightPanel.Visible = true;
+            RefreshVoyageUi();
+            Fit();
+        }
+        UpdateModeButtons();
+        QueueRedraw();
+    }
+
+    void UpdateModeButtons()
+    {
+        if (btnLab != null) btnLab.Modulate = mode == AppMode.Lab ? mint : pale;
+        if (btnObs != null) btnObs.Modulate = mode == AppMode.Observatory ? mint : pale;
+        if (btnVoy != null) btnVoy.Modulate = mode == AppMode.Voyage ? mint : pale;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (mode == AppMode.Observatory) ProcessObservatory(delta);
+        else if (mode == AppMode.Voyage) ProcessVoyage(delta);
     }
 
     void OnResize()
@@ -298,7 +420,7 @@ public partial class Atlas : Node2D
         chokeSet = new HashSet<int>(topo.ChokepointSystemIds);
         deadEndSet = new HashSet<int>(topo.DeadEndSystemIds);
         selected = -1;
-        if (rightPanel != null) rightPanel.Visible = false;
+        if (mode == AppMode.Lab && rightPanel != null) rightPanel.Visible = false;
         var sum = topo.Summary;
         statusLabel.AddThemeColorOverride("font_color", pale);
         statusLabel.Text = (banner != null ? banner + "\n" : "") +
@@ -395,12 +517,23 @@ public partial class Atlas : Node2D
         }
         sysBodyList.Text = sb.ToString().TrimEnd();
         diagram?.SetSystem(s);
-        if (rightPanel != null) rightPanel.Visible = true;
+        if (mode == AppMode.Lab && rightPanel != null) rightPanel.Visible = true;
         QueueRedraw();
     }
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (mode == AppMode.Observatory)
+        {
+            HandleObservatoryInput(e);
+            return;
+        }
+        if (mode == AppMode.Voyage)
+        {
+            HandleVoyageInput(e);
+            return;
+        }
+
         if (map == null) return;
         if (e is InputEventMouseMotion m && m.ButtonMask.HasFlag(MouseButtonMask.Right)) pan += m.Relative;
         else if (e is InputEventMouseButton b && b.Pressed)
@@ -442,6 +575,9 @@ public partial class Atlas : Node2D
 
     public override void _Draw()
     {
+        if (mode == AppMode.Observatory) { DrawObservatory(); return; }
+        if (mode == AppMode.Voyage) { DrawVoyage(); return; }
+
         if (map == null) return;
         string ov = Overlays[Math.Clamp(overlay.Selected, 0, Overlays.Length - 1)];
 
@@ -514,13 +650,12 @@ public partial class Atlas : Node2D
             Vector2 p = Pos(s);
             if (p.X < LeftWidth - 10 || p.X > Size.X - ActiveRightWidth + 10 || !GetViewportRect().HasPoint(p)) continue;
 
-            // Resource / centrality / topology overlays
             if (ov is "Metals" or "Hydrogen" or "Rare minerals" or "Organics" && s.Resources != null)
             {
                 (float val, Color oc) = ov switch
                 {
                     "Metals" => (s.Resources.Metals / 100f, amber),
-                    "Hydrogen" => (s.Resources.Hydrogen / 100f, new Color("5cc8ff")),
+                    "Hydrogen" => (s.Resources.Hydrogen / 100f, cyan),
                     "Rare minerals" => (s.Resources.RareMinerals / 100f, violet),
                     _ => (s.Resources.Organics / 100f, emerald)
                 };
@@ -595,7 +730,6 @@ public partial class Atlas : Node2D
             double maxAu = bodies.Length > 0 ? Math.Max(bodies[^1].OrbitAu, hzOuter * 1.2) : Math.Max(2.0, hzOuter * 1.4);
             float MapAu(double au) => 16f + (maxR - 16f) * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
 
-            // Habitable zone translucent band
             if (sys.Stars[0].Type != "BH")
             {
                 float rIn = MapAu(hzInner);
@@ -605,7 +739,6 @@ public partial class Atlas : Node2D
                 DrawArc(center, mid, 0, MathF.Tau, 48, new Color("4be38a", 0.14f), thick, true);
             }
 
-            // Central star(s)
             for (int i = 0; i < sys.Stars.Length; i++)
             {
                 var st = sys.Stars[i];
@@ -616,7 +749,6 @@ public partial class Atlas : Node2D
                 DrawCircle(center + offset, sr, sc);
             }
 
-            // Orbits & bodies
             foreach (var b in bodies)
             {
                 float r = MapAu(b.OrbitAu);
