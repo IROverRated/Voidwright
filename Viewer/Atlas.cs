@@ -4,7 +4,7 @@ using System.Globalization;
 
 public partial class Atlas : Node2D
 {
-    const float PanelWidth = 290f;
+    const float PanelWidth = 248f;
     readonly OptionButton preset = new(), shape = new();
     readonly LineEdit seed = new(), count = new(), spacing = new(), radius = new(),
         arms = new(), armWidth = new(), curvature = new(), coreFrac = new(), interArm = new(),
@@ -33,16 +33,17 @@ public partial class Atlas : Node2D
     {
         GetWindow().MinSize = new Vector2I(960, 700);
         panel = new ColorRect { Color = new("101d31"), Size = new(PanelWidth, Size.Y) };
+        panel.Theme = new Theme { DefaultFontSize = 12 };
         AddChild(panel);
         scroll = new ScrollContainer
         {
-            Position = new(16, 16),
-            Size = new(PanelWidth - 32, Math.Max(100, Size.Y - 32)),
+            Position = new(12, 12),
+            Size = new(PanelWidth - 24, Math.Max(100, Size.Y - 24)),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
         panel.AddChild(scroll);
-        var ui = new VBoxContainer { CustomMinimumSize = new(PanelWidth - 44, 0) };
-        ui.AddThemeConstantOverride("separation", 7);
+        var ui = new VBoxContainer { CustomMinimumSize = new(PanelWidth - 36, 0) };
+        ui.AddThemeConstantOverride("separation", 4);
         scroll.AddChild(ui);
 
         void Title(string text, int size, Color c)
@@ -56,19 +57,20 @@ public partial class Atlas : Node2D
         {
             var row = new HBoxContainer();
             ui.AddChild(row);
-            row.AddChild(new Label { Text = name, CustomMinimumSize = new(102, 0) });
+            row.AddChild(new Label { Text = name, CustomMinimumSize = new(82, 0) });
             control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            control.CustomMinimumSize = new(0, 22);
             row.AddChild(control);
         }
         void ActionButton(string name, Action f)
         {
-            var button = new Button { Text = name };
+            var button = new Button { Text = name, CustomMinimumSize = new(0, 24) };
             button.Pressed += f;
             ui.AddChild(button);
         }
 
-        Title("VOIDWRIGHT", 24, pale);
-        Title("GALAXY LAB    /    02", 13, mint);
+        Title("VOIDWRIGHT", 20, pale);
+        Title("GALAXY LAB  /  02", 11, mint);
 
         preset.AddItem("Custom");
         foreach (var p in Presets.Names) preset.AddItem(p);
@@ -154,7 +156,7 @@ public partial class Atlas : Node2D
     void OnResize()
     {
         if (panel != null) panel.Size = new(PanelWidth, Size.Y);
-        if (scroll != null) scroll.Size = new(PanelWidth - 32, Math.Max(100, Size.Y - 32));
+        if (scroll != null) scroll.Size = new(PanelWidth - 24, Math.Max(100, Size.Y - 24));
         QueueRedraw();
     }
 
