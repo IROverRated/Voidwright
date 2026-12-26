@@ -3,75 +3,98 @@ using Voidwright;
 using Voidwright.Combat;
 using Voidwright.Economy;
 using Voidwright.Persistence;
-using System.Globalization;
 using System.Text;
-
-public enum AppMode { Lab, Observatory, Voyage, Combat, World, Campaign }
 
 public partial class Atlas : Node2D
 {
     const float LeftWidth = 256f;
     const float RightWidth = 296f;
 
-    AppMode mode = AppMode.Lab;
-    Button? btnLab, btnObs, btnVoy, btnCbt, btnWld, btnCmp;
-    VBoxContainer? labGroup, obsGroup, voyageGroup, combatGroup, worldGroup, campaignGroup;
-    VBoxContainer? labRightGroup, obsRightGroup, voyageRightGroup, combatRightGroup, worldRightGroup, campaignRightGroup;
+    // Seamless Zoom Layer Thresholds
+    const float SectorZoomThreshold = 1.15f;
+    const float SystemZoomThreshold = 2.60f;
 
-    // Galaxy Lab controls
-    readonly OptionButton preset = new(), shape = new(), routing = new(), overlay = new();
-    readonly LineEdit seed = new(), count = new(), spacing = new(), radius = new(),
-        arms = new(), armWidth = new(), curvature = new(), coreFrac = new(), interArm = new(),
-        clusters = new(), clusterFrac = new(), clusterRad = new(), voids = new(), voidRad = new(),
-        maxLane = new(), extraLinks = new(), resAbundance = new();
-    readonly CheckBox allowSplit = new() { Text = "Allow disconnected", ButtonPressed = false };
-    readonly CheckBox showLanes = new() { Text = "Show lanes", ButtonPressed = true };
-    readonly CheckBox showRegions = new() { Text = "Show regions", ButtonPressed = true };
-    readonly Label statusLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-    readonly Label sysTitle = new(), sysMeta = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-    readonly Label sysBodyList = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+    CampaignState? campaign;
+    bool simRunning = true;
+    double tickAccum;
+    double ticksPerSec = 1.5;
+    double combatAccum;
+
+    // Camera & Zoom state (starts zoomed out on the whole galaxy!)
+    Vector2 pan = Vector2.Zero;
+    float zoom = 0.88f;
+    int inspectedSystemId = -1;
+
+    // Local System / Pilot Flight state
+    Vector2 shipPos = new(130, 0);
+    Vector2 shipVel = Vector2.Zero;
+    float shipAngle = -MathF.PI / 2f;
+    bool shipThrusting;
+
+    static string SavePath => System.IO.Path.Combine(System.IO.Path.GetTempPath(), "voidwright-campaign-save.json");
+
+    static readonly Vector2[] LocalBgStars = BuildBgStars();
+    static Vector2[] BuildBgStars()
+    {
+        var rng = new Random(1337);
+        var arr = new Vector2[95];
+        for (int i = 0; i < arr.Length; i++)
+            arr[i] = new Vector2((float)(rng.NextDouble() * 2 - 1) * 760f, (float)(rng.NextDouble() * 2 - 1) * 560f);
+        return arr;
+    }
 
     readonly Color mint = new("65e0c2"), pale = new("e5efff"), dim = new("94aac6"),
         coral = new("ff7a7a"), amber = new("ffb347"), violet = new("b88cff"), emerald = new("5de397"),
         cyan = new("5cc8ff");
 
+    // UI Controls
     ColorRect? leftPanel, rightPanel;
     ScrollContainer? leftScroll, rightScroll;
+    VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
+    Button? playBtn, dockBtn, fightBtn, devToggleBtn;
+    readonly OptionButton speedOpt = new();
+    readonly Label layerLabel = new(), dossierLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        jobLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        auditLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        stationHeader = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        sysHeader = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        sysBodiesLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        chronicleLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     SystemDiagram? diagram;
-    FileDialog? loadDialog, saveDialog;
-    Map? map;
-    TopologyReport? topo;
-    HashSet<int> bridgeSet = new(), chokeSet = new(), deadEndSet = new();
-    int selected = -1;
-    Vector2 pan;
-    float zoom = 1;
 
-    static readonly string[] Overlays = ["None", "Density", "Metals", "Hydrogen", "Rare minerals", "Organics", "Centrality", "Topology"];
+    // CombatMode compatibility fields
+    CombatWorld? combatWorld;
+    bool combatRunning = true;
+    Vector2 combatCamPos = Vector2.Zero;
+    bool combatFollowPlayer = true;
+    float combatZoom = 0.85f;
+    readonly OptionButton combatScenarioOpt = new(), combatModeOpt = new();
+    Button? combatPlayBtn;
+    readonly Label combatHudLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        combatRosterLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        combatEventsLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+    readonly LineEdit seed = new() { Text = "42" };
+
+    bool InCombat => campaign?.ActiveEncounter != null;
+    bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
+    bool InSectorLayer => !InCombat && zoom >= SectorZoomThreshold && zoom < SystemZoomThreshold;
+    string CurrentLayerName => InCombat ? "COMBAT" : InSystemLayer ? "SYSTEM / PILOT" : InSectorLayer ? "SECTOR TRAFFIC" : "GALACTIC";
 
     float ActiveRightWidth => (rightPanel != null && rightPanel.Visible) ? RightWidth : 0f;
     Vector2 Size => GetViewportRect().Size;
     Vector2 Center => new((LeftWidth + (Size.X - ActiveRightWidth)) / 2f, Size.Y / 2f);
-    Map? ActiveDisplayMap => mode switch
-    {
-        AppMode.Lab => map,
-        AppMode.Observatory => obsWorld?.Map,
-        AppMode.Voyage => voyageWorld?.Map,
-        AppMode.World => autoWorld?.Economy.Map,
-        AppMode.Campaign => campaign?.World.Economy.Map,
-        _ => map
-    };
-    float WorldRadius => (float)(ActiveDisplayMap?.Settings.Radius ?? 1000.0);
-    float ScaleFactor => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 44f, Size.Y - 110f) / (2f * WorldRadius) * zoom);
+    float WorldRadius => (float)(campaign?.World.Economy.Map.Settings.Radius ?? 450.0);
+    float ScaleFactor => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 48f, Size.Y - 110f) / (2f * WorldRadius) * zoom);
     Vector2 Pos(double x, double y) => Center + pan + new Vector2((float)x, (float)y) * ScaleFactor;
     Vector2 Pos(StarSystem s) => Pos(s.X, s.Y);
 
     public override void _Ready()
     {
-        GetWindow().MinSize = new Vector2I(1040, 720);
-        var compactTheme = new Theme { DefaultFontSize = 12 };
+        GetWindow().MinSize = new Vector2I(1060, 720);
+        var theme = new Theme { DefaultFontSize = 12 };
 
-        // Left sidebar
-        leftPanel = new ColorRect { Color = new("101d31"), Size = new(LeftWidth, Size.Y), Theme = compactTheme };
+        // Left HUD Sidebar
+        leftPanel = new ColorRect { Color = new("101d31"), Size = new(LeftWidth, Size.Y), Theme = theme };
         AddChild(leftPanel);
         leftScroll = new ScrollContainer
         {
@@ -80,70 +103,87 @@ public partial class Atlas : Node2D
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
         leftPanel.AddChild(leftScroll);
-        var rootUi = new VBoxContainer { CustomMinimumSize = new(LeftWidth - 32, 0) };
-        rootUi.AddThemeConstantOverride("separation", 5);
-        leftScroll.AddChild(rootUi);
+        var ui = new VBoxContainer { CustomMinimumSize = new(LeftWidth - 32, 0) };
+        ui.AddThemeConstantOverride("separation", 5);
+        leftScroll.AddChild(ui);
 
-        AddTitle(rootUi, "VOIDWRIGHT", 20, pale);
-        AddTitle(rootUi, "P1–P6 UNIFIED WORKBENCH", 11, mint);
+        AddTitle(ui, "VOIDWRIGHT", 20, pale);
+        layerLabel.AddThemeFontSizeOverride("font_size", 11);
+        layerLabel.AddThemeColorOverride("font_color", mint);
+        ui.AddChild(layerLabel);
 
-        // Mode selector bar (2 compact rows for 6 clean modes)
-        var modeRow1 = new HBoxContainer();
-        rootUi.AddChild(modeRow1);
-        btnLab = MakeModeBtn("Lab", () => SetMode(AppMode.Lab));
-        btnObs = MakeModeBtn("Obs", () => SetMode(AppMode.Observatory));
-        btnVoy = MakeModeBtn("Voyage", () => SetMode(AppMode.Voyage));
-        modeRow1.AddChild(btnLab);
-        modeRow1.AddChild(btnObs);
-        modeRow1.AddChild(btnVoy);
+        // Quick Zoom Layer buttons
+        var zRow = new HBoxContainer();
+        ui.AddChild(zRow);
+        var bGal = new Button { Text = "Galaxy (M)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
+        bGal.Pressed += ZoomToGalaxy;
+        var bShip = new Button { Text = "Ship (F)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
+        bShip.Pressed += ZoomToShip;
+        zRow.AddChild(bGal);
+        zRow.AddChild(bShip);
 
-        var modeRow2 = new HBoxContainer();
-        rootUi.AddChild(modeRow2);
-        btnCbt = MakeModeBtn("Combat", () => SetMode(AppMode.Combat));
-        btnWld = MakeModeBtn("World", () => SetMode(AppMode.World));
-        btnCmp = MakeModeBtn("Campaign", () => SetMode(AppMode.Campaign));
-        modeRow2.AddChild(btnCbt);
-        modeRow2.AddChild(btnWld);
-        modeRow2.AddChild(btnCmp);
+        // Playback & Speed
+        var pRow = new HBoxContainer();
+        ui.AddChild(pRow);
+        playBtn = new Button { Text = "Pause", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
+        playBtn.Pressed += TogglePause;
+        speedOpt.AddItem("0.5×");
+        speedOpt.AddItem("1.5×");
+        speedOpt.AddItem("4×");
+        speedOpt.AddItem("12×");
+        speedOpt.Selected = 1;
+        speedOpt.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        speedOpt.ItemSelected += idx => ticksPerSec = idx switch { 0 => 0.5, 1 => 1.5, 2 => 4.0, _ => 12.0 };
+        pRow.AddChild(playBtn);
+        pRow.AddChild(speedOpt);
 
-        labGroup = new VBoxContainer();
-        labGroup.AddThemeConstantOverride("separation", 4);
-        rootUi.AddChild(labGroup);
-        BuildLabLeftUi(labGroup);
+        dockBtn = AddBtn(ui, "Undock (E)", ToggleDock);
+        fightBtn = AddBtn(ui, "Engage Raiders", ToggleEncounter);
 
-        obsGroup = new VBoxContainer { Visible = false };
-        obsGroup.AddThemeConstantOverride("separation", 5);
-        rootUi.AddChild(obsGroup);
-        BuildObservatoryLeftUi(obsGroup);
+        var ioRow = new HBoxContainer();
+        ui.AddChild(ioRow);
+        var bSave = new Button { Text = "Save", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bSave.Pressed += SaveCampaign;
+        var bLoad = new Button { Text = "Reload", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bLoad.Pressed += LoadCampaign;
+        ioRow.AddChild(bSave);
+        ioRow.AddChild(bLoad);
 
-        voyageGroup = new VBoxContainer { Visible = false };
-        voyageGroup.AddThemeConstantOverride("separation", 5);
-        rootUi.AddChild(voyageGroup);
-        BuildVoyageLeftUi(voyageGroup);
+        AddTitle(ui, "CAPTAIN & SHIP", 11, cyan);
+        ui.AddChild(dossierLabel);
+        AddTitle(ui, "ACTIVE CONTRACT", 11, amber);
+        ui.AddChild(jobLabel);
 
-        combatGroup = new VBoxContainer { Visible = false };
-        combatGroup.AddThemeConstantOverride("separation", 5);
-        rootUi.AddChild(combatGroup);
-        BuildCombatLeftUi(combatGroup);
+        // Collapsible Dev / Observatory Drawer
+        devToggleBtn = AddBtn(ui, "▸ Dev / Observatory Tools", () =>
+        {
+            if (devDrawer == null) return;
+            devDrawer.Visible = !devDrawer.Visible;
+            devToggleBtn!.Text = devDrawer.Visible ? "▾ Dev / Observatory Tools" : "▸ Dev / Observatory Tools";
+        });
+        devDrawer = new VBoxContainer { Visible = false };
+        devDrawer.AddThemeConstantOverride("separation", 4);
+        ui.AddChild(devDrawer);
+        AddBtn(devDrawer, "New Hand of Fate", () => StartNewGame(Random.Shared.Next(1, 99999)));
+        AddBtn(devDrawer, "Blockade Lane", TriggerBlockade);
+        AddBtn(devDrawer, "Restore All Routes", () => { if (campaign != null) { Simulator.RestoreAllDisruptions(campaign.World.Economy); RefreshUi(); } });
+        AddBtn(devDrawer, "Test Succession (Heir)", () =>
+        {
+            if (campaign == null || InCombat) return;
+            CampaignEngine.TriggerSuccession(campaign, "Dynasty succession test");
+            PlaceShipAtCurrentSystem();
+            RefreshUi();
+        });
+        devDrawer.AddChild(auditLabel);
 
-        worldGroup = new VBoxContainer { Visible = false };
-        worldGroup.AddThemeConstantOverride("separation", 5);
-        rootUi.AddChild(worldGroup);
-        BuildWorldLeftUi(worldGroup);
-
-        campaignGroup = new VBoxContainer { Visible = false };
-        campaignGroup.AddThemeConstantOverride("separation", 5);
-        rootUi.AddChild(campaignGroup);
-        BuildCampaignLeftUi(campaignGroup);
-
-        // Right inspector / docked station drawer
+        // Right Context Sidebar
         rightPanel = new ColorRect
         {
             Color = new("101d31"),
             Position = new(Size.X - RightWidth, 0),
             Size = new(RightWidth, Size.Y),
-            Theme = compactTheme,
-            Visible = false
+            Theme = theme,
+            Visible = true
         };
         AddChild(rightPanel);
         rightScroll = new ScrollContainer
@@ -153,75 +193,64 @@ public partial class Atlas : Node2D
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
         rightPanel.AddChild(rightScroll);
-        var rRoot = new VBoxContainer { CustomMinimumSize = new(RightWidth - 32, 0) };
-        rRoot.AddThemeConstantOverride("separation", 5);
-        rightScroll.AddChild(rRoot);
+        var rui = new VBoxContainer { CustomMinimumSize = new(RightWidth - 32, 0) };
+        rui.AddThemeConstantOverride("separation", 5);
+        rightScroll.AddChild(rui);
 
-        labRightGroup = new VBoxContainer();
-        labRightGroup.AddThemeConstantOverride("separation", 5);
-        rRoot.AddChild(labRightGroup);
-        BuildLabRightUi(labRightGroup);
+        // Context A: Docked Station (Market, Contracts, Refit, Enterprise)
+        dockedGroup = new VBoxContainer();
+        dockedGroup.AddThemeConstantOverride("separation", 4);
+        rui.AddChild(dockedGroup);
+        AddTitle(dockedGroup, "STATION SERVICES", 12, mint);
+        dockedGroup.AddChild(stationHeader);
+        AddTitle(dockedGroup, "MARKET", 11, emerald);
+        marketBox = new VBoxContainer(); marketBox.AddThemeConstantOverride("separation", 3);
+        dockedGroup.AddChild(marketBox);
+        AddTitle(dockedGroup, "SHORTAGE CONTRACTS", 11, amber);
+        jobsBox = new VBoxContainer(); jobsBox.AddThemeConstantOverride("separation", 3);
+        dockedGroup.AddChild(jobsBox);
+        AddTitle(dockedGroup, "REFIT BAY", 11, cyan);
+        refitBox = new VBoxContainer(); refitBox.AddThemeConstantOverride("separation", 3);
+        dockedGroup.AddChild(refitBox);
+        AddTitle(dockedGroup, "ENTERPRISE (P7)", 11, mint);
+        var er1 = new HBoxContainer(); dockedGroup.AddChild(er1);
+        var bFr = new Button { Text = "Freighter (2400)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bFr.Pressed += () => { if (campaign != null) { EnterpriseActions.CommissionFreighter(campaign); RefreshUi(); } };
+        var bPt = new Button { Text = "Patrol (2800)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bPt.Pressed += () => { if (campaign != null) { EnterpriseActions.CommissionPatrol(campaign); RefreshUi(); } };
+        er1.AddChild(bFr); er1.AddChild(bPt);
+        var er2 = new HBoxContainer(); dockedGroup.AddChild(er2);
+        var bMn = new Button { Text = "Build Mine (3200)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bMn.Pressed += () => { if (campaign != null) { EnterpriseActions.BuildStation(campaign, "mine"); RefreshUi(); } };
+        var bRf = new Button { Text = "Refinery (3200)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bRf.Pressed += () => { if (campaign != null) { EnterpriseActions.BuildStation(campaign, "refinery"); RefreshUi(); } };
+        er2.AddChild(bMn); er2.AddChild(bRf);
 
-        obsRightGroup = new VBoxContainer { Visible = false };
-        obsRightGroup.AddThemeConstantOverride("separation", 5);
-        rRoot.AddChild(obsRightGroup);
-        BuildObservatoryRightUi(obsRightGroup);
+        // Context B: System Inspector & Bodies (when undocked or inspecting a star)
+        intelGroup = new VBoxContainer { Visible = false };
+        intelGroup.AddThemeConstantOverride("separation", 4);
+        rui.AddChild(intelGroup);
+        AddTitle(intelGroup, "SYSTEM & ORBITAL BODIES", 12, mint);
+        diagram = new SystemDiagram { CustomMinimumSize = new(RightWidth - 34, 146) };
+        intelGroup.AddChild(diagram);
+        intelGroup.AddChild(sysHeader);
+        intelGroup.AddChild(sysBodiesLabel);
 
-        voyageRightGroup = new VBoxContainer { Visible = false };
-        voyageRightGroup.AddThemeConstantOverride("separation", 5);
-        rRoot.AddChild(voyageRightGroup);
-        BuildVoyageRightUi(voyageRightGroup);
+        AddTitle(rui, "GALACTIC CHRONICLE", 11, dim);
+        rui.AddChild(chronicleLabel);
 
-        combatRightGroup = new VBoxContainer { Visible = false };
-        combatRightGroup.AddThemeConstantOverride("separation", 5);
-        rRoot.AddChild(combatRightGroup);
-        BuildCombatRightUi(combatRightGroup);
-
-        worldRightGroup = new VBoxContainer { Visible = false };
-        worldRightGroup.AddThemeConstantOverride("separation", 5);
-        rRoot.AddChild(worldRightGroup);
-        BuildWorldRightUi(worldRightGroup);
-
-        campaignRightGroup = new VBoxContainer { Visible = false };
-        campaignRightGroup.AddThemeConstantOverride("separation", 5);
-        rRoot.AddChild(campaignRightGroup);
-        BuildCampaignRightUi(campaignRightGroup);
-
-        ApplySettings(new Settings());
         GetViewport().SizeChanged += OnResize;
-        Generate();
-        UpdateModeButtons();
+        StartNewGame(42);
 
         if (OS.GetCmdlineUserArgs().Contains("--smoke"))
         {
-            if (map == null || topo == null) throw new Exception("Generation failed");
-            Checks.Validate(map);
-            SelectSystem(0);
-            StartObservatory("minimal");
-            Simulator.Run(obsWorld!, 10, verifyEveryTick: true);
-            RefreshObservatoryUi();
-            StartVoyage("minimal");
-            Simulator.Run(voyageWorld!, 10, verifyEveryTick: true);
-            RefreshVoyageUi();
-            StartCombat();
-            CombatEngine.Run(combatWorld!, 20);
-            RefreshCombatUi();
-            StartAutonomyWorld();
-            AutonomyEngine.Run(autoWorld!, 10, verifyEveryTick: true);
-            RefreshWorldUi();
-            StartCampaign(42);
-            CampaignEngine.Step(campaign!);
-            RefreshCampaignUi();
-            SetMode(AppMode.Lab);
-            GD.Print($"Atlas OK {map.Systems.Length} stars / {map.Lanes.Length} lanes");
+            if (campaign == null) throw new Exception("Campaign failed to initialize");
+            PersistenceChecks.Validate(campaign.World);
+            var m = campaign.World.Economy.Map;
+            for (int i = 0; i < 10; i++) CampaignEngine.Step(campaign);
+            PersistenceChecks.Validate(campaign.World);
+            GD.Print($"Atlas OK {m.Systems.Length} stars / {m.Lanes.Length} lanes");
         }
-    }
-
-    Button MakeModeBtn(string text, Action onPress)
-    {
-        var b = new Button { Text = text, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
-        b.Pressed += onPress;
-        return b;
     }
 
     void AddTitle(VBoxContainer parent, string text, int size, Color c)
@@ -250,619 +279,709 @@ public partial class Atlas : Node2D
         return button;
     }
 
-    void BuildLabLeftUi(VBoxContainer ui)
-    {
-        preset.AddItem("Custom");
-        foreach (var p in Presets.Names) preset.AddItem(p);
-        preset.ItemSelected += idx =>
-        {
-            if (idx <= 0) return;
-            int currentSeed = int.TryParse(seed.Text, out int parsed) ? parsed : 42;
-            ApplySettings(Presets.Create(Presets.Names[idx - 1], currentSeed));
-            Generate();
-        };
-        foreach (var sh in Settings.Shapes) shape.AddItem(sh);
-        foreach (var rt in Settings.RoutingModes) routing.AddItem(rt);
-        foreach (var ov in Overlays) overlay.AddItem(ov);
-        overlay.ItemSelected += _ => QueueRedraw();
-
-        AddField(ui, "Preset", preset);
-        AddField(ui, "Seed", seed);
-        AddField(ui, "Systems", count);
-        AddField(ui, "Shape", shape);
-        AddField(ui, "Spacing", spacing);
-        AddField(ui, "Radius", radius);
-        AddField(ui, "Arms", arms);
-        AddField(ui, "Arm width", armWidth);
-        AddField(ui, "Curvature", curvature);
-        AddField(ui, "Core frac", coreFrac);
-        AddField(ui, "Inter-arm", interArm);
-        AddField(ui, "Clusters", clusters);
-        AddField(ui, "Cluster frac", clusterFrac);
-        AddField(ui, "Cluster rad", clusterRad);
-        AddField(ui, "Voids", voids);
-        AddField(ui, "Void rad", voidRad);
-        AddField(ui, "Routing", routing);
-        AddField(ui, "Max lane", maxLane);
-        AddField(ui, "Extra links", extraLinks);
-        ui.AddChild(allowSplit);
-        AddField(ui, "Resources", resAbundance);
-        AddField(ui, "Overlay", overlay);
-
-        var genRow = new HBoxContainer();
-        ui.AddChild(genRow);
-        var genBtn = new Button { Text = "Generate", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
-        genBtn.Pressed += Generate;
-        var rndBtn = new Button { Text = "Random", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
-        rndBtn.Pressed += () => { seed.Text = Random.Shared.Next().ToString(); Generate(); };
-        genRow.AddChild(genBtn);
-        genRow.AddChild(rndBtn);
-
-        AddBtn(ui, "Fit galaxy", Fit);
-
-        var togRow = new HBoxContainer();
-        ui.AddChild(togRow);
-        showLanes.Toggled += _ => QueueRedraw();
-        showRegions.Toggled += _ => QueueRedraw();
-        togRow.AddChild(showLanes);
-        togRow.AddChild(showRegions);
-
-        var ioRow = new HBoxContainer();
-        ui.AddChild(ioRow);
-        var loadBtn = new Button { Text = "Load JSON", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
-        var saveBtn = new Button { Text = "Save JSON", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 24) };
-        ioRow.AddChild(loadBtn);
-        ioRow.AddChild(saveBtn);
-
-        loadDialog = new FileDialog
-        {
-            FileMode = FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            Filters = ["*.json ; Voidwright Snapshot JSON"]
-        };
-        loadDialog.FileSelected += LoadSnapshot;
-        AddChild(loadDialog);
-        loadBtn.Pressed += () => loadDialog.PopupCenteredRatio(0.6f);
-
-        saveDialog = new FileDialog
-        {
-            FileMode = FileDialog.FileModeEnum.SaveFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            Filters = ["*.json ; Voidwright Snapshot JSON"]
-        };
-        saveDialog.FileSelected += SaveSnapshot;
-        AddChild(saveDialog);
-        saveBtn.Pressed += () => saveDialog.PopupCenteredRatio(0.6f);
-
-        AddTitle(ui, "TOPOLOGY & STATUS", 11, mint);
-        ui.AddChild(statusLabel);
-    }
-
-    void BuildLabRightUi(VBoxContainer rui)
-    {
-        var rHead = new HBoxContainer();
-        rui.AddChild(rHead);
-        sysTitle.AddThemeFontSizeOverride("font_size", 15);
-        sysTitle.AddThemeColorOverride("font_color", pale);
-        sysTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        rHead.AddChild(sysTitle);
-        var closeBtn = new Button { Text = "×", CustomMinimumSize = new(24, 22) };
-        closeBtn.Pressed += () => { selected = -1; if (rightPanel != null) rightPanel.Visible = false; QueueRedraw(); };
-        rHead.AddChild(closeBtn);
-
-        diagram = new SystemDiagram { CustomMinimumSize = new(RightWidth - 34, 156) };
-        rui.AddChild(diagram);
-        rui.AddChild(sysMeta);
-        AddTitle(rui, "STARS & ORBITAL BODIES", 11, mint);
-        rui.AddChild(sysBodyList);
-    }
-
-    void SetMode(AppMode next)
-    {
-        mode = next;
-        if (labGroup != null) labGroup.Visible = mode == AppMode.Lab;
-        if (obsGroup != null) obsGroup.Visible = mode == AppMode.Observatory;
-        if (voyageGroup != null) voyageGroup.Visible = mode == AppMode.Voyage;
-        if (combatGroup != null) combatGroup.Visible = mode == AppMode.Combat;
-        if (worldGroup != null) worldGroup.Visible = mode == AppMode.World;
-        if (campaignGroup != null) campaignGroup.Visible = mode == AppMode.Campaign;
-        if (labRightGroup != null) labRightGroup.Visible = mode == AppMode.Lab;
-        if (obsRightGroup != null) obsRightGroup.Visible = mode == AppMode.Observatory;
-        if (voyageRightGroup != null) voyageRightGroup.Visible = mode == AppMode.Voyage;
-        if (combatRightGroup != null) combatRightGroup.Visible = mode == AppMode.Combat;
-        if (worldRightGroup != null) worldRightGroup.Visible = mode == AppMode.World;
-        if (campaignRightGroup != null) campaignRightGroup.Visible = mode == AppMode.Campaign;
-
-        if (mode == AppMode.Lab)
-        {
-            if (rightPanel != null) rightPanel.Visible = selected >= 0;
-        }
-        else if (mode == AppMode.Observatory)
-        {
-            if (obsWorld == null) StartObservatory("frontier");
-            if (rightPanel != null) rightPanel.Visible = true;
-            RefreshObservatoryUi();
-            Fit();
-        }
-        else if (mode == AppMode.Voyage)
-        {
-            if (voyageWorld == null) StartVoyage("frontier");
-            if (rightPanel != null) rightPanel.Visible = true;
-            RefreshVoyageUi();
-            Fit();
-        }
-        else if (mode == AppMode.Combat)
-        {
-            if (combatWorld == null) StartCombat();
-            if (rightPanel != null) rightPanel.Visible = true;
-            RefreshCombatUi();
-        }
-        else if (mode == AppMode.World)
-        {
-            if (autoWorld == null) StartAutonomyWorld();
-            if (rightPanel != null) rightPanel.Visible = true;
-            RefreshWorldUi();
-            Fit();
-        }
-        else if (mode == AppMode.Campaign)
-        {
-            if (campaign == null) StartCampaign(42);
-            if (rightPanel != null) rightPanel.Visible = true;
-            RefreshCampaignUi();
-        }
-        UpdateModeButtons();
-        QueueRedraw();
-    }
-
-    void UpdateModeButtons()
-    {
-        if (btnLab != null) btnLab.Modulate = mode == AppMode.Lab ? mint : pale;
-        if (btnObs != null) btnObs.Modulate = mode == AppMode.Observatory ? mint : pale;
-        if (btnVoy != null) btnVoy.Modulate = mode == AppMode.Voyage ? mint : pale;
-        if (btnCbt != null) btnCbt.Modulate = mode == AppMode.Combat ? mint : pale;
-        if (btnWld != null) btnWld.Modulate = mode == AppMode.World ? mint : pale;
-        if (btnCmp != null) btnCmp.Modulate = mode == AppMode.Campaign ? mint : pale;
-    }
-
-    public override void _Process(double delta)
-    {
-        if (mode == AppMode.Observatory) ProcessObservatory(delta);
-        else if (mode == AppMode.Voyage) ProcessVoyage(delta);
-        else if (mode == AppMode.Combat) ProcessCombat(delta);
-        else if (mode == AppMode.World) ProcessWorld(delta);
-        else if (mode == AppMode.Campaign) ProcessCampaign(delta);
-    }
-
     void OnResize()
     {
         if (leftPanel != null) leftPanel.Size = new(LeftWidth, Size.Y);
         if (leftScroll != null) leftScroll.Size = new(LeftWidth - 20, Math.Max(100, Size.Y - 20));
-        if (rightPanel != null)
-        {
-            rightPanel.Position = new(Size.X - RightWidth, 0);
-            rightPanel.Size = new(RightWidth, Size.Y);
-        }
+        if (rightPanel != null) { rightPanel.Position = new(Size.X - RightWidth, 0); rightPanel.Size = new(RightWidth, Size.Y); }
         if (rightScroll != null) rightScroll.Size = new(RightWidth - 20, Math.Max(100, Size.Y - 20));
         QueueRedraw();
     }
 
-    void ApplySettings(Settings s)
+    void StartNewGame(int gameSeed)
     {
-        seed.Text = s.Seed.ToString(CultureInfo.InvariantCulture);
-        count.Text = s.Systems.ToString(CultureInfo.InvariantCulture);
-        shape.Selected = Math.Max(0, Array.IndexOf(Settings.Shapes, s.Shape));
-        spacing.Text = s.Spacing.ToString(CultureInfo.InvariantCulture);
-        radius.Text = s.Radius.ToString(CultureInfo.InvariantCulture);
-        arms.Text = s.Arms.ToString(CultureInfo.InvariantCulture);
-        armWidth.Text = s.ArmWidth.ToString(CultureInfo.InvariantCulture);
-        curvature.Text = s.Curvature.ToString(CultureInfo.InvariantCulture);
-        coreFrac.Text = s.CoreFraction.ToString(CultureInfo.InvariantCulture);
-        interArm.Text = s.InterArmFraction.ToString(CultureInfo.InvariantCulture);
-        clusters.Text = s.Clusters.ToString(CultureInfo.InvariantCulture);
-        clusterFrac.Text = s.ClusterFraction.ToString(CultureInfo.InvariantCulture);
-        clusterRad.Text = s.ClusterRadius.ToString(CultureInfo.InvariantCulture);
-        voids.Text = s.Voids.ToString(CultureInfo.InvariantCulture);
-        voidRad.Text = s.VoidRadius.ToString(CultureInfo.InvariantCulture);
-        routing.Selected = Math.Max(0, Array.IndexOf(Settings.RoutingModes, s.Routing));
-        maxLane.Text = s.MaxLaneLength.ToString(CultureInfo.InvariantCulture);
-        extraLinks.Text = s.ExtraLinks.ToString(CultureInfo.InvariantCulture);
-        allowSplit.ButtonPressed = s.AllowDisconnected;
-        resAbundance.Text = s.ResourceAbundance.ToString(CultureInfo.InvariantCulture);
+        campaign = CampaignEngine.StartNew(gameSeed, systems: 15, hardCap: 18);
+        simRunning = true;
+        tickAccum = 0;
+        zoom = 0.88f; // Start zoomed out viewing the whole universe!
+        pan = Vector2.Zero;
+        inspectedSystemId = campaign.World.Economy.Player!.CurrentSystemId;
+        if (playBtn != null) playBtn.Text = "Pause";
+        PlaceShipAtCurrentSystem();
+        RefreshUi();
+        QueueRedraw();
     }
 
-    Settings ReadSettings()
+    void PlaceShipAtCurrentSystem()
     {
-        static double Real(LineEdit e) => double.Parse(e.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
-        static int Int(LineEdit e) => int.Parse(e.Text, CultureInfo.InvariantCulture);
-        return new Settings(
-            Seed: Int(seed),
-            Systems: Int(count),
-            Shape: Settings.Shapes[Math.Clamp(shape.Selected, 0, Settings.Shapes.Length - 1)],
-            Spacing: Real(spacing),
-            Arms: Int(arms),
-            Radius: Real(radius),
-            ArmWidth: Real(armWidth),
-            Curvature: Real(curvature),
-            CoreFraction: Real(coreFrac),
-            InterArmFraction: Real(interArm),
-            Clusters: Int(clusters),
-            ClusterFraction: Real(clusterFrac),
-            ClusterRadius: Real(clusterRad),
-            Voids: Int(voids),
-            VoidRadius: Real(voidRad),
-            Routing: Settings.RoutingModes[Math.Clamp(routing.Selected, 0, Settings.RoutingModes.Length - 1)],
-            MaxLaneLength: Real(maxLane),
-            ExtraLinks: Real(extraLinks),
-            AllowDisconnected: allowSplit.ButtonPressed,
-            ResourceAbundance: Real(resAbundance)
-        );
+        shipVel = Vector2.Zero;
+        shipAngle = -MathF.PI / 2f;
+        if (campaign?.World.Economy.Player?.DockedStationId is int sid)
+            shipPos = LocalStationPos(campaign.World.Economy, campaign.World.Economy.GetStation(sid));
+        else
+            shipPos = new Vector2(0, 125);
     }
 
-    void Fit() { pan = Vector2.Zero; zoom = 1; QueueRedraw(); }
-
-    void InstallMap(Map next, string? banner = null)
+    void ZoomToGalaxy() { zoom = 0.88f; pan = Vector2.Zero; RefreshUi(); QueueRedraw(); }
+    void ZoomToShip()
     {
-        map = next;
-        topo = Topology.Analyze(map);
-        bridgeSet = new HashSet<int>(topo.BridgeLaneIndices);
-        chokeSet = new HashSet<int>(topo.ChokepointSystemIds);
-        deadEndSet = new HashSet<int>(topo.DeadEndSystemIds);
-        selected = -1;
-        if (mode == AppMode.Lab && rightPanel != null) rightPanel.Visible = false;
-        var sum = topo.Summary;
-        statusLabel.AddThemeColorOverride("font_color", pale);
-        statusLabel.Text = (banner != null ? banner + "\n" : "") +
-            $"Components: {sum.Components} (max {sum.LargestComponentSize})\n" +
-            $"Bridges: {sum.Bridges} · Chokepoints: {sum.Chokepoints}\n" +
-            $"Dead ends: {sum.DeadEnds} · Isolated: {sum.IsolatedSystems}\n" +
-            $"Lane len: {sum.MeanLaneLength:F1} avg / {sum.MaxLaneLength:F1} max\n" +
-            $"Viable starts: {sum.ViableStartSystems}/{sum.Systems}";
-        Fit();
+        if (campaign?.World.Economy.Player == null) return;
+        inspectedSystemId = campaign.World.Economy.Player.CurrentSystemId;
+        zoom = 3.2f;
+        pan = Vector2.Zero;
+        RefreshUi();
+        QueueRedraw();
     }
 
-    void ShowError(string message)
+    void TogglePause()
     {
-        statusLabel.AddThemeColorOverride("font_color", coral);
-        statusLabel.Text = $"Diagnostic: {message}";
+        simRunning = !simRunning;
+        if (playBtn != null) playBtn.Text = simRunning ? "Pause" : "Play";
     }
 
-    void Generate()
+    void TriggerBlockade()
     {
-        try { InstallMap(Generator.Create(ReadSettings())); }
-        catch (Exception e) { ShowError(e.Message); }
-    }
-
-    void LoadSnapshot(string path)
-    {
-        try
+        if (campaign == null) return;
+        var econ = campaign.World.Economy;
+        var lane = econ.Map.Lanes.FirstOrDefault(l => !Pathfinding.IsLaneDisrupted(econ, l.A, l.B));
+        if (lane != null)
         {
-            var loaded = Snapshots.Load(path);
-            ApplySettings(loaded.Settings);
-            preset.Selected = 0;
-            InstallMap(loaded, $"Loaded {System.IO.Path.GetFileName(path)} (v{loaded.Version})");
+            Simulator.AddDisruption(econ, lane.A, lane.B, econ.Tick, null, "Sector blockade");
+            campaign.LastStatus = $"Blockade active on lane {lane.A}-{lane.B}!";
         }
-        catch (Exception e) { ShowError($"Load failed: {e.Message}"); }
+        RefreshUi();
+        QueueRedraw();
     }
 
-    void SaveSnapshot(string path)
+    void ToggleEncounter()
     {
-        if (map == null) return;
-        try
+        if (campaign == null) return;
+        if (InCombat)
         {
-            Snapshots.Save(map, path);
-            statusLabel.AddThemeColorOverride("font_color", mint);
-            statusLabel.Text = $"Saved {System.IO.Path.GetFileName(path)}.";
+            CampaignEngine.ResolveEncounter(campaign);
+            PlaceShipAtCurrentSystem();
+            RefreshUi();
+            QueueRedraw();
+            return;
         }
-        catch (Exception e) { ShowError($"Save failed: {e.Message}"); }
+        CampaignEngine.StartEncounter(campaign, "Sector raider distress call", raiderCount: 3);
+        combatZoom = 0.85f;
+        combatFollowPlayer = true;
+        RefreshUi();
+        QueueRedraw();
     }
 
-    void SelectSystem(int id)
+    void SaveCampaign()
     {
-        if (map == null || id < 0 || id >= map.Systems.Length) return;
-        selected = id;
-        var s = map.Systems[id];
-        string label = string.IsNullOrEmpty(s.Name) ? $"VW-{s.Id:D5}" : s.Name;
-        sysTitle.Text = $"{label}  (VW-{s.Id:D5})";
+        if (campaign == null || InCombat) return;
+        CampaignEngine.Save(campaign, SavePath);
+        campaign.LastStatus = $"Saved campaign (Year {campaign.World.CurrentYear}, tick {campaign.World.Tick}).";
+        RefreshUi();
+    }
 
-        int routes = map.Lanes.Count(l => l.A == s.Id || l.B == s.Id);
-        double cent = topo != null ? topo.Centrality[s.Id] * 100.0 : 0.0;
-        var tags = new List<string>();
-        if (chokeSet.Contains(s.Id)) tags.Add("CHOKEPOINT");
-        if (deadEndSet.Contains(s.Id)) tags.Add("DEAD END");
-        if (s.Stars.Length > 1) tags.Add(s.Stars.Length == 2 ? "BINARY" : "TRINARY");
-        if (s.ClusterId is int cid) tags.Add($"CLUSTER #{cid}");
+    void LoadCampaign()
+    {
+        if (!System.IO.File.Exists(SavePath)) return;
+        campaign = CampaignEngine.Load(SavePath);
+        inspectedSystemId = campaign.World.Economy.Player!.CurrentSystemId;
+        PlaceShipAtCurrentSystem();
+        campaign.LastStatus = $"Reloaded campaign (Year {campaign.World.CurrentYear}, tick {campaign.World.Tick}).";
+        RefreshUi();
+        QueueRedraw();
+    }
 
-        var res = s.Resources;
-        string resLine = res != null
-            ? $"Metals {res.Metals} · H2 {res.Hydrogen} · Rare {res.RareMinerals} · Bio {res.Organics}"
-            : $"Ore index {s.Ore}/100";
+    Vector2 LocalStationPos(EconomyWorld w, Station st)
+    {
+        var inSys = w.Stations.Where(x => x.SystemId == st.SystemId).ToList();
+        int idx = Math.Max(0, inSys.FindIndex(x => x.Id == st.Id));
+        float angle = -0.6f + idx * 2.1f;
+        float dist = 128f + idx * 54f;
+        return new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist);
+    }
 
-        sysMeta.Text =
-            (tags.Count > 0 ? string.Join(" · ", tags) + "\n" : "") +
-            $"Coords ({s.X:F1}, {s.Y:F1}) · Routes {routes} · Hub {cent:F0}%\n" +
-            resLine;
+    Vector2 LocalBeaconPos(EconomyWorld w, int fromSys, int toSys)
+    {
+        var a = w.Map.Systems[fromSys];
+        var b = w.Map.Systems[toSys];
+        var dir = new Vector2((float)(b.X - a.X), (float)(b.Y - a.Y));
+        if (dir.LengthSquared() < 1e-4f) dir = Vector2.Right;
+        return dir.Normalized() * 238f;
+    }
 
-        var sb = new StringBuilder();
-        for (int i = 0; i < s.Stars.Length; i++)
+    void ToggleDock()
+    {
+        if (campaign?.World.Economy.Player == null || InCombat) return;
+        var econ = campaign.World.Economy;
+        var p = econ.Player;
+        if (p.DockedStationId.HasValue)
         {
-            var st = s.Stars[i];
-            sb.AppendLine($"★ {st.Type}  {st.MassSolar:F2}M☉  {st.TemperatureK}K  {st.LuminositySolar:F2}L☉  Rad {st.Radiation:F1}×");
+            PlayerActions.Undock(econ);
+            shipPos += new Vector2(46, 0);
+            shipVel = new Vector2(28, 0);
+            if (!InSystemLayer) ZoomToShip();
+            campaign.LastStatus = "Undocked. Fly with WASD, E to dock, J at jump beacons, Wheel to zoom out.";
+            RefreshUi();
+            QueueRedraw();
+            return;
         }
-        if (s.Bodies is { Length: > 0 })
+        var near = econ.Stations.Where(st => st.SystemId == p.CurrentSystemId)
+            .FirstOrDefault(st => LocalStationPos(econ, st).DistanceTo(shipPos) <= 60f);
+        if (near == null)
         {
-            sb.AppendLine();
-            foreach (var b in s.Bodies)
+            campaign.LastStatus = "Zoom in to your system and fly inside a station docking ring to dock (E).";
+            QueueRedraw();
+            return;
+        }
+        var (_, msg) = PlayerActions.Dock(econ, near.Id);
+        shipVel = Vector2.Zero;
+        shipPos = LocalStationPos(econ, near);
+        campaign.LastStatus = msg;
+        CampaignEngine.RefreshLocalIntel(campaign);
+        RefreshUi();
+        QueueRedraw();
+    }
+
+    void TryJump(int targetSys)
+    {
+        if (campaign?.World.Economy.Player == null || InCombat) return;
+        var (ok, msg) = PlayerActions.JumpToSystem(campaign.World.Economy, targetSys);
+        PersistenceChecks.Validate(campaign.World);
+        campaign.LastStatus = msg;
+        if (ok)
+        {
+            inspectedSystemId = targetSys;
+            shipPos = new Vector2(0, 155);
+            shipVel = Vector2.Zero;
+            CampaignEngine.RefreshLocalIntel(campaign);
+        }
+        RefreshUi();
+        QueueRedraw();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (campaign?.World.Economy.Player == null) return;
+
+        if (InCombat)
+        {
+            var battle = campaign.ActiveEncounter!;
+            if (simRunning)
             {
-                string hab = b.Habitability > 0 ? $" · Hab {(int)(b.Habitability * 100)}%" : "";
-                string moons = b.Moons > 0 ? $" · {b.Moons}m" : "";
-                sb.AppendLine($"#{b.Index} {b.Kind} @ {b.OrbitAu:F2} AU · {b.TemperatureK}K · {b.Atmosphere}{hab}{moons}");
-                sb.AppendLine($"   M:{b.Deposits.Metals}  H:{b.Deposits.Hydrogen}  R:{b.Deposits.RareMinerals}  O:{b.Deposits.Organics}");
+                var inp = new PlayerFlightInput(
+                    Thrust: Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up),
+                    Brake: Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down),
+                    TurnLeft: Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left),
+                    TurnRight: Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right),
+                    Fire: Input.IsKeyPressed(Key.E) || Input.IsKeyPressed(Key.Shift));
+                combatAccum += delta;
+                int steps = 0;
+                while (combatAccum >= CombatWorld.Dt && steps < 3)
+                {
+                    combatAccum -= CombatWorld.Dt;
+                    CombatEngine.Step(battle, inp);
+                    steps++;
+                }
+                if (CombatEngine.IsBattleOver(battle))
+                {
+                    CampaignEngine.ResolveEncounter(campaign);
+                    PlaceShipAtCurrentSystem();
+                    RefreshUi();
+                }
+            }
+            var pl = battle.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+            if (pl != null && combatFollowPlayer) combatCamPos = new Vector2((float)pl.X, (float)pl.Y);
+            QueueRedraw();
+            return;
+        }
+
+        // Advance unified economy & autonomy world smoothly
+        if (simRunning)
+        {
+            tickAccum += delta * ticksPerSec;
+            int steps = (int)tickAccum;
+            if (steps > 0)
+            {
+                tickAccum -= steps;
+                for (int i = 0; i < Math.Min(steps, 4); i++)
+                {
+                    CampaignEngine.Step(campaign);
+                    PersistenceChecks.Validate(campaign.World);
+                }
+                RefreshUi();
             }
         }
-        else
+
+        // Inertial 2D flight when zoomed into System layer & undocked
+        var p = campaign.World.Economy.Player;
+        shipThrusting = false;
+        if (InSystemLayer && !p.DockedStationId.HasValue)
         {
-            sb.AppendLine($"\nPlanets (legacy count): {s.Planets}");
+            float dt = (float)delta;
+            if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) shipAngle -= (float)p.TurnSpeed * dt;
+            if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) shipAngle += (float)p.TurnSpeed * dt;
+            var fwd = new Vector2(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
+            if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up))
+            {
+                shipVel += fwd * (float)p.ThrustAccel * dt;
+                shipThrusting = true;
+            }
+            if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down))
+                shipVel = shipVel.MoveToward(Vector2.Zero, (float)p.ThrustAccel * 1.15f * dt);
+
+            float maxSpd = (float)(p.CruiseSpeed * 3.2);
+            if (shipVel.Length() > maxSpd) shipVel = shipVel.Normalized() * maxSpd;
+            shipVel *= MathF.Pow(0.92f, dt);
+            shipPos += shipVel * dt;
+            if (shipPos.Length() > 290f) { shipPos = shipPos.Normalized() * 290f; shipVel *= 0.4f; }
         }
-        sysBodyList.Text = sb.ToString().TrimEnd();
-        diagram?.SetSystem(s);
-        if (mode == AppMode.Lab && rightPanel != null) rightPanel.Visible = true;
         QueueRedraw();
     }
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (mode == AppMode.Observatory) { HandleObservatoryInput(e); return; }
-        if (mode == AppMode.Voyage) { HandleVoyageInput(e); return; }
-        if (mode == AppMode.Combat) { HandleCombatInput(e); return; }
-        if (mode == AppMode.World) { HandleWorldInput(e); return; }
-        if (mode == AppMode.Campaign) { HandleCampaignInput(e); return; }
+        if (campaign?.World.Economy.Player == null) return;
 
-        if (map == null) return;
-        if (e is InputEventMouseMotion m && m.ButtonMask.HasFlag(MouseButtonMask.Right)) pan += m.Relative;
+        if (InCombat)
+        {
+            if (e is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+                combatZoom = Math.Clamp(combatZoom * (mb.ButtonIndex == MouseButton.WheelUp ? 1.18f : 1 / 1.18f), 0.14f, 2.5f);
+            else if (e is InputEventKey ck && ck.Pressed && !ck.Echo && ck.Keycode == Key.Space) TogglePause();
+            QueueRedraw();
+            return;
+        }
+
+        var econ = campaign.World.Economy;
+        var p = econ.Player;
+        if (e is InputEventKey k && k.Pressed && !k.Echo)
+        {
+            if (k.Keycode == Key.Space) { TogglePause(); return; }
+            if (k.Keycode == Key.M) { ZoomToGalaxy(); return; }
+            if (k.Keycode == Key.F) { ZoomToShip(); return; }
+            if (k.Keycode == Key.E) { ToggleDock(); return; }
+            if (k.Keycode == Key.J && InSystemLayer && !p.DockedStationId.HasValue)
+            {
+                var nbs = econ.Map.Lanes.Where(l => l.A == p.CurrentSystemId || l.B == p.CurrentSystemId)
+                    .Select(l => l.A == p.CurrentSystemId ? l.B : l.A);
+                foreach (int nb in nbs)
+                    if (LocalBeaconPos(econ, p.CurrentSystemId, nb).DistanceTo(shipPos) <= 46f) { TryJump(nb); return; }
+            }
+        }
+        else if (e is InputEventMouseMotion m && m.ButtonMask.HasFlag(MouseButtonMask.Right) && !InSystemLayer)
+        {
+            pan += m.Relative;
+        }
         else if (e is InputEventMouseButton b && b.Pressed)
         {
             if (b.Position.X < LeftWidth || b.Position.X > Size.X - ActiveRightWidth) return;
             if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
-                var old = zoom;
-                zoom = Math.Clamp(zoom * (b.ButtonIndex == MouseButton.WheelUp ? 1.2f : 1 / 1.2f), .25f, 40f);
-                var d = b.Position - Center;
-                pan = d - (d - pan) * zoom / old;
+                bool wasSys = InSystemLayer;
+                float old = zoom;
+                zoom = Math.Clamp(zoom * (b.ButtonIndex == MouseButton.WheelUp ? 1.22f : 1 / 1.22f), 0.45f, 5.0f);
+                if (!InSystemLayer && !wasSys)
+                {
+                    var d = b.Position - Center;
+                    pan = d - (d - pan) * zoom / old;
+                }
+                else if (InSystemLayer && !wasSys)
+                {
+                    // Entering System layer — focus player's current system cleanly
+                    inspectedSystemId = p.CurrentSystemId;
+                }
+                layerLabel.Text = $"LAYER: {CurrentLayerName}";
             }
             else if (b.ButtonIndex == MouseButton.Left)
             {
-                var s = map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(b.Position))!;
-                if (Pos(s).DistanceTo(b.Position) > 14f) return;
-                SelectSystem(s.Id);
-                return;
+                if (InSystemLayer)
+                {
+                    var localPos = b.Position - Center;
+                    var nbs = econ.Map.Lanes.Where(l => l.A == p.CurrentSystemId || l.B == p.CurrentSystemId)
+                        .Select(l => l.A == p.CurrentSystemId ? l.B : l.A);
+                    foreach (int nb in nbs)
+                        if (LocalBeaconPos(econ, p.CurrentSystemId, nb).DistanceTo(localPos) <= 24f) { TryJump(nb); return; }
+                }
+                else
+                {
+                    var target = econ.Map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(b.Position))!;
+                    if (Pos(target).DistanceTo(b.Position) <= 18f)
+                    {
+                        inspectedSystemId = target.Id;
+                        bool adjacent = econ.Map.Lanes.Any(l =>
+                            (l.A == p.CurrentSystemId && l.B == target.Id) || (l.B == p.CurrentSystemId && l.A == target.Id));
+                        if (adjacent && target.Id != p.CurrentSystemId) TryJump(target.Id);
+                        else RefreshUi();
+                    }
+                }
             }
         }
-        else return;
         QueueRedraw();
+    }
+
+    void ClearChildren(Node? container)
+    {
+        if (container == null) return;
+        foreach (var child in container.GetChildren()) { container.RemoveChild(child); child.QueueFree(); }
+    }
+
+    void RefreshUi()
+    {
+        if (campaign?.World.Economy.Player == null) return;
+        var w = campaign.World;
+        var econ = w.Economy;
+        var p = econ.Player;
+        var firm = PlayerActions.GetPlayerFirm(econ);
+        var ent = EnterpriseActions.GetSummary(campaign);
+
+        layerLabel.Text = $"LAYER: {CurrentLayerName}";
+        if (dockBtn != null) dockBtn.Text = p.DockedStationId.HasValue ? "Undock (E)" : "Dock at Station (E)";
+        if (fightBtn != null) fightBtn.Text = InCombat ? "Disengage / Resolve" : "Engage Raiders";
+
+        dossierLabel.Text =
+            $"{campaign.Dossier.CaptainName} ({campaign.Dossier.Archetype})\n" +
+            $"Year {w.CurrentYear} · Tick {w.Tick}\n" +
+            $"Credits: {firm.Credits:N0} cr\n" +
+            $"Fuel: {p.Fuel}/{p.FuelCapacity} · Cargo: {p.CargoUsed}/{p.CargoCapacity}\n" +
+            $"Enterprise: {ent.OwnedFreighters} frt ({ent.FreighterDeliveries} del) · {ent.OwnedStations} stn · {ent.OwnedPatrols} pat";
+
+        if (p.ActiveJob is PlayerJob job)
+        {
+            jobLabel.AddThemeColorOverride("font_color", job.IsUrgentShortage ? coral : amber);
+            jobLabel.Text = $"{(job.IsUrgentShortage ? "[URGENT] " : "")}{job.Delivered}/{job.Quantity} {job.Commodity} -> {job.DestStationName} (+{job.BonusCredits}cr)";
+        }
+        else
+        {
+            jobLabel.AddThemeColorOverride("font_color", dim);
+            jobLabel.Text = "None. Dock at a station for shortage contracts.";
+        }
+
+        long totalCr = econ.LaborPoolCredits + econ.Firms.Sum(f => f.Credits);
+        auditLabel.AddThemeColorOverride("font_color", totalCr == econ.InitialTotalCredits ? emerald : coral);
+        auditLabel.Text = $"LEDGER OK · Active {w.ActiveCharacters.Count}/{w.HardCap} · Archived {w.ArchivedCharacters.Count}";
+
+        chronicleLabel.Text = string.Join("\n", w.History.TakeLast(5).Reverse().Select(h => $"[{h.Year}] {h.Summary}"));
+
+        bool showDocked = !InCombat && p.DockedStationId.HasValue;
+        if (dockedGroup != null) dockedGroup.Visible = showDocked;
+        if (intelGroup != null) intelGroup.Visible = !showDocked;
+
+        if (showDocked)
+        {
+            var st = econ.GetStation(p.DockedStationId!.Value);
+            stationHeader.Text = $"{st.Name} ({st.Role}) — {econ.GetFirm(st.OwnerFirmId).Name}";
+            ClearChildren(marketBox); ClearChildren(jobsBox); ClearChildren(refitBox);
+
+            if (marketBox != null)
+            {
+                var refBtn = new Button { Text = $"Refuel ({p.Fuel}/{p.FuelCapacity})", CustomMinimumSize = new(0, 22) };
+                refBtn.Pressed += () => { var (_, m) = PlayerActions.Refuel(econ, 0); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                marketBox.AddChild(refBtn);
+
+                foreach (var c in CommodityCatalog.All)
+                {
+                    int stock = st.GetStock(c), cap = st.GetCapacity(c), onBoard = p.GetCargo(c);
+                    if (cap == 0 && onBoard == 0) continue;
+                    var row = new HBoxContainer(); marketBox.AddChild(row);
+                    row.AddChild(new Label { Text = $"{c} ({stock}/{cap})", CustomMinimumSize = new(96, 0) });
+                    if (st.AvailableToSell(c) > 0)
+                    {
+                        var cc = c;
+                        var b = new Button { Text = $"B5 ({PlayerActions.GetStationSellPrice(st, c)})", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+                        b.Pressed += () => { var (_, m) = PlayerActions.BuyCommodity(econ, cc, 5); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                        row.AddChild(b);
+                    }
+                    if (onBoard > 0 && st.AvailableSpace(c) > 0)
+                    {
+                        var cc = c;
+                        var s = new Button { Text = $"Sell {onBoard} ({PlayerActions.GetStationBuyPrice(st, c)})", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+                        s.Pressed += () => { var (_, m) = PlayerActions.SellCommodity(econ, cc, onBoard); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                        row.AddChild(s);
+                    }
+                }
+            }
+            if (jobsBox != null)
+            {
+                foreach (var j in PlayerActions.GetAvailableJobs(econ).Take(3))
+                {
+                    var jc = j;
+                    var jb = new Button { Text = $"{(j.IsUrgentShortage ? "! " : "")}{j.Quantity} {j.Commodity} -> {j.DestStationName} (+{j.BonusCredits}cr)", Disabled = p.ActiveJob != null, CustomMinimumSize = new(0, 22) };
+                    jb.Pressed += () => { var (_, m) = PlayerActions.AcceptJob(econ, jc); campaign.LastStatus = m; RefreshUi(); };
+                    jobsBox.AddChild(jb);
+                }
+            }
+            if (refitBox != null)
+            {
+                foreach (string slot in new[] { "cargo", "engine", "fuel" })
+                {
+                    var upg = PlayerActions.GetNextRefit(p, slot);
+                    string sc = slot;
+                    var rb = new Button { Text = upg != null ? $"{upg.Name} ({upg.Cost}cr)" : $"{slot.ToUpperInvariant()}: MAX", Disabled = upg == null, CustomMinimumSize = new(0, 22) };
+                    rb.Pressed += () => { var (_, m) = PlayerActions.BuyRefit(econ, sc); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                    refitBox.AddChild(rb);
+                }
+            }
+        }
+        else
+        {
+            int sid = inspectedSystemId >= 0 && inspectedSystemId < econ.Map.Systems.Length ? inspectedSystemId : p.CurrentSystemId;
+            var sys = econ.Map.Systems[sid];
+            diagram?.SetSystem(sys);
+            int age = CampaignEngine.IntelAge(campaign, sid);
+            string intelTxt = age < 0 ? "UNEXPLORED" : age == 0 ? "LIVE INTEL" : $"STALE ({age}t)";
+            sysHeader.Text = $"{(string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name)} · {intelTxt}";
+            var sb = new StringBuilder();
+            foreach (var st in sys.Stars) sb.AppendLine($"★ {st.Type} {st.MassSolar:F2}M☉ {st.TemperatureK}K");
+            if (sys.Bodies != null)
+                foreach (var b in sys.Bodies.Take(6))
+                    sb.AppendLine($"#{b.Index} {b.Kind} @ {b.OrbitAu:F2} AU {(b.Habitability > 0 ? $"Hab {(int)(b.Habitability * 100)}%" : "")}");
+            sysBodiesLabel.Text = sb.ToString().TrimEnd();
+        }
     }
 
     internal static Color StarColor(string type) => type switch
     {
-        "O"  => new("9bb8ff"),
-        "B"  => new("b5d0ff"),
-        "A"  => new("dce8ff"),
-        "F"  => new("f6f4e8"),
-        "G"  => new("ffe7a3"),
-        "K"  => new("ffbd73"),
-        "M"  => new("ff8a6b"),
-        "WD" => new("c9f6ff"),
-        "NS" => new("c79dff"),
-        "BH" => new("ff9e5e"),
-        _    => new("e5efff")
+        "O" => new("9bb8ff"), "B" => new("b5d0ff"), "A" => new("dce8ff"), "F" => new("f6f4e8"),
+        "G" => new("ffe7a3"), "K" => new("ffbd73"), "M" => new("ff8a6b"),
+        "WD" => new("c9f6ff"), "NS" => new("c79dff"), "BH" => new("ff9e5e"), _ => new("e5efff")
     };
+
+    Vector2 HaulerWorldPos(EconomyWorld w, Hauler h, double subTick)
+    {
+        var curSys = w.Map.Systems[h.CurrentSystemId];
+        var c = h.ActiveContract;
+        if (c != null && c.Route.Length > 1 && c.RouteStep < c.Route.Length - 1)
+        {
+            var a = w.Map.Systems[c.Route[c.RouteStep]];
+            var b = w.Map.Systems[c.Route[c.RouteStep + 1]];
+            double len = Math.Max(1.0, Pathfinding.Distance(w.Map, a.Id, b.Id));
+            double t = Math.Clamp((c.LegProgress + h.Speed * subTick) / len, 0.0, 1.0);
+            return new Vector2((float)(a.X + (b.X - a.X) * t), (float)(a.Y + (b.Y - a.Y) * t));
+        }
+        return new Vector2((float)curSys.X + (h.Id % 3 - 1) * 14f, (float)curSys.Y - 14f);
+    }
 
     public override void _Draw()
     {
-        if (mode == AppMode.Observatory) { DrawObservatory(); return; }
-        if (mode == AppMode.Voyage) { DrawVoyage(); return; }
-        if (mode == AppMode.Combat) { DrawCombat(); return; }
-        if (mode == AppMode.World) { DrawWorld(); return; }
-        if (mode == AppMode.Campaign) { DrawCampaign(); return; }
+        if (campaign?.World.Economy.Player == null) return;
 
-        if (map == null) return;
-        string ov = Overlays[Math.Clamp(overlay.Selected, 0, Overlays.Length - 1)];
-
-        if (ov == "Density")
+        if (InCombat)
         {
-            const int bins = 24;
-            int[,] counts = new int[bins, bins];
-            int maxCount = 1;
-            double r = map.Settings.Radius;
-            foreach (var s in map.Systems)
-            {
-                int bx = Math.Clamp((int)((s.X + r) / (2 * r) * bins), 0, bins - 1);
-                int by = Math.Clamp((int)((s.Y + r) / (2 * r) * bins), 0, bins - 1);
-                int c = ++counts[bx, by];
-                if (c > maxCount) maxCount = c;
-            }
-            double step = 2 * r / bins;
-            float cellPx = (float)step * ScaleFactor;
-            for (int bx = 0; bx < bins; bx++)
-                for (int by = 0; by < bins; by++)
-                {
-                    if (counts[bx, by] == 0) continue;
-                    float t = counts[bx, by] / (float)maxCount;
-                    DrawRect(new Rect2(Pos(-r + bx * step, -r + by * step), new Vector2(cellPx, cellPx)),
-                        new Color(mint, 0.04f + 0.24f * t));
-                }
+            combatWorld = campaign.ActiveEncounter;
+            DrawCombat();
+            return;
         }
 
-        if (showRegions.ButtonPressed)
+        if (InSystemLayer)
         {
-            DrawArc(Pos(0, 0), WorldRadius * ScaleFactor, 0, MathF.Tau, 96, new Color(dim, .22f), 1f, true);
-            foreach (var c in map.Clusters)
-            {
-                var p = Pos(c.X, c.Y);
-                float cr = (float)c.Radius * ScaleFactor;
-                DrawCircle(p, cr, new Color(mint, .05f));
-                DrawArc(p, cr, 0, MathF.Tau, 48, new Color(mint, .45f), 1.2f, true);
-            }
-            foreach (var v in map.Voids)
-            {
-                var p = Pos(v.X, v.Y);
-                float vr = (float)v.Radius * ScaleFactor;
-                DrawCircle(p, vr, new Color(coral, .06f));
-                DrawArc(p, vr, 0, MathF.Tau, 48, new Color(coral, .55f), 1.2f, true);
-            }
+            DrawSystemPilotLayer();
+            return;
         }
 
-        if (showLanes.ButtonPressed)
+        DrawGalacticAndSectorLayers();
+    }
+
+    void DrawGalacticAndSectorLayers()
+    {
+        var w = campaign!.World;
+        var econ = w.Economy;
+        var m = econ.Map;
+        var p = econ.Player!;
+
+        // Lanes & blockades
+        foreach (var l in m.Lanes)
         {
-            for (int idx = 0; idx < map.Lanes.Length; idx++)
+            bool disrupted = Pathfinding.IsLaneDisrupted(econ, l.A, l.B);
+            bool fromPlayer = l.A == p.CurrentSystemId || l.B == p.CurrentSystemId;
+            var pa = Pos(m.Systems[l.A]);
+            var pb = Pos(m.Systems[l.B]);
+            DrawLine(pa, pb, disrupted ? coral : fromPlayer ? new Color(mint, 0.55f) : new Color("2f4b6e"), disrupted ? 2.5f : fromPlayer ? 1.8f : 1.3f, true);
+            if (disrupted)
+                DrawString(ThemeDB.FallbackFont, (pa + pb) * 0.5f + new Vector2(-24, -6), "BLOCKADE", fontSize: 10, modulate: coral);
+        }
+
+        // Stars & Fog-of-War Intel
+        foreach (var s in m.Systems)
+        {
+            Vector2 sp = Pos(s);
+            Color sc = StarColor(s.Stars[0].Type);
+            DrawCircle(sp, 4.5f, sc);
+            string label = string.IsNullOrEmpty(s.Name) ? $"VW-{s.Id:D5}" : s.Name;
+            DrawString(ThemeDB.FallbackFont, sp + new Vector2(9, 14), label, fontSize: 10, modulate: dim);
+            int age = CampaignEngine.IntelAge(campaign, s.Id);
+            string tag = age < 0 ? "UNEXPLORED" : age == 0 ? "LIVE" : $"STALE {age}t";
+            DrawString(ThemeDB.FallbackFont, sp + new Vector2(9, -4), tag, fontSize: 9, modulate: age < 0 ? dim : age == 0 ? emerald : amber);
+        }
+
+        // Stations & pulsing shortage alerts
+        foreach (var st in econ.Stations)
+        {
+            var sp = Pos(m.Systems[st.SystemId]);
+            bool shortage = st.Production.Any(r => r.Status.StartsWith("Missing", StringComparison.Ordinal))
+                || st.Demands.Any(d => d.Status.StartsWith("Shortage", StringComparison.Ordinal));
+            Color col = st.Role switch { "mine" => amber, "fuel_depot" => cyan, "refinery" => violet, "factory" => new Color("f082ff"), _ => emerald };
+            DrawArc(sp, 9.5f, 0, MathF.Tau, 6, col, 2f, true);
+            if (shortage)
             {
-                var e = map.Lanes[idx];
-                bool active = e.A == selected || e.B == selected;
-                bool isBridge = ov == "Topology" && bridgeSet.Contains(idx);
-                Color col = active ? mint : isBridge ? amber : e.Kind switch
-                {
-                    "gate" => new("4a89bd"),
-                    "local" => new("367d6e"),
-                    "jump" => new("5c4a82"),
-                    _ => new("294160")
-                };
-                float width = active || isBridge ? 2.0f : e.Kind == "gate" ? 1.3f : 1.0f;
-                DrawLine(Pos(map.Systems[e.A]), Pos(map.Systems[e.B]), col, width, true);
+                float pulse = 13f + 3f * MathF.Sin((float)Time.GetTicksMsec() * 0.008f);
+                DrawArc(sp, pulse, 0, MathF.Tau, 24, coral, 1.8f, true);
             }
         }
 
-        float baseR = Math.Clamp(45f / MathF.Sqrt(map.Systems.Length) * MathF.Sqrt(zoom), 1.3f, 5f);
-        foreach (var s in map.Systems)
+        // Sector Traffic Layer (smoothly interpolated haulers & patrols)
+        if (InSectorLayer)
         {
-            Vector2 p = Pos(s);
-            if (p.X < LeftWidth - 10 || p.X > Size.X - ActiveRightWidth + 10 || !GetViewportRect().HasPoint(p)) continue;
-
-            if (ov is "Metals" or "Hydrogen" or "Rare minerals" or "Organics" && s.Resources != null)
+            double subTick = simRunning ? Math.Clamp(tickAccum, 0, 1) : 0;
+            foreach (var h in econ.Haulers)
             {
-                (float val, Color oc) = ov switch
-                {
-                    "Metals" => (s.Resources.Metals / 100f, amber),
-                    "Hydrogen" => (s.Resources.Hydrogen / 100f, cyan),
-                    "Rare minerals" => (s.Resources.RareMinerals / 100f, violet),
-                    _ => (s.Resources.Organics / 100f, emerald)
-                };
-                if (val > 0.08f)
-                    DrawCircle(p, baseR * (2.5f + 5.5f * val), new Color(oc, 0.06f + 0.34f * val));
+                var wp = HaulerWorldPos(econ, h, subTick);
+                var hp = Pos(wp.X, wp.Y);
+                Color hc = h.OwnerFirmId == p.FirmId ? mint : h.State == HaulerState.HeadingToDropoff ? emerald : cyan;
+                DrawCircle(hp, 5f, hc);
+                DrawArc(hp, 7.5f, 0, MathF.Tau, 14, new Color(hc, 0.5f), 1.2f, true);
             }
-            else if (ov == "Centrality" && topo != null)
+            foreach (var fl in w.DelegatedFleets)
             {
-                float cVal = (float)topo.Centrality[s.Id];
-                if (cVal > 0.15f)
-                    DrawCircle(p, baseR * (2.5f + 6f * cVal), new Color(amber, 0.08f + 0.35f * cVal));
+                var fp = Pos(m.Systems[fl.CurrentSystemId]) + new Vector2(-14, -18);
+                Color fc = fl.Policy == "Responding" ? amber : cyan;
+                DrawArc(fp, 6f, 0, MathF.Tau, 12, fc, 1.8f, true);
+                DrawString(ThemeDB.FallbackFont, fp + new Vector2(8, 4), fl.Policy == "Responding" ? "QRF!" : "PATROL", fontSize: 10, modulate: fc);
             }
-            else if (ov == "Topology")
-            {
-                if (chokeSet.Contains(s.Id))
-                    DrawArc(p, baseR + 4.5f, 0, MathF.Tau, 20, coral, 1.4f, true);
-                else if (deadEndSet.Contains(s.Id))
-                    DrawArc(p, baseR + 3.5f, 0, MathF.Tau, 16, new Color("66c2ff"), 1.2f, true);
-            }
-
-            Color c = StarColor(s.Stars[0].Type);
-            DrawCircle(p, baseR * 2.2f, new Color(c, .13f));
-            if (s.Stars[0].Type == "BH")
-            {
-                DrawArc(p, baseR * 1.4f, 0, MathF.Tau, 20, c, 1.4f, true);
-                DrawCircle(p, baseR * 0.9f, new Color("080d17"));
-            }
-            else
-            {
-                DrawCircle(p, baseR, c);
-            }
-            if (s.Id == selected) DrawArc(p, 11, 0, MathF.Tau, 36, mint, 2, true);
         }
 
-        if (ov == "Centrality" && topo != null)
-        {
-            foreach (var hub in topo.Summary.TopHubs)
-            {
-                var hp = Pos(map.Systems[hub.SystemId]);
-                if (hp.X > LeftWidth && hp.X < Size.X - ActiveRightWidth)
-                    DrawString(ThemeDB.FallbackFont, hp + new Vector2(8, -6), hub.Name, fontSize: 12, modulate: amber);
-            }
-        }
+        // Player beacon
+        var pp = Pos(m.Systems[p.CurrentSystemId]);
+        float pPulse = 15f + 3f * MathF.Sin((float)Time.GetTicksMsec() * 0.006f);
+        DrawArc(pp, pPulse, 0, MathF.Tau, 32, mint, 2.4f, true);
+        DrawString(ThemeDB.FallbackFont, pp + new Vector2(-18, -18), "YOU", fontSize: 11, modulate: mint);
 
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28),
-            $"SEED {map.Settings.Seed}  /  {map.Settings.Shape.ToUpperInvariant()}  /  {map.Settings.Routing.ToUpperInvariant()}  /  {map.Systems.Length:N0} SYS  /  {map.Lanes.Length:N0} LANES",
+            $"{CurrentLayerName}  /  YEAR {w.CurrentYear}  /  ZOOM {zoom:F2}×  (SCROLL IN FOR SYSTEM & PLANETS)",
             fontSize: 13, modulate: mint);
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
-            "Wheel zoom  ·  Right-drag pan  ·  Left-click system to inspect",
-            fontSize: 12, modulate: dim);
+            campaign.LastStatus, fontSize: 12, modulate: amber);
+    }
+
+    void DrawSystemPilotLayer()
+    {
+        var w = campaign!.World;
+        var econ = w.Economy;
+        var p = econ.Player!;
+        var sys = econ.Map.Systems[p.CurrentSystemId];
+        Vector2 origin = Center;
+
+        // Parallax starfield
+        foreach (var bg in LocalBgStars)
+        {
+            Vector2 sp = origin + bg - shipPos * 0.12f;
+            if (sp.X > LeftWidth && sp.X < Size.X - ActiveRightWidth)
+                DrawCircle(sp, 1.1f, new Color(pale, 0.25f));
+        }
+
+        // Habitable Zone + Real Orbital Planets, Belts & Moons!
+        double totalLum = Math.Max(0.001, sys.Stars.Sum(st => st.LuminositySolar));
+        double hzIn = 0.72 * Math.Sqrt(totalLum), hzOut = 1.45 * Math.Sqrt(totalLum);
+        var bodies = sys.Bodies ?? [];
+        double maxAu = bodies.Length > 0 ? Math.Max(bodies[^1].OrbitAu, hzOut * 1.2) : Math.Max(2.0, hzOut * 1.4);
+        float MapAu(double au) => 34f + 215f * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
+
+        if (sys.Stars[0].Type != "BH")
+        {
+            float rIn = MapAu(hzIn), rOut = MapAu(hzOut);
+            DrawArc(origin, (rIn + rOut) * 0.5f, 0, MathF.Tau, 64, new Color("4be38a", 0.09f), Math.Max(4f, rOut - rIn), true);
+        }
+
+        foreach (var b in bodies)
+        {
+            float r = MapAu(b.OrbitAu);
+            if (b.Kind == "belt")
+            {
+                DrawArc(origin, r, 0, MathF.Tau, 64, new Color("8da0b8", 0.22f), 4f, true);
+                continue;
+            }
+            DrawArc(origin, r, 0, MathF.Tau, 64, new Color("253c59", 0.45f), 1f, true);
+            float ang = (float)((sys.Id * 1.7 + b.Index * 2.399963) % MathF.Tau);
+            Vector2 bp = origin + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * r;
+            Color bc = b.Kind switch
+            {
+                "molten" => new("ff7347"), "rocky" => new("c4a882"), "temperate" => new("5be0a0"),
+                "gas" => new("e8b878"), "ice" => new("9be0ff"), "rogue" => new("a28cff"), _ => pale
+            };
+            float br = b.Kind == "gas" ? 8.5f : b.Kind == "temperate" ? 6f : 4.5f;
+            DrawCircle(bp, br, bc);
+            for (int mi = 0; mi < Math.Min(b.Moons, 4); mi++)
+            {
+                float ma = ang + 0.7f + mi * 1.5f;
+                DrawCircle(bp + new Vector2(MathF.Cos(ma), MathF.Sin(ma)) * (br + 4.5f), 1.4f, pale);
+            }
+        }
+
+        // Central star(s)
+        for (int i = 0; i < sys.Stars.Length; i++)
+        {
+            Vector2 off = i == 0 ? Vector2.Zero : new Vector2(i == 1 ? 18f : -15f, i == 1 ? -12f : 14f);
+            float sr = i == 0 ? 22f : 10f;
+            Color sc = StarColor(sys.Stars[i].Type);
+            DrawCircle(origin + off, sr * 1.9f, new Color(sc, 0.14f));
+            DrawCircle(origin + off, sr, sc);
+        }
+
+        // Stations & Docking Rings
+        foreach (var st in econ.Stations.Where(x => x.SystemId == p.CurrentSystemId))
+        {
+            Vector2 sp = origin + LocalStationPos(econ, st);
+            bool inRange = !p.DockedStationId.HasValue && LocalStationPos(econ, st).DistanceTo(shipPos) <= 60f;
+            DrawArc(sp, 54f, 0, MathF.Tau, 36, inRange ? emerald : new Color(cyan, 0.35f), inRange ? 2.2f : 1.2f, true);
+            DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), new Color("1b2f4d"));
+            DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), mint, filled: false, width: 2f);
+            DrawString(ThemeDB.FallbackFont, sp + new Vector2(-40, -18), st.Name, fontSize: 11, modulate: pale);
+            if (inRange) DrawString(ThemeDB.FallbackFont, sp + new Vector2(-28, 28), "[E] DOCK", fontSize: 11, modulate: emerald);
+        }
+
+        // Jump Beacons
+        foreach (int nb in econ.Map.Lanes.Where(l => l.A == p.CurrentSystemId || l.B == p.CurrentSystemId)
+            .Select(l => l.A == p.CurrentSystemId ? l.B : l.A))
+        {
+            var bLocal = LocalBeaconPos(econ, p.CurrentSystemId, nb);
+            var bp = origin + bLocal;
+            bool blocked = Pathfinding.IsLaneDisrupted(econ, p.CurrentSystemId, nb);
+            bool near = !p.DockedStationId.HasValue && bLocal.DistanceTo(shipPos) <= 46f;
+            Color bc = blocked ? coral : near ? mint : cyan;
+            DrawArc(bp, 22f, 0, MathF.Tau, 24, bc, near ? 2.2f : 1.3f, true);
+            string nbName = string.IsNullOrEmpty(econ.Map.Systems[nb].Name) ? $"VW-{nb:D5}" : econ.Map.Systems[nb].Name;
+            DrawString(ThemeDB.FallbackFont, bp + new Vector2(-34, -26), $"{nbName} ({PlayerActions.JumpFuelCost(econ, p.CurrentSystemId, nb)}F)", fontSize: 10, modulate: bc);
+            if (near && !blocked) DrawString(ThemeDB.FallbackFont, bp + new Vector2(-26, 34), "[J] JUMP", fontSize: 10, modulate: mint);
+        }
+
+        // Player Ship
+        Vector2 spDraw = origin + shipPos;
+        Vector2 fwd = new(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
+        Vector2 right = new(-fwd.Y, fwd.X);
+        if (shipThrusting)
+            DrawPolygon([spDraw - fwd * 9f + right * 4f, spDraw - fwd * 9f - right * 4f, spDraw - fwd * 22f], [new Color("ffae42", 0.85f)]);
+        Vector2[] hull = [spDraw + fwd * 14f, spDraw + fwd * 2f + right * 9f, spDraw - fwd * 10f + right * 11f, spDraw - fwd * 8f, spDraw - fwd * 10f - right * 11f, spDraw + fwd * 2f - right * 9f];
+        DrawColoredPolygon(hull, new Color("355070"));
+        DrawPolyline([.. hull, hull[0]], mint, 1.8f, true);
+        DrawCircle(spDraw + fwd * 4f, 2.6f, cyan);
+
+        string sysLabel = string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name;
+        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28),
+            $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (SCROLL OUT FOR GALAXY)",
+            fontSize: 13, modulate: mint);
+        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18), campaign.LastStatus, fontSize: 12, modulate: amber);
     }
 
     sealed partial class SystemDiagram : Control
     {
         StarSystem? sys;
         public void SetSystem(StarSystem s) { sys = s; QueueRedraw(); }
-
         public override void _Draw()
         {
-            var rect = new Rect2(Vector2.Zero, Size);
-            DrawRect(rect, new Color("0a1322"));
-            DrawRect(rect, new Color("253b59"), filled: false, width: 1f);
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color("0a1322"));
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color("253b59"), filled: false, width: 1f);
             if (sys == null) return;
-
             Vector2 center = Size / 2f;
-            float maxR = Math.Min(Size.X, Size.Y) * 0.45f;
-            double totalLum = Math.Max(0.001, sys.Stars.Sum(st => st.LuminositySolar));
-            double hzInner = 0.72 * Math.Sqrt(totalLum);
-            double hzOuter = 1.45 * Math.Sqrt(totalLum);
-
+            float maxR = Math.Min(Size.X, Size.Y) * 0.44f;
             var bodies = sys.Bodies ?? [];
-            double maxAu = bodies.Length > 0 ? Math.Max(bodies[^1].OrbitAu, hzOuter * 1.2) : Math.Max(2.0, hzOuter * 1.4);
-            float MapAu(double au) => 16f + (maxR - 16f) * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
-
-            if (sys.Stars[0].Type != "BH")
-            {
-                float rIn = MapAu(hzInner);
-                float rOut = MapAu(hzOuter);
-                float mid = (rIn + rOut) * 0.5f;
-                float thick = Math.Max(2f, rOut - rIn);
-                DrawArc(center, mid, 0, MathF.Tau, 48, new Color("4be38a", 0.14f), thick, true);
-            }
-
-            for (int i = 0; i < sys.Stars.Length; i++)
-            {
-                var st = sys.Stars[i];
-                Vector2 offset = i == 0 ? Vector2.Zero : new Vector2(i == 1 ? 8f : -7f, i == 1 ? -5f : 6f);
-                float sr = i == 0 ? 6.5f : 3.5f;
-                Color sc = StarColor(st.Type);
-                DrawCircle(center + offset, sr * 1.9f, new Color(sc, 0.2f));
-                DrawCircle(center + offset, sr, sc);
-            }
-
+            double maxAu = bodies.Length > 0 ? bodies[^1].OrbitAu : 2.0;
+            float MapAu(double au) => 14f + (maxR - 14f) * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
+            DrawCircle(center, 6f, StarColor(sys.Stars[0].Type));
             foreach (var b in bodies)
             {
                 float r = MapAu(b.OrbitAu);
-                if (b.Kind == "belt")
-                {
-                    DrawArc(center, r, 0, MathF.Tau, 40, new Color("8da0b8", 0.35f), 2.5f, true);
-                    continue;
-                }
-                DrawArc(center, r, 0, MathF.Tau, 48, new Color("2a415e", 0.6f), 1f, true);
-                float angle = (float)((sys.Id * 1.7 + b.Index * 2.399963) % MathF.Tau);
-                Vector2 bp = center + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * r;
-                Color bc = b.Kind switch
-                {
-                    "molten" => new("ff7347"),
-                    "rocky" => new("c4a882"),
-                    "temperate" => new("5be0a0"),
-                    "gas" => new("e8b878"),
-                    "ice" => new("9be0ff"),
-                    "rogue" => new("a28cff"),
-                    _ => new("cfd9e8")
-                };
-                float br = b.Kind == "gas" ? 4.8f : b.Kind == "temperate" ? 3.6f : 2.8f;
-                DrawCircle(bp, br, bc);
-                for (int m = 0; m < Math.Min(b.Moons, 4); m++)
-                {
-                    float ma = angle + 0.8f + m * 1.5f;
-                    DrawCircle(bp + new Vector2(MathF.Cos(ma), MathF.Sin(ma)) * (br + 2.8f), 1.0f, new Color("d6e2f0"));
-                }
+                DrawArc(center, r, 0, MathF.Tau, 36, new Color("2a415e", 0.55f), 1f, true);
+                if (b.Kind == "belt") continue;
+                float a = (float)((sys.Id * 1.7 + b.Index * 2.399963) % MathF.Tau);
+                DrawCircle(center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * r, b.Kind == "gas" ? 4.2f : 2.8f,
+                    b.Kind == "temperate" ? new Color("5be0a0") : new Color("c4a882"));
             }
         }
     }
