@@ -71,7 +71,11 @@ jobs:
           if ($LASTEXITCODE) { throw "Campaign P6 simulation failed" }
           $cp = Get-Content "ci-results/campaign-p6.json" -Raw | ConvertFrom-Json
           if (-not $cp.MoneyConserved -or $cp.ActiveCharacters -gt $cp.HardCap) { throw "Campaign P6 conservation or cap failed" }
-          "P4 combat, P5 autonomy ($($au.ActiveCharacters)/$($au.HardCap) active) and P6 unified campaign ($($cp.Dossier.CaptainName), $($cp.EncounterResult)) verified." >> $env:GITHUB_STEP_SUMMARY
+          dotnet Cli/bin/Release/net10.0/Cli.dll enterprise --seed 42 --ticks 180 --out "ci-results/enterprise-p7.json"
+          if ($LASTEXITCODE) { throw "Enterprise P7 simulation failed" }
+          $ep = Get-Content "ci-results/enterprise-p7.json" -Raw | ConvertFrom-Json
+          if (-not $ep.MoneyConserved -or $ep.Summary.FreighterDeliveries -le 0) { throw "Enterprise P7 conservation or deliveries failed" }
+          "P4 combat, P5 autonomy, P6 campaign ($($cp.Dossier.CaptainName)) and P7 enterprise ($($ep.Summary.FreighterDeliveries) player freighter deliveries) verified." >> $env:GITHUB_STEP_SUMMARY
       - name: Measure generation on an idle runner
         run: |
           "### Galaxy generation, seed 42" >> $env:GITHUB_STEP_SUMMARY
