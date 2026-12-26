@@ -122,6 +122,25 @@ public partial class Atlas
         campRefitBox.AddThemeConstantOverride("separation", 3);
         rui.AddChild(campRefitBox);
 
+        AddTitle(rui, "ENTERPRISE (P7)", 11, mint);
+        var entRow1 = new HBoxContainer();
+        rui.AddChild(entRow1);
+        var bFr = new Button { Text = "Freighter (2400)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bFr.Pressed += () => { if (campaign != null) { EnterpriseActions.CommissionFreighter(campaign); RefreshCampaignUi(); } };
+        var bPat = new Button { Text = "Patrol (2800)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bPat.Pressed += () => { if (campaign != null) { EnterpriseActions.CommissionPatrol(campaign); RefreshCampaignUi(); } };
+        entRow1.AddChild(bFr);
+        entRow1.AddChild(bPat);
+
+        var entRow2 = new HBoxContainer();
+        rui.AddChild(entRow2);
+        var bMine = new Button { Text = "Build Mine (3200)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bMine.Pressed += () => { if (campaign != null) { EnterpriseActions.BuildStation(campaign, "mine"); RefreshCampaignUi(); } };
+        var bRef = new Button { Text = "Refinery (3200)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
+        bRef.Pressed += () => { if (campaign != null) { EnterpriseActions.BuildStation(campaign, "refinery"); RefreshCampaignUi(); } };
+        entRow2.AddChild(bMine);
+        entRow2.AddChild(bRef);
+
         AddTitle(rui, "GALACTIC CHRONICLE", 11, dim);
         rui.AddChild(campChronicleLabel);
     }
@@ -351,11 +370,13 @@ public partial class Atlas
         if (campDockBtn != null)
             campDockBtn.Text = p.DockedStationId.HasValue ? "Undock (E)" : "Dock (E)";
 
+        var ent = EnterpriseActions.GetSummary(campaign);
         campDossierLabel.Text =
             $"{campaign.Dossier.CaptainName} ({campaign.Dossier.Archetype})\n" +
             $"Year {w.CurrentYear} · Tick {w.Tick} · Credits: {firm.Credits:N0} cr\n" +
             $"Fuel {p.Fuel}/{p.FuelCapacity} · Cargo {p.CargoUsed}/{p.CargoCapacity}\n" +
             $"Wins: {campaign.EncountersWon} · Bounties: {campaign.BountiesEarned}cr · Successions: {campaign.SuccessionsSurvived}\n" +
+            $"Enterprise: {ent.OwnedFreighters} frt ({ent.FreighterDeliveries} del) · {ent.OwnedStations} stn · {ent.OwnedPatrols} pat\n" +
             $"Intel Known: {campaign.KnownIntel.Count}/{econ.Map.Systems.Length} systems";
 
         campStatusLabel.Text = campaign.LastStatus;
