@@ -1,11 +1,12 @@
-# Voidwright · Prototypes P1–P5 (Galaxy Lab · Economy · Voyage · Combat · Autonomy)
+# Voidwright · Prototypes P1–P6 (Galaxy Lab · Economy · Voyage · Combat · Autonomy · Campaign)
 
-Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# projects and opens Godot with five live modes in the top-left switcher:
+Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# projects and opens Godot with six live modes in the top-left switcher:
 - **Lab (P1)**: Galaxy generator (0.1–0.4) — wheel zoom, right-drag pan, left-click opens the right-hand **System Viewer** with an orbital diagram, habitable zone band, and body deposits. Configure shapes, presets, clusters, voids, travel routing (`prim`, `delaunay`, `hybrid`, `free`), max lane caps, resource abundance, overlays, or load/save JSON snapshots.
 - **Obs (P2)**: Live headless-economy developer observatory — Play/Pause (`Space`), Step `+1`, `1×/4×/12×` speed, inject lane blockades, restore routes, or intercept loaded haulers while watching live NPC haulers, shortage alerts, scarcity prices, hauler decision histories, and real-time double-entry conservation checks.
 - **Voyage (P3)**: First playable voyage — fly the *Kestrel Light Freighter* (`WASD` inertial thrust/turn, `E` dock, `J` jump at beacons, `M` Local Flight ↔ Galactic Map) inside the live competing NPC economy. Accept urgent shortage contracts, buy/sell physical cargo, refuel, refit cargo/thrusters/fuel tanks, and watch starved refineries resume production.
-- **Combat (P4)**: Combat comparison sandbox — compare **Continuous Space + Strategic Zoom (Option C)** against **Instanced Arena (Option A)** on the Convoy Ambush or 45/120-ship fleet skirmishes. Wheel smoothly scales **Pilot View** (fly & fire `WASD` + `E/Shift`, rotating turrets, directional front/rear shields, point-defense missile intercepts) ↔ **Tactical View** ↔ **Fleet View** (issue Attack/Escort/Retreat orders, call QRF reinforcements, switch ships, press `F` to snap back).
+- **Combat (P4)**: Combat comparison sandbox — compare **Continuous Space + Strategic Zoom (Option C)** against **Instanced Arena (Option A)** on the Convoy Ambush or 45/120-ship fleet skirmishes. Wheel smoothly scales **Pilot View** ↔ **Tactical View** ↔ **Fleet View** (issue Attack/Escort/Retreat orders, call QRF reinforcements, switch ships, press `F` to snap back).
 - **World (P5)**: Persistence & Autonomy observatory — watch the universe run autonomously without the player with a hard-capped active character roster, statistical populations, corporate CEOs & shareholdings, delegated patrol fleets clearing blockades, archived dead, delayed vacancy promotion, and live mid-crisis Save/Reload.
+- **Campaign (P6)**: Unified Vertical Slice — stitches P1–P5 into one playable campaign with **Hand of Fate** opening dossiers, **Fog-of-War** market intel aging (`LIVE` / `STALE` / `UNEXPLORED`), seamless **Local Flight ↔ Galactic Map ↔ Live P4 Raider Encounters** (with conserved bounties and blockade clearing), playable **Dynasty Succession** on captain death, and full Campaign Save/Reload!
 
 [Game design document](docs/GDD.md) · [Formatted copy](docs/GDD.html)
 
@@ -21,6 +22,7 @@ Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# projects 
     .\voidwright.cmd simulate --scenario frontier --ticks 300 --seed 42 --raid-tick 90
     .\voidwright.cmd combat --scenario convoy --mode continuous --seed 42
     .\voidwright.cmd autonomy --ticks 300 --cap 18 --crisis-tick 120
+    .\voidwright.cmd campaign --seed 42 --ticks 120
     .\voidwright.cmd validate --shape spiral --routing delaunay --systems 100 --seeds 1000
     .\voidwright.cmd benchmark --module galaxy --systems 1000 --routing delaunay --runs 25 --out my-run.json
     .\voidwright.cmd benchmark --module economy --scenario frontier --ticks 300 --runs 25
@@ -45,7 +47,7 @@ Engine-independent C# economic simulation built directly on `Galaxy` maps:
 
 ## Regression workflow
 
-Tests is a dependency-free executable (120 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
+Tests is a dependency-free executable (124 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
 
 `Reports` contains initial v1 runs for seeds 42–1041 per shape, a 100-star snapshot (`Reports/example.json`, verified for v1 migration) and Release timings. Benchmark uses five warmups and repeats one seed, comparing median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine (excluding startup, validation, JSON and drawing).
 
