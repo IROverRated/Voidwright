@@ -8,7 +8,7 @@ public partial class Atlas
     AutonomyWorld? autoWorld;
     bool autoRunning = true;
     double autoAccum;
-    double autoTicksPerSec = 5.0;
+    double autoTicksPerSec = 1.5;
     string autoSaveStatus = "No save written yet.";
     static string QuickSavePath => System.IO.Path.Combine(System.IO.Path.GetTempPath(), "voidwright-p5-quicksave.json");
 
@@ -22,11 +22,12 @@ public partial class Atlas
     void BuildWorldLeftUi(VBoxContainer ui)
     {
         AddTitle(ui, "PERSISTENCE & AUTONOMY (P5)", 11, mint);
-        autoSpeedOpt.AddItem("1 tick/s");
-        autoSpeedOpt.AddItem("5 ticks/s");
-        autoSpeedOpt.AddItem("15 ticks/s");
+        autoSpeedOpt.AddItem("0.5 tick/s");
+        autoSpeedOpt.AddItem("1.5 ticks/s");
+        autoSpeedOpt.AddItem("4 ticks/s");
+        autoSpeedOpt.AddItem("12 ticks/s");
         autoSpeedOpt.Selected = 1;
-        autoSpeedOpt.ItemSelected += idx => autoTicksPerSec = idx switch { 0 => 1.0, 1 => 5.0, _ => 15.0 };
+        autoSpeedOpt.ItemSelected += idx => autoTicksPerSec = idx switch { 0 => 0.5, 1 => 1.5, 2 => 4.0, _ => 12.0 };
         AddField(ui, "Speed", autoSpeedOpt);
 
         var row = new HBoxContainer();

@@ -8,7 +8,7 @@ public partial class Atlas
     EconomyWorld? obsWorld;
     bool obsRunning = true;
     double obsTickAccum;
-    double obsTicksPerSec = 4.0;
+    double obsTicksPerSec = 1.5;
     int obsSelectedHauler = -1;
     int obsSelectedStation = -1;
 
@@ -27,11 +27,12 @@ public partial class Atlas
         obsScenario.ItemSelected += idx => StartObservatory(idx == 0 ? "frontier" : "minimal");
         AddField(ui, "Scenario", obsScenario);
 
-        obsSpeed.AddItem("1 tick/s");
+        obsSpeed.AddItem("0.5 tick/s");
+        obsSpeed.AddItem("1.5 ticks/s");
         obsSpeed.AddItem("4 ticks/s");
         obsSpeed.AddItem("12 ticks/s");
         obsSpeed.Selected = 1;
-        obsSpeed.ItemSelected += idx => obsTicksPerSec = idx switch { 0 => 1.0, 1 => 4.0, _ => 12.0 };
+        obsSpeed.ItemSelected += idx => obsTicksPerSec = idx switch { 0 => 0.5, 1 => 1.5, 2 => 4.0, _ => 12.0 };
         AddField(ui, "Speed", obsSpeed);
 
         var playRow = new HBoxContainer();
@@ -206,7 +207,7 @@ public partial class Atlas
         obsEventsLabel.Text = ev.Length > 0 ? ev.ToString().TrimEnd() : "No disruption events yet.";
     }
 
-    Vector2 HaulerWorldPos(EconomyWorld w, Hauler h)
+    Vector2 HaulerWorldPos(EconomyWorld w, Hauler h, double subTick = 0.0)
     {
         var curSys = w.Map.Systems[h.CurrentSystemId];
         var c = h.ActiveContract;
@@ -215,7 +216,7 @@ public partial class Atlas
             var a = w.Map.Systems[c.Route[c.RouteStep]];
             var b = w.Map.Systems[c.Route[c.RouteStep + 1]];
             double len = Math.Max(1.0, Pathfinding.Distance(w.Map, a.Id, b.Id));
-            double t = Math.Clamp(c.LegProgress / len, 0.0, 1.0);
+            double t = Math.Clamp((c.LegProgress + h.Speed * subTick) / len, 0.0, 1.0);
             return new Vector2((float)(a.X + (b.X - a.X) * t), (float)(a.Y + (b.Y - a.Y) * t));
         }
         return new Vector2((float)curSys.X + (h.Id % 3 - 1) * 14f, (float)curSys.Y - 14f);
@@ -325,10 +326,14 @@ public partial class Atlas
                 DrawArc(p, 15f, 0, MathF.Tau, 24, mint, 2f, true);
         }
 
-        // Draw live NPC haulers moving along lanes
+        // Draw live NPC haulers moving smoothly along lanes
+        double subTick = mode == AppMode.Observatory ? (obsRunning ? Math.Clamp(obsTickAccum, 0, 1) : 0)
+            : mode == AppMode.World ? (autoRunning ? Math.Clamp(autoAccum, 0, 1) : 0)
+            : mode == AppMode.Campaign ? (campRunning ? Math.Clamp(campTickAccum, 0, 1) : 0)
+            : (voyageRunning ? Math.Clamp(voyageTickAccum, 0, 1) : 0);
         foreach (var h in w.Haulers)
         {
-            var wp = HaulerWorldPos(w, h);
+            var wp = HaulerWorldPos(w, h, subTick);
             var hp = Pos(wp.X, wp.Y);
             Color hc = h.State switch
             {

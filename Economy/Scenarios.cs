@@ -266,11 +266,11 @@ public static class Scenarios
         buyer.Demands.Add(new DemandRule { Commodity = Commodity.Supplies, TargetStock = 50, ConsumePerCycle = 2, TicksPerCycle = 5 });
         buyer.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 70, ConsumePerCycle = 2, TicksPerCycle = 7 });
 
-        // Competing independent logistics haulers
-        AddHauler(world, "ML-1 Aurora", freightA.Id, hubA.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 55);
-        AddHauler(world, "ML-2 Borealis", freightA.Id, forgeSys.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 55);
-        AddHauler(world, "VH-1 Titan", freightB.Id, mineSys1.Id, cargoCap: 22, fuel: 75, fuelCap: 95, speed: 50);
-        AddHauler(world, "VH-2 Nomad", freightB.Id, fuelSys.Id, cargoCap: 16, fuel: 80, fuelCap: 100, speed: 62);
+        // Competing independent logistics haulers (deliberate interstellar pacing)
+        AddHauler(world, "ML-1 Aurora", freightA.Id, hubA.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
+        AddHauler(world, "ML-2 Borealis", freightA.Id, forgeSys.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
+        AddHauler(world, "VH-1 Titan", freightB.Id, mineSys1.Id, cargoCap: 22, fuel: 75, fuelCap: 95, speed: 18);
+        AddHauler(world, "VH-2 Nomad", freightB.Id, fuelSys.Id, cargoCap: 16, fuel: 80, fuelCap: 100, speed: 24);
 
         FinalizeInitialMoney(world);
         EconomyChecks.Reconcile(world);
