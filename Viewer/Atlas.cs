@@ -64,16 +64,9 @@ public partial class Atlas : Node2D
 
     // CombatMode compatibility fields
     CombatWorld? combatWorld;
-    bool combatRunning = true;
     Vector2 combatCamPos = Vector2.Zero;
     bool combatFollowPlayer = true;
     float combatZoom = 0.85f;
-    readonly OptionButton combatScenarioOpt = new(), combatModeOpt = new();
-    Button? combatPlayBtn;
-    readonly Label combatHudLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
-        combatRosterLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
-        combatEventsLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-    readonly LineEdit seed = new() { Text = "42" };
 
     bool InCombat => campaign?.ActiveEncounter != null;
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
