@@ -802,4 +802,46 @@ Test("P6 full unified campaign Save and Reload preserves exact state and conserv
     finally { if(File.Exists(path)) File.Delete(path); }
 });
 
+// P7 Enterprise, Fleet & Station Ownership tests
+Test("P7 player commissions autonomous freighter, builds modular mine and patrol with exact conservation",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    var pf=PlayerActions.GetPlayerFirm(camp.World.Economy);
+    pf.Credits+=12000;
+    camp.World.Economy.InitialTotalCredits+=12000;
+
+    Assert(EnterpriseActions.CommissionFreighter(camp,"Wayfarer-Hauler-1").Ok);
+    Assert(EnterpriseActions.BuildStation(camp,"mine").Ok);
+    int stId=camp.World.Economy.Stations[^1].Id;
+    var st=camp.World.Economy.Stations[stId];
+    Assert(st.Capacity[Commodity.Ore]==160);
+    Assert(EnterpriseActions.AddStationModule(camp,stId,"storage").Ok);
+    Assert(st.Capacity[Commodity.Ore]==240,"Storage module should add +80 capacity");
+    int cycleBefore=st.Production[0].TicksPerCycle;
+    Assert(EnterpriseActions.AddStationModule(camp,stId,"production").Ok);
+    Assert(st.Production[0].TicksPerCycle==cycleBefore-1,"Production module should speed up cycle");
+    Assert(EnterpriseActions.CommissionPatrol(camp).Ok);
+
+    // Trigger a blockade and run 160 ticks — player freighter delivers, player mine extracts, patrol clears blockade!
+    var lane=camp.World.Economy.Map.Lanes[0];
+    Simulator.AddDisruption(camp.World.Economy,lane.A,lane.B,camp.World.Economy.Tick,null,"P7 patrol test blockade");
+    for(int i=0;i<160;i++) CampaignEngine.Step(camp);
+    PersistenceChecks.Validate(camp.World);
+
+    var sum=EnterpriseActions.GetSummary(camp);
+    Assert(sum.OwnedFreighters==1 && sum.FreighterDeliveries>0,$"Player freighter should complete deliveries, got {sum.FreighterDeliveries}");
+    Assert(sum.OwnedStations==1 && st.Production[0].CyclesCompleted>10,"Player mine should extract Ore");
+    Assert(sum.OwnedPatrols==1 && !Pathfinding.IsLaneDisrupted(camp.World.Economy,lane.A,lane.B));
+});
+
+Test("P7 rejects unaffordable enterprise purchases cleanly",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    var pf=PlayerActions.GetPlayerFirm(camp.World.Economy);
+    long before=pf.Credits;
+    Assert(EnterpriseActions.CommissionFreighter(camp).Ok); // costs 2400, leaves ~1100
+    Assert(!EnterpriseActions.BuildStation(camp,"mine").Ok,"Should reject unaffordable station");
+    Assert(!EnterpriseActions.CommissionPatrol(camp).Ok,"Should reject unaffordable patrol");
+    Assert(pf.Credits==before-EnterpriseActions.FreighterCost);
+    PersistenceChecks.Validate(camp.World);
+});
+
 Console.WriteLine($"{passed} tests passed");

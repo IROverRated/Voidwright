@@ -24,6 +24,7 @@ if (args.Length == 0 || args[0] is "--help" or "help")
     autonomy  [--ticks 300] [--cap 18] [--seed 42] [--systems 15] [--crisis-tick 120]
               [--out report.json]
     campaign  [--seed 42] [--ticks 120] [--systems 15] [--out report.json]
+    enterprise [--seed 42] [--ticks 180] [--systems 15] [--out report.json]
 
     Options for generate, validate, benchmark (--module galaxy) and topology (defaults shown):
       --seed 42 --systems 500 --shape spiral --spacing 12 --radius 1000
@@ -143,6 +144,47 @@ try
         var cJson = JsonSerializer.Serialize(combatReport, jsonOptions);
         if (output == "") Console.WriteLine(cJson);
         else { File.WriteAllText(output, cJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
+    if (args[0] == "enterprise")
+    {
+        int seed = Number("seed", 42);
+        int ticks = Number("ticks", 180);
+        int systems = Number("systems", 15);
+        CheckRemaining();
+        if (ticks is <1 or >10000) throw new ArgumentException("--ticks must be 1..10000.");
+
+        long start = Stopwatch.GetTimestamp();
+        var camp = CampaignEngine.StartNew(seed, systems, hardCap: 18);
+        // Grant seed capital (accounted in InitialTotalCredits) to exercise full enterprise expansion
+        var pf = PlayerActions.GetPlayerFirm(camp.World.Economy);
+        pf.Credits += 12000;
+        camp.World.Economy.InitialTotalCredits += 12000;
+
+        EnterpriseActions.CommissionFreighter(camp);
+        EnterpriseActions.BuildStation(camp, "mine");
+        int builtId = camp.World.Economy.Stations[^1].Id;
+        EnterpriseActions.AddStationModule(camp, builtId, "storage");
+        EnterpriseActions.AddStationModule(camp, builtId, "production");
+        EnterpriseActions.CommissionPatrol(camp);
+
+        for (int i = 0; i < ticks; i++) CampaignEngine.Step(camp);
+        PersistenceChecks.Validate(camp.World);
+        double elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+
+        var entReport = new
+        {
+            camp.Seed,
+            camp.World.Tick,
+            camp.World.CurrentYear,
+            Summary = EnterpriseActions.GetSummary(camp),
+            MoneyConserved = (camp.World.Economy.LaborPoolCredits + camp.World.Economy.Firms.Sum(f => f.Credits)) == camp.World.Economy.InitialTotalCredits,
+            ElapsedMs = Math.Round(elapsedMs, 3)
+        };
+        var eJson = JsonSerializer.Serialize(entReport, jsonOptions);
+        if (output == "") Console.WriteLine(eJson);
+        else { File.WriteAllText(output, eJson); Console.WriteLine($"Wrote {output}"); }
         return 0;
     }
 
