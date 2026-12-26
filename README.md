@@ -1,6 +1,9 @@
-# Voidwright · Galaxy Lab 0.4
+# Voidwright · Galaxy Lab 0.4 + Observatory + P3 Voyage
 
-Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project and opens Godot. Wheel zooms around the pointer, right-drag pans, left-click opens the right-hand **System Viewer** with an orbital diagram, stellar properties, habitable zone band, and body deposits. Fit galaxy recentres. Choose presets, configure shapes, clusters, voids, travel routing (`prim`, `delaunay`, `hybrid`, `free`), max lane caps, disconnected networks and resource abundance, switch map overlays (density, metals, hydrogen, rare minerals, organics, centrality, topology bridges/chokepoints), or load and save JSON snapshots. Enter the same settings as a CLI run to reproduce a map. If generation fails the previous map remains visible with an inline diagnostic.
+Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project and opens Godot with three live modes in the top-left switcher:
+- **Lab**: Galaxy generator (0.1–0.4) — wheel zoom, right-drag pan, left-click opens the right-hand **System Viewer** with an orbital diagram, habitable zone band, and body deposits. Configure shapes, presets, clusters, voids, travel routing (`prim`, `delaunay`, `hybrid`, `free`), max lane caps, resource abundance, overlays (density, metals, hydrogen, rare minerals, organics, centrality, topology), or load/save JSON snapshots.
+- **Observatory**: Live headless-economy developer observatory — Play/Pause (`Space`), Step `+1`, `1×/4×/12×` speed, inject lane blockades, restore routes, or intercept loaded haulers while watching live NPC haulers, shortage alerts, scarcity prices, hauler decision histories, and real-time double-entry conservation checks.
+- **Voyage (P3)**: First playable voyage — fly the *Kestrel Light Freighter* (`WASD` inertial thrust/turn, `E` dock at glowing station rings, `J` jump at perimeter beacons, `M` switch between Local Flight and Galactic Map) inside the live competing NPC economy. Accept urgent shortage contracts, buy/sell physical cargo at scarcity prices, refuel, refit cargo/thrusters/fuel tanks, and watch starved refineries resume production!
 
 [Game design document](docs/GDD.md) · [Formatted copy](docs/GDD.html)
 
@@ -37,7 +40,7 @@ Engine-independent C# economic simulation built directly on `Galaxy` maps:
 
 ## Regression workflow
 
-Tests is a dependency-free executable (108 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
+Tests is a dependency-free executable (111 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
 
 `Reports` contains initial v1 runs for seeds 42–1041 per shape, a 100-star snapshot (`Reports/example.json`, verified for v1 migration) and Release timings. Benchmark uses five warmups and repeats one seed, comparing median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine (excluding startup, validation, JSON and drawing).
 
