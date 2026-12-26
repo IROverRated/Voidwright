@@ -18,7 +18,7 @@ public static class EconomyReporting
                 || world.Inventory.Produced[c] > 0 || onHand > 0;
             if (!active) continue;
 
-            var hasPrice = world.PriceStats.TryGetValue(c, out var ps) && ps.Count > 0;
+            bool hasPrice = world.PriceStats.TryGetValue(c, out var ps) && ps != null && ps.Count > 0;
             commodities.Add(new
             {
                 Commodity = c.ToString(),
@@ -29,9 +29,9 @@ public static class EconomyReporting
                 ConsumedByDemand = world.Inventory.ConsumedByDemand[c],
                 DestroyedInTransit = world.Inventory.DestroyedInTransit[c],
                 FinalOnHand = onHand,
-                MinBuyPrice = hasPrice ? ps.Min : (int?)null,
-                MeanBuyPrice = hasPrice ? Math.Round((double)ps.Sum / ps.Count, 2) : (double?)null,
-                PeakBuyPrice = hasPrice ? ps.Max : (int?)null
+                MinBuyPrice = hasPrice ? ps!.Min : (int?)null,
+                MeanBuyPrice = hasPrice ? Math.Round((double)ps!.Sum / ps.Count, 2) : (double?)null,
+                PeakBuyPrice = hasPrice ? ps!.Max : (int?)null
             });
         }
 

@@ -87,8 +87,8 @@ public static class Pricing
     static void RecordPrice(EconomyWorld world, Commodity c, int price)
     {
         if (!world.PriceStats.TryGetValue(c, out var st))
-            world.PriceStats[c] = (price, price, price, 1);
+            world.PriceStats[c] = new PriceStat(price, price, price, 1);
         else
-            world.PriceStats[c] = (Math.Min(st.Min, price), Math.Max(st.Max, price), st.Sum + price, st.Count + 1);
+            world.PriceStats[c] = new PriceStat(Math.Min(st.Min, price), Math.Max(st.Max, price), st.Sum + price, st.Count + 1);
     }
 }

@@ -180,6 +180,8 @@ public sealed record EconomyCheckpoint(
     Dictionary<string, double> MeanBuyPrices,
     Dictionary<string, int> TotalStock);
 
+public sealed record PriceStat(int Min, int Max, long Sum, int Count);
+
 public sealed class EconomyWorld
 {
     public const int LaborPoolAccountId = -1;
@@ -201,7 +203,7 @@ public sealed class EconomyWorld
     public List<EconomyCheckpoint> Checkpoints { get; } = new();
 
     // Rolling price observations per commodity
-    public Dictionary<Commodity, (int Min, int Max, long Sum, int Count)> PriceStats { get; } = new();
+    public Dictionary<Commodity, PriceStat> PriceStats { get; } = new();
 
     public int TotalDeliveries { get; set; }
     public int CancelledContracts { get; set; }
