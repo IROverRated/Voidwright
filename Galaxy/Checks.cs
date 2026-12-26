@@ -21,6 +21,13 @@ public static class Checks
         }
     }
 
+    private static void CheckDeposits(BodyDeposits d, string label)
+    {
+        if (d == null || d.Metals is <0 or >100 || d.Hydrogen is <0 or >100 ||
+            d.RareMinerals is <0 or >100 || d.Organics is <0 or >100)
+            throw new InvalidDataException($"Invalid deposits for {label}.");
+    }
+
     public static void Validate(Map map)
     {
         if (map?.Settings == null || map.Version!=Map.CurrentVersion ||
@@ -38,8 +45,34 @@ public static class Checks
             var a=map.Systems[i];
             if (a==null || a.Id!=i || !(Square(a.X)+Square(a.Y)<=Square(s.Radius+Tolerance))
                 || a.Ore is <0 or >100 || a.Planets is <0 or >10
-                || a.Stars==null || a.Stars.Length==0 || a.Stars.Any(star=>string.IsNullOrWhiteSpace(star?.Type)))
+                || a.Stars==null || a.Stars.Length==0 || a.Stars.Length>3
+                || a.Stars.Any(star=>star==null || !Star.Types.Contains(star.Type)
+                    || !(star.MassSolar>0) || !(star.RadiusSolar>0) || star.TemperatureK<0
+                    || !(star.LuminositySolar>=0) || !(star.AgeGyr>=0) || !(star.Radiation>=0)))
                 throw new InvalidDataException($"Invalid system {i}.");
+            if (a.Resources != null)
+            {
+                var res = a.Resources;
+                if (res.Metals is <0 or >100 || res.Hydrogen is <0 or >100 ||
+                    res.RareMinerals is <0 or >100 || res.Organics is <0 or >100)
+                    throw new InvalidDataException($"Invalid resources for system {i}.");
+            }
+            if (a.Bodies != null)
+            {
+                double prevAu = 0;
+                for (int bIdx = 0; bIdx < a.Bodies.Length; bIdx++)
+                {
+                    var body = a.Bodies[bIdx];
+                    if (body == null || body.Index != bIdx + 1 || !OrbitalBody.Kinds.Contains(body.Kind)
+                        || !OrbitalBody.Atmospheres.Contains(body.Atmosphere)
+                        || !(body.OrbitAu > prevAu) || !(body.RadiusEarth > 0) || !(body.GravityG >= 0)
+                        || body.TemperatureK < 0 || !(body.Water >= 0 && body.Water <= 1)
+                        || !(body.Habitability >= 0 && body.Habitability <= 1) || body.Moons is <0 or >12)
+                        throw new InvalidDataException($"Invalid orbital body {bIdx} in system {i}.");
+                    CheckDeposits(body.Deposits, $"system {i} body {bIdx}");
+                    prevAu = body.OrbitAu;
+                }
+            }
             if (a.ClusterId is int id && (id<0 || id>=s.Clusters ||
                 DistanceSquared(a,map.Clusters[id])>Square(s.ClusterRadius+Tolerance)))
                 throw new InvalidDataException($"Invalid cluster membership for system {i}.");
@@ -56,20 +89,28 @@ public static class Checks
         }
         var graph=Enumerable.Range(0,n).Select(_=>new List<int>()).ToArray();
         Lane? previous=null;
+        double maxLenSq = s.MaxLaneLength > 0 ? Square(s.MaxLaneLength + Tolerance) : double.PositiveInfinity;
         foreach(var e in map.Lanes)
         {
-            if(e==null || e.A<0 || e.B>=n || e.A>=e.B ||
+            if(e==null || e.A<0 || e.B>=n || e.A>=e.B || !Lane.Kinds.Contains(e.Kind) ||
                (previous!=null && (e.A<previous.A || (e.A==previous.A && e.B<=previous.B))))
                 throw new InvalidDataException("Invalid, duplicate or unordered lane.");
+            var sa = map.Systems[e.A];
+            var sb = map.Systems[e.B];
+            if (Square(sa.X-sb.X)+Square(sa.Y-sb.Y) > maxLenSq)
+                throw new InvalidDataException($"Lane {e.A}-{e.B} exceeds MaxLaneLength.");
             graph[e.A].Add(e.B);
             graph[e.B].Add(e.A);
             previous=e;
         }
-        var seen=new HashSet<int>{0};
-        var queue=new Queue<int>();
-        queue.Enqueue(0);
-        while(queue.TryDequeue(out int i))
-            foreach(int j in graph[i]) if(seen.Add(j)) queue.Enqueue(j);
-        if(seen.Count!=n) throw new InvalidDataException("Disconnected network.");
+        if (!s.AllowDisconnected)
+        {
+            var seen=new HashSet<int>{0};
+            var queue=new Queue<int>();
+            queue.Enqueue(0);
+            while(queue.TryDequeue(out int i))
+                foreach(int j in graph[i]) if(seen.Add(j)) queue.Enqueue(j);
+            if(seen.Count!=n) throw new InvalidDataException("Disconnected network.");
+        }
     }
 }

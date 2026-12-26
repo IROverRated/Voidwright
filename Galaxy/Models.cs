@@ -6,14 +6,19 @@ public sealed record Settings(
     double Radius=1000, double ArmWidth=.65, double Curvature=4.6,
     double CoreFraction=0, double InterArmFraction=.14,
     int Clusters=0, double ClusterFraction=.35, double ClusterRadius=90,
-    int Voids=0, double VoidRadius=100)
+    int Voids=0, double VoidRadius=100,
+    string Routing="prim", double MaxLaneLength=0, double ExtraLinks=.25,
+    bool AllowDisconnected=false, double ResourceAbundance=1.0)
 {
     public static readonly string[] Shapes = ["spiral","ellipse","barred","ring","irregular","clustered"];
+    public static readonly string[] RoutingModes = ["prim","delaunay","hybrid","free"];
 
     public void Validate()
     {
         if (Systems is <1 or >10000 || Arms is <1 or >12 || !Shapes.Contains(Shape))
             throw new ArgumentException("Use 1..10000 systems, 1..12 arms and a supported shape.");
+        if (!RoutingModes.Contains(Routing))
+            throw new ArgumentException($"Unsupported routing '{Routing}'. Choose {string.Join(", ", RoutingModes)}.");
         Check(Spacing,1,500,nameof(Spacing));
         Check(Radius,100,100000,nameof(Radius));
         Check(ArmWidth,0,6.3,nameof(ArmWidth));
@@ -25,6 +30,9 @@ public sealed record Settings(
             throw new ArgumentException("Use 0..64 clusters and voids.");
         Check(ClusterRadius,1,100000,nameof(ClusterRadius));
         Check(VoidRadius,1,100000,nameof(VoidRadius));
+        Check(MaxLaneLength,0,200000,nameof(MaxLaneLength));
+        Check(ExtraLinks,0,1,nameof(ExtraLinks));
+        Check(ResourceAbundance,0.1,5.0,nameof(ResourceAbundance));
     }
 
     static void Check(double value,double min,double max,string name)
@@ -34,12 +42,61 @@ public sealed record Settings(
     }
 }
 
-public sealed record Star(string Type);
-public sealed record StarSystem(int Id,double X,double Y,Star[] Stars,int Planets,int Ore,int? ClusterId=null);
+public sealed record Star(
+    string Type,
+    double MassSolar=1,
+    double RadiusSolar=1,
+    int TemperatureK=5778,
+    double LuminositySolar=1,
+    double AgeGyr=4.6,
+    double Metallicity=0,
+    double Radiation=1)
+{
+    public static readonly string[] Types = ["O","B","A","F","G","K","M","WD","NS","BH"];
+}
+
+public sealed record BodyDeposits(int Metals=0, int Hydrogen=0, int RareMinerals=0, int Organics=0);
+
+public sealed record OrbitalBody(
+    int Index,
+    string Kind,
+    double OrbitAu,
+    double RadiusEarth,
+    double GravityG,
+    int TemperatureK,
+    string Atmosphere,
+    double Water,
+    double Habitability,
+    int Moons,
+    BodyDeposits Deposits)
+{
+    public static readonly string[] Kinds = ["molten","rocky","temperate","gas","ice","belt","rogue"];
+    public static readonly string[] Atmospheres = ["none","thin","breathable","dense","toxic","hydrogen"];
+}
+
+public sealed record SystemResources(int Metals=0, int Hydrogen=0, int RareMinerals=0, int Organics=0);
+
+public sealed record StarSystem(
+    int Id,
+    double X,
+    double Y,
+    Star[] Stars,
+    int Planets,
+    int Ore,
+    int? ClusterId=null,
+    string Name="",
+    OrbitalBody[]? Bodies=null,
+    SystemResources? Resources=null);
+
 public sealed record Region(int Id,double X,double Y,double Radius);
-public sealed record Lane(int A,int B);
+
+public sealed record Lane(int A,int B,string Kind="lane")
+{
+    public static readonly string[] Kinds = ["lane","gate","local","jump"];
+}
+
 public sealed record Map(int Version, Settings Settings, StarSystem[] Systems, Lane[] Lanes,
     Region[] Clusters, Region[] Voids)
 {
-    public const int CurrentVersion=2;
+    public const int CurrentVersion=3;
 }
