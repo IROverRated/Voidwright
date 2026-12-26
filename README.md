@@ -1,0 +1,27 @@
+# Voidwright · Galaxy Lab 0.1
+
+Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# project and opens Godot. Wheel zooms around the pointer, right-drag pans, left-click inspects a star. Fit galaxy recentres. Enter the same settings as a CLI run to reproduce a map. If generation fails the previous map remains visible.
+
+[Game design document](docs/GDD.md) · [Formatted copy](docs/GDD.html)
+
+## From this folder in PowerShell
+
+    .\voidwright.cmd test
+    .\voidwright.cmd smoke
+    .\voidwright.cmd viewer
+    .\voidwright.cmd generate --systems 1000 --seed 12345 --out my-map.json
+    .\voidwright.cmd validate --shape ellipse --systems 100 --seeds 1000
+    .\voidwright.cmd benchmark --module galaxy --systems 1000 --runs 25 --out my-run.json
+
+The CLI and tests only require .NET 10. The viewer uses Godot 4.8 .NET. The local Windows setup uses ../../Tools/dotnet-10.0.405 and ../../Tools/Godot_v4.8-stable_mono_win64 with an offline NuGet feed in ../../Tools/Voidwright-cache/profile/NuGet. If relocating the source separately, install the SDK and put Godot .NET on PATH as godot with its SDK packages available to NuGet. The launcher resolves relative output paths from this folder and overwrites the named output. Omit --out for JSON on standard output. Failures return nonzero.
+
+## Galaxy v1
+
+Settings default to seed 42 (signed 32-bit), 500 systems (1–10000), spiral or ellipse, spacing 12 (1–500 in abstract units), 4 arms (1–12, spiral only). A bounded rejection sampler enforces spacing using a spatial grid. Dense Prim connects every star and second-nearest links add loops. No maximum lane length. Stellar types, planet counts and ore indices are illustrative. No orbital, economic or civilisation simulation yet. JSON is a snapshot export, not a playable save.
+
+## Regression workflow
+
+Tests is a dependency-free executable. Run test after changes, then validate both shapes. Validate starts at --seed, reports the first failing seed and checks pairwise separation, bounds, IDs, lane uniqueness, reachability and same-runtime JSON replay. Repeat that seed with generate. Run smoke for Godot integration. The renderer uses the same Galaxy project as Cli. Version deliberate generation changes and review the known coordinate fixture.
+
+Reports contains initial runs for seeds 42–1041 per shape, a 100-star snapshot and Release timings. Benchmark uses five warmups and repeats one seed. Compare median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine. Excludes startup, validation, JSON and drawing. Timing is diagnostic, not a CI threshold. Both routing and independent spacing validation are quadratic. Use small maps for large sweeps. The lab generates synchronously, so large maps may pause briefly.
+

@@ -1,0 +1,11 @@
+{
+  "Settings": {
+    "Seed": 42,
+    "Systems": 100,
+    "Shape": "spiral",
+    "Spacing": 12,
+    "Arms": 4
+  },
+  "Passed": 1000,
+  "LastSeed": 1041
+}

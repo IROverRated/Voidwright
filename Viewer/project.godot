@@ -1,0 +1,14 @@
+config_version=5
+[application]
+config/name="Voidwright"
+run/main_scene="res://Map.tscn"
+config/features=PackedStringArray("4.8", "C#")
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=800
+window/stretch/mode="canvas_items"
+[dotnet]
+project/assembly_name="Viewer"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.018,0.036,0.078,1)

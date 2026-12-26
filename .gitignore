@@ -1,0 +1,15 @@
+bin/
+obj/
+.godot/
+*.user
+.vs/
+*.userprefs
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+*.log
+*.zip
+TestResults/
+*.tmp
