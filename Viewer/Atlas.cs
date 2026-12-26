@@ -7,8 +7,8 @@ using System.Text;
 
 public partial class Atlas : Node2D
 {
-    const float LeftWidth = 256f;
-    const float RightWidth = 296f;
+    const float LeftWidth = 236f;
+    const float RightWidth = 272f;
 
     // Seamless Zoom Layer Thresholds
     const float SectorZoomThreshold = 1.15f;
@@ -24,6 +24,8 @@ public partial class Atlas : Node2D
     Vector2 pan = Vector2.Zero;
     float zoom = 0.88f;
     int inspectedSystemId = -1;
+    int focusedSystemId = -1;
+    bool isSmokeMode;
 
     // Local System / Pilot Flight state
     Vector2 shipPos = new(130, 0);
@@ -83,8 +85,10 @@ public partial class Atlas : Node2D
 
     public override void _Ready()
     {
-        GetWindow().MinSize = new Vector2I(1060, 720);
-        var theme = new Theme { DefaultFontSize = 12 };
+        isSmokeMode = OS.GetCmdlineUserArgs().Contains("--smoke");
+        GetWindow().MinSize = new Vector2I(980, 660);
+        if (!isSmokeMode) RestoreWindowState();
+        var theme = new Theme { DefaultFontSize = 11 };
 
         // Left HUD Sidebar
         leftPanel = new ColorRect { Color = new("101d31"), Size = new(LeftWidth, Size.Y), Theme = theme };
@@ -235,7 +239,7 @@ public partial class Atlas : Node2D
         GetViewport().SizeChanged += OnResize;
         StartNewGame(42);
 
-        if (OS.GetCmdlineUserArgs().Contains("--smoke"))
+        if (isSmokeMode)
         {
             if (campaign == null) throw new Exception("Campaign failed to initialize");
             PersistenceChecks.Validate(campaign.World);
@@ -244,6 +248,48 @@ public partial class Atlas : Node2D
             PersistenceChecks.Validate(campaign.World);
             GD.Print($"Atlas OK {m.Systems.Length} stars / {m.Lanes.Length} lanes");
         }
+    }
+
+    static string WindowStatePath => System.IO.Path.Combine(OS.GetUserDataDir(), "window-state.json");
+    sealed record SavedWindowState(int Width, int Height, bool Maximized);
+
+    void RestoreWindowState()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(WindowStatePath)) return;
+            var json = System.IO.File.ReadAllText(WindowStatePath);
+            var st = System.Text.Json.JsonSerializer.Deserialize<SavedWindowState>(json);
+            if (st == null) return;
+            if (st.Maximized)
+            {
+                DisplayServer.WindowSetMode(DisplayServer.WindowMode.Maximized);
+            }
+            else if (st.Width >= 980 && st.Height >= 660)
+            {
+                DisplayServer.WindowSetSize(new Vector2I(st.Width, st.Height));
+            }
+        }
+        catch { /* ignore corrupt window preference */ }
+    }
+
+    void SaveWindowState()
+    {
+        if (isSmokeMode) return;
+        try
+        {
+            var mode = DisplayServer.WindowGetMode();
+            bool max = mode == DisplayServer.WindowMode.Maximized;
+            var sz = DisplayServer.WindowGetSize();
+            var st = new SavedWindowState(Math.Max(980, sz.X), Math.Max(660, sz.Y), max);
+            System.IO.File.WriteAllText(WindowStatePath, System.Text.Json.JsonSerializer.Serialize(st));
+        }
+        catch { /* ignore IO errors on exit */ }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest) SaveWindowState();
     }
 
     void AddTitle(VBoxContainer parent, string text, int size, Color c)
@@ -278,6 +324,7 @@ public partial class Atlas : Node2D
         if (leftScroll != null) leftScroll.Size = new(LeftWidth - 20, Math.Max(100, Size.Y - 20));
         if (rightPanel != null) { rightPanel.Position = new(Size.X - RightWidth, 0); rightPanel.Size = new(RightWidth, Size.Y); }
         if (rightScroll != null) rightScroll.Size = new(RightWidth - 20, Math.Max(100, Size.Y - 20));
+        SaveWindowState();
         QueueRedraw();
     }
 
@@ -289,6 +336,7 @@ public partial class Atlas : Node2D
         zoom = 0.88f; // Start zoomed out viewing the whole universe!
         pan = Vector2.Zero;
         inspectedSystemId = campaign.World.Economy.Player!.CurrentSystemId;
+        focusedSystemId = inspectedSystemId;
         if (playBtn != null) playBtn.Text = "Pause";
         PlaceShipAtCurrentSystem();
         RefreshUi();
@@ -310,6 +358,7 @@ public partial class Atlas : Node2D
     {
         if (campaign?.World.Economy.Player == null) return;
         inspectedSystemId = campaign.World.Economy.Player.CurrentSystemId;
+        focusedSystemId = inspectedSystemId;
         zoom = 3.2f;
         pan = Vector2.Zero;
         RefreshUi();
@@ -433,6 +482,7 @@ public partial class Atlas : Node2D
         if (ok)
         {
             inspectedSystemId = targetSys;
+            focusedSystemId = targetSys;
             shipPos = new Vector2(0, 155);
             shipVel = Vector2.Zero;
             CampaignEngine.RefreshLocalIntel(campaign);
@@ -560,16 +610,26 @@ public partial class Atlas : Node2D
             {
                 bool wasSys = InSystemLayer;
                 float old = zoom;
+                // Find the system nearest to the mouse pointer BEFORE changing zoom
+                var hoveredSys = !wasSys ? econ.Map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(b.Position)) : null;
                 zoom = Math.Clamp(zoom * (b.ButtonIndex == MouseButton.WheelUp ? 1.22f : 1 / 1.22f), 0.45f, 5.0f);
                 if (!InSystemLayer && !wasSys)
                 {
                     var d = b.Position - Center;
                     pan = d - (d - pan) * zoom / old;
                 }
-                else if (InSystemLayer && !wasSys)
+                else if (InSystemLayer && !wasSys && hoveredSys != null)
                 {
-                    // Entering System layer — focus player's current system cleanly
-                    inspectedSystemId = p.CurrentSystemId;
+                    // Zooming into whichever system the mouse is hovering over!
+                    focusedSystemId = hoveredSys.Id;
+                    inspectedSystemId = hoveredSys.Id;
+                    RefreshUi();
+                }
+                else if (!InSystemLayer && wasSys && focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length)
+                {
+                    // Smoothly center the previously focused system when zooming back out
+                    var fs = econ.Map.Systems[focusedSystemId];
+                    pan = -new Vector2((float)fs.X, (float)fs.Y) * ScaleFactor;
                 }
                 layerLabel.Text = $"LAYER: {CurrentLayerName}";
             }
@@ -848,7 +908,9 @@ public partial class Atlas : Node2D
         var w = campaign!.World;
         var econ = w.Economy;
         var p = econ.Player!;
-        var sys = econ.Map.Systems[p.CurrentSystemId];
+        int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
+        bool playerIsHere = viewSysId == p.CurrentSystemId;
+        var sys = econ.Map.Systems[viewSysId];
         Vector2 origin = Center;
 
         // Parallax starfield
@@ -908,10 +970,10 @@ public partial class Atlas : Node2D
         }
 
         // Stations & Docking Rings
-        foreach (var st in econ.Stations.Where(x => x.SystemId == p.CurrentSystemId))
+        foreach (var st in econ.Stations.Where(x => x.SystemId == viewSysId))
         {
             Vector2 sp = origin + LocalStationPos(econ, st);
-            bool inRange = !p.DockedStationId.HasValue && LocalStationPos(econ, st).DistanceTo(shipPos) <= 60f;
+            bool inRange = playerIsHere && !p.DockedStationId.HasValue && LocalStationPos(econ, st).DistanceTo(shipPos) <= 60f;
             DrawArc(sp, 54f, 0, MathF.Tau, 36, inRange ? emerald : new Color(cyan, 0.35f), inRange ? 2.2f : 1.2f, true);
             DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), new Color("1b2f4d"));
             DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), mint, filled: false, width: 2f);
@@ -920,36 +982,40 @@ public partial class Atlas : Node2D
         }
 
         // Jump Beacons
-        foreach (int nb in econ.Map.Lanes.Where(l => l.A == p.CurrentSystemId || l.B == p.CurrentSystemId)
-            .Select(l => l.A == p.CurrentSystemId ? l.B : l.A))
+        foreach (int nb in econ.Map.Lanes.Where(l => l.A == viewSysId || l.B == viewSysId)
+            .Select(l => l.A == viewSysId ? l.B : l.A))
         {
-            var bLocal = LocalBeaconPos(econ, p.CurrentSystemId, nb);
+            var bLocal = LocalBeaconPos(econ, viewSysId, nb);
             var bp = origin + bLocal;
-            bool blocked = Pathfinding.IsLaneDisrupted(econ, p.CurrentSystemId, nb);
-            bool near = !p.DockedStationId.HasValue && bLocal.DistanceTo(shipPos) <= 46f;
+            bool blocked = Pathfinding.IsLaneDisrupted(econ, viewSysId, nb);
+            bool near = playerIsHere && !p.DockedStationId.HasValue && bLocal.DistanceTo(shipPos) <= 46f;
             Color bc = blocked ? coral : near ? mint : cyan;
             DrawArc(bp, 22f, 0, MathF.Tau, 24, bc, near ? 2.2f : 1.3f, true);
             string nbName = string.IsNullOrEmpty(econ.Map.Systems[nb].Name) ? $"VW-{nb:D5}" : econ.Map.Systems[nb].Name;
-            DrawString(ThemeDB.FallbackFont, bp + new Vector2(-34, -26), $"{nbName} ({PlayerActions.JumpFuelCost(econ, p.CurrentSystemId, nb)}F)", fontSize: 10, modulate: bc);
+            DrawString(ThemeDB.FallbackFont, bp + new Vector2(-34, -26), $"{nbName} ({PlayerActions.JumpFuelCost(econ, viewSysId, nb)}F)", fontSize: 10, modulate: bc);
             if (near && !blocked) DrawString(ThemeDB.FallbackFont, bp + new Vector2(-26, 34), "[J] JUMP", fontSize: 10, modulate: mint);
         }
 
-        // Player Ship
-        Vector2 spDraw = origin + shipPos;
-        Vector2 fwd = new(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
-        Vector2 right = new(-fwd.Y, fwd.X);
-        if (shipThrusting)
-            DrawPolygon([spDraw - fwd * 9f + right * 4f, spDraw - fwd * 9f - right * 4f, spDraw - fwd * 22f], [new Color("ffae42", 0.85f)]);
-        Vector2[] hull = [spDraw + fwd * 14f, spDraw + fwd * 2f + right * 9f, spDraw - fwd * 10f + right * 11f, spDraw - fwd * 8f, spDraw - fwd * 10f - right * 11f, spDraw + fwd * 2f - right * 9f];
-        DrawColoredPolygon(hull, new Color("355070"));
-        DrawPolyline([.. hull, hull[0]], mint, 1.8f, true);
-        DrawCircle(spDraw + fwd * 4f, 2.6f, cyan);
+        // Player Ship (only drawn when viewing the player's current system)
+        if (playerIsHere)
+        {
+            Vector2 spDraw = origin + shipPos;
+            Vector2 fwd = new(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
+            Vector2 right = new(-fwd.Y, fwd.X);
+            if (shipThrusting)
+                DrawPolygon([spDraw - fwd * 9f + right * 4f, spDraw - fwd * 9f - right * 4f, spDraw - fwd * 22f], [new Color("ffae42", 0.85f)]);
+            Vector2[] hull = [spDraw + fwd * 14f, spDraw + fwd * 2f + right * 9f, spDraw - fwd * 10f + right * 11f, spDraw - fwd * 8f, spDraw - fwd * 10f - right * 11f, spDraw + fwd * 2f - right * 9f];
+            DrawColoredPolygon(hull, new Color("355070"));
+            DrawPolyline([.. hull, hull[0]], mint, 1.8f, true);
+            DrawCircle(spDraw + fwd * 4f, 2.6f, cyan);
+        }
 
         string sysLabel = string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name;
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28),
-            $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (SCROLL OUT FOR GALAXY)",
-            fontSize: 13, modulate: mint);
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18), campaign.LastStatus, fontSize: 12, modulate: amber);
+        string headerText = playerIsHere
+            ? $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (SCROLL OUT FOR GALAXY)"
+            : $"REMOTE SYSTEM  /  {sysLabel.ToUpperInvariant()}  (PRESS F TO RETURN TO YOUR SHIP · SCROLL OUT FOR GALAXY)";
+        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28), headerText, fontSize: 12, modulate: playerIsHere ? mint : amber);
+        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18), campaign.LastStatus, fontSize: 11, modulate: amber);
     }
 
     sealed partial class SystemDiagram : Control
