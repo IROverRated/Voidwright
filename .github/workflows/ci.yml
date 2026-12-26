@@ -1,0 +1,85 @@
+name: Voidwright CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  galaxy:
+    name: Regression tests and galaxy benchmarks
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run regression executable
+        run: .\voidwright.cmd test
+      - name: Build release CLI
+        run: dotnet build Cli -c Release
+      - name: Validate deterministic replay and topology
+        run: |
+          New-Item -ItemType Directory -Path ci-results | Out-Null
+          foreach ($shape in 'spiral', 'ellipse') {
+            dotnet Cli/bin/Release/net10.0/Cli.dll validate --systems 100 --seed 42 --seeds 1000 --shape $shape --out "ci-results/$shape.json"
+            if ($LASTEXITCODE) { throw "Validation failed for $shape" }
+            $r = Get-Content "ci-results/$shape.json" -Raw | ConvertFrom-Json
+            if ($r.Passed -ne 1000) { throw "Incomplete sweep for $shape" }
+            "$shape passed $($r.Passed) seeds." >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Measure generation on an idle runner
+        run: |
+          "### Galaxy generation, seed 42" >> $env:GITHUB_STEP_SUMMARY
+          "| Systems | Median ms | p95 ms | Mean allocated bytes |" >> $env:GITHUB_STEP_SUMMARY
+          "|---:|---:|---:|---:|" >> $env:GITHUB_STEP_SUMMARY
+          foreach ($n in 100, 1000, 10000) {
+            $file = "ci-results/bench-$n.json"
+            dotnet Cli/bin/Release/net10.0/Cli.dll benchmark --module galaxy --systems $n --seed 42 --runs 25 --out $file
+            if ($LASTEXITCODE) { throw "Benchmark failed for $n systems" }
+            $r = Get-Content $file -Raw | ConvertFrom-Json
+            if ($r.SamplesMs.Count -ne 25 -or $null -eq $r.MedianMs -or $null -eq $r.P95Ms -or $null -eq $r.MeanAllocatedBytes) { throw "Incomplete benchmark for $n" }
+            "| $n | $($r.MedianMs) | $($r.P95Ms) | $($r.MeanAllocatedBytes) |" >> $env:GITHUB_STEP_SUMMARY
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: galaxy-results
+          path: ci-results/*.json
+          retention-days: 30
+          if-no-files-found: error
+
+  viewer:
+    name: Godot .NET smoke test
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify and extract Godot 4.8 .NET
+        run: |
+          $zip = "$env:RUNNER_TEMP/godot.zip"
+          Invoke-WebRequest 'https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_mono_win64.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'b541d52f0da14d4e568d1bea2a60f3d3d35fd3598d9ccf18c831ba5b276dadf6') { throw 'Unexpected Godot download' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/editor"
+          $editor = "$env:RUNNER_TEMP/editor/Godot_v4.8-stable_mono_win64"
+          dotnet nuget add source "$editor/GodotSharp/Tools/nupkgs" --name GodotLocal
+      - name: Build viewer
+        run: dotnet build Viewer -c Debug
+      - name: Verify Atlas startup and generated map
+        run: |
+          $log = & "$env:RUNNER_TEMP/editor/Godot_v4.8-stable_mono_win64/Godot_v4.8-stable_mono_win64_console.exe" --headless --path Viewer --quit-after 4 -- --smoke 2>&1
+          $exitCode = $LASTEXITCODE
+          $log
+          if ($exitCode -ne 0 -or !($log -match 'Atlas OK') -or ($log -match 'SCRIPT ERROR:|ERROR:')) { throw 'Atlas smoke test failed' }

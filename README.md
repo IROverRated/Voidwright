@@ -25,3 +25,9 @@ Tests is a dependency-free executable. Run test after changes, then validate bot
 
 Reports contains initial runs for seeds 42–1041 per shape, a 100-star snapshot and Release timings. Benchmark uses five warmups and repeats one seed. Compare median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine. Excludes startup, validation, JSON and drawing. Timing is diagnostic, not a CI threshold. Both routing and independent spacing validation are quadratic. Use small maps for large sweeps. The lab generates synchronously, so large maps may pause briefly.
 
+
+## GitHub Actions
+
+[Voidwright CI](https://github.com/IROverRated/Voidwright/actions/workflows/ci.yml) runs on pushes to main and pull requests. Use **Run workflow** to repeat a measurement manually. Two Windows runners isolate the headless Godot smoke test from the Release CLI and regression suite.
+
+Each successful galaxy job checks seeds 42–1041 for both shapes and measures spiral generation at 100, 1,000 and 10,000 systems with seed 42. Open the run summary for timings and allocations. Download **galaxy-results** within 30 days for the two validation reports and three raw benchmark files. Hosted CPU performance varies. Investigate timing changes on the same machine before treating them as regressions.
