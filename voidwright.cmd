@@ -2,6 +2,7 @@
 setlocal
 pushd "%~dp0"
 for %%I in ("..\..\Tools") do set "WORK=%%~fI"
+if not exist "%WORK%\dotnet-10.0.405\dotnet.exe" for %%I in ("..\..\..\Tools") do set "WORK=%%~fI"
 set "GODOT=godot"
 if not exist "%WORK%\dotnet-10.0.405\dotnet.exe" goto dispatch
 set "DOTNET_ROOT=%WORK%\dotnet-10.0.405"
