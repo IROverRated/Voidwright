@@ -1,12 +1,20 @@
 # Voidwright — Game Design Document
-Human space civilisation sandbox · v0.3 · Pre-production · 26 December 2026
+Human space civilisation sandbox · v0.4 · Pre-production · 26 December 2026
 
 A captain approaches a familiar refinery. Tankers are queuing outside the docks, a patrol is turning traffic away and the price of fuel has tripled. The captain can sell their reserve, escort a delivery, investigate the blockade or simply leave. Whatever they choose, the refinery still needs fuel tomorrow.
 
 ## 01 / Vision and scope
-Voidwright is a personal hobby project with a public source repository. There are no plans for a commercial release. Development can follow curiosity and available time.
+Voidwright is a personal hobby project with a public source repository. There are no plans for a commercial release or distribution of game builds. Development can follow curiosity and available time.
 
-Build a, top-down 2D space sandbox in which a person can fly one ship for a lifetime, build a company or influence a civilisation. The galaxy has its own history and keeps changing without the player’s involvement. There is no mandatory rise to power or prescribed ending.
+Build a top-down 2D space sandbox in which a person can fly one ship for a lifetime, build a company or influence a civilisation. The galaxy has its own history and keeps changing without the player’s involvement. There is no mandatory rise to power or prescribed ending.
+
+### Design principles
+- Give players and NPCs the same underlying constraints on movement, knowledge, production, ownership and loss. A trader can grow into a sovereign power, whether controlled by a person or by the simulation.
+- Let the galaxy run without a player. Give decisions lasting consequences and keep history accessible after the participants die. Avoid forcing every career into combat or empire management.
+- Generate circumstances, handcraft visual components and let events emerge from the interaction of people and institutions. Keep the immediate activity enjoyable even when the player ignores the wider simulation.
+
+### Current scope
+Galaxy Lab is a working development tool. It can generate and display connected 2D star maps. The opening refinery encounter illustrates the intended game. No playable ship, live market, population, historical simulation or combat exists yet. Section 13 records the implementation baseline and its limits.
 
 ### Design references
 - Starsector informs the close tactical view, ship fitting, combat decisions and exploration.
@@ -17,7 +25,7 @@ Build a, top-down 2D space sandbox in which a person can fly one ship for a life
 ### How to read this document
 - Agreed means a direction chosen for the game. It does not imply a feature is built or required in the first prototype.
 - Working design means the current approach should survive a playtest before becoming a commitment.
-- Proposal means a concrete example or implementation candidate. Numbers, names, example careers and test scenarios are illustrative.
+- Proposal means a concrete example or implementation candidate. Treat unlabelled gameplay examples and tuning values as proposals. Sections 13 and 14 separately identify measured results and current defaults.
 - Deferred means a decision or feature has a stated point for reconsideration in section 12.
 
 ### Scope at a glance
@@ -46,8 +54,25 @@ Generate a person from the current galaxy. Draw employment, skills, relationship
 
 Proposal — offer a dossier preview or a blind start. Validate that the ship is controllable and at least one meaningful action is possible. Reject contradictory starts such as a live contract issued by a dissolved employer.
 
+### A possible opening hand
+Marcus Hale, 43, is a former military engineer with two children. His 17-year-old freighter carries 36 tonnes of industrial components. He has 8,450 credits, owes 64,000 and is approaching civil unrest. His brother patrols the area and his homeworld needs fuel. Offer a choice between finishing the delivery, checking with the patrol or seeking a diversion. Generate the situation from available facts. Keep the dossier optional.
+
+### Employment and difficulty proposals
+Paid pilots can fly an employer’s ship, receive salary and performance bonuses, develop skills and contacts, request a transfer or promotion, resign, buy a ship, defect or steal the assigned vessel and face pursuit. Test flight, private security and survey assignments use the same cockpit controls. Make ownership, pay, expenses and consequences of losing the ship clear when accepting a role.
+
+Initial difficulty examples place trader, prospector and heir at the easier end. Salvage, survey, bounty hunting, mercenary work and naval duty offer moderate starts. Smuggling, piracy and political exile bring additional risks. Debt and a barely functional survivor shuttle are challenge starts. Hand of Fate can draw any viable hand.
+
+Station-only jobs stay deferred. An engineer would need active choices about power distribution, fault diagnosis, repairs, drones, production lines, retrofits or emergencies. A timetable that merely awards credits for waiting does not meet the player activity goal.
+
 ## 03 / Galaxy creation
 Agreed — generate a fresh galaxy for each game. Expose era, travel networks, settlement density and technology as creation choices. Begin with humans alone. The first generator can support a small subset of settings while the screen grows with the simulation.
+
+### New universe flow
+Choose a preset or custom settings, enter a universe name and seed, preview the geography, inspect resources and connectivity, then accept or reroll. Initialise the chosen society and its history before offering eligible player starts. Randomising the galaxy and randomising the character are independent choices.
+
+Expose species selection when additional species exist. Humans are the only starting population in the first playable baseline. An illustrative setup might have 1,000 systems, 40% inhabited, 12 major and 35 minor factions, 150 years of history and restricted artificial intelligence. These values illustrate the screen, not the generator defaults.
+
+Allow emerging, mature and fragmented human societies. Technology presets can vary access to fusion, conventional weapons, shields, advanced drives, artificial gravity, teleportation and autonomous intelligence. Test whether logistics and pursuit still work under each combination before offering it.
 
 ### Configuration groups
 - Geography — seed, name, system count, stellar density, spiral, barred spiral, ring, elliptical, irregular or clustered layout, hazards and resource abundance.
@@ -68,6 +93,15 @@ Proposal — offer previews, randomisation and presets such as Frontier, Golden 
 ### Reproducibility
 Proposal — derive separate random streams from a master seed and stable entity identifiers. Save generator version and settings. A resource tuning change should leave star positions intact. Reproducing history also requires the same simulation rules and event ordering.
 
+### From physical geography to settlement
+- Stellar catalogue proposal — O, B, A, F, G, K and M stars, white dwarfs, neutron stars and black holes. Mass, radius, temperature, luminosity, age, metallicity and radiation inform planetary conditions and habitable zones. Weighted frequencies can favour interesting play. Stellar evolution is unnecessary for the prototype.
+- Planets — reserve non-overlapping orbital bands for rocky, molten, temperate, gas and ice worlds, moons and belts. Include rogue bodies where useful. Composition, magnetic field, geology, biological activity and water can influence hazards, farming, mining and research. Decide on orbital movement separately from initial placement.
+- Resources — combine seeded regional density fields with local geology. Overlapping concentrations of metals, hydrogen, rare minerals and agricultural capacity give regions complementary needs. Avoid uniformly self-sufficient systems.
+- Settlement — central connections can attract trade hubs, a narrow passage may become a fortress and remote systems may harbour pirates. Let actual traffic, supply, war and migration determine which possibilities survive.
+- History — accelerated pre-play simulation may leave ruins, monopolies, frontier settlements, family rivalries, lost technology, wreck fields and forgotten routes. Record their causes. A wreck can identify its builder, owners and last battle.
+
+Proposed generation order in detail — layout, stellar properties, planetary bodies, resources, connections, habitability, origins, factions, infrastructure, population, opening accounts and inventories, simulated history, validation and finally player insertion. The physical generator can be tested independently of civilisation.
+
 ## 04 / Industry, trade and ownership
 Agreed — conventional goods have locations. A shipyard needs delivered components before it can finish a hull. A destroyed shipment removes real inventory. Founding stock, extraction, production, consumption, salvage and losses must all be accounted for.
 
@@ -85,6 +119,13 @@ A raider intercepts the only electronics delivery. The yard can still work throu
 
 ### Failure and recovery
 Local shortages and bankruptcies can be interesting outcomes. A galaxy that cannot build freighters because its last freighter was lost exposes a design problem. Test recovery through redirected capacity, salvage, reserve stock and smaller substitute craft. Any exceptional intervention should be visible in the development log.
+
+### Economic warfare and recovery scenarios
+Food processing turns biomass into supplies for workers. Mining vessels themselves require fuel, maintenance and replacements. Interrupting either flow may close a factory even while ore is plentiful. Treat repairs, ammunition, supplies and crew pay as ongoing operational costs where applicable.
+
+A player could corner fuel supplies, capture a shipyard, interdict food, raid lightly escorted traffic, fund a rival, break a monopoly or trigger a change in policy. Lost military capacity returns only as fast as budgets, skilled crews, components, transport and shipyards allow. A player can profit as a supplier without firing a shot.
+
+Example simulation test — a rich discovery attracts miners, refining and migration. Pirates follow valuable cargo. Insurance and escort costs rise. A government expands patrols, its neighbour mobilises and the original firm relocates. Check that each step has a plausible cause and that the chain can stop when conditions change.
 
 ## 05 / Stations, fleets and enterprise
 Agreed — the player can build an organisation and delegate daily operations. A single-ship career remains viable. Use the same operational rules for player and AI firms wherever possible.
@@ -105,6 +146,11 @@ An owner assigns miners and haulers to a refinery, appoints a manager and design
 ### Explain automation
 Proposal — selecting an idle freighter should reveal its last order, why it stopped and what would let it proceed. For example, “No safe route to the refinery. Waiting for escort.” Provide a direct way to assign an escort, change the policy or cancel the order.
 
+### From one vessel to a faction
+Proposed organisation view — group ships, facilities and people into mining, manufacturing, trade and security divisions under managers. Allow standing orders such as a 30-day input reserve, priority for internal naval contracts, a fixed reinvestment share or an escort threshold. Display who can override a rule and what it costs.
+
+The player may establish colonies, attract population, acquire competitors, hire mercenaries, control territory and eventually govern. Keep planetary development, migration, unrest, public finances and industrial policy linked to actual regional conditions. A player can also remain an employee, salvager or haulier indefinitely.
+
 ## 06 / People and succession
 Agreed — most people exist statistically. A hidden ceiling bounds the number of fully simulated characters. At capacity, active people continue their lives. Death eventually permits another promotion. No one disappears to free a slot.
 
@@ -118,10 +164,27 @@ Agreed — most people exist statistically. A hidden ceiling bounds the number o
 ### When the cap is full
 Proposal — keep routine jobs functional through statistical staff. Prioritise vacant leadership and underserved regions when slots open. A reserve within the hard cap could support critical roles. Test mass casualties, recruitment, births and inheritance without exceeding the ceiling or counting anyone twice. The actual limit awaits profiling.
 
+### Promotion and capacity experiments
+Track statistical residents, optional lightweight background identities, active individuals and deceased historical records separately. Only active individuals consume the hidden active-character budget. Background records could store occupation, experience and location cheaply. Test whether that extra tier earns its cost before implementing it.
+
+An illustrative 25,000-slot budget assigns soft targets of 2,000 to administration, 5,000 to military, 3,000 to corporate management, 6,000 to independent captains, 2,000 to criminal groups, 1,500 to specialists, 4,500 to general opportunities and 1,000 to a reserve. No preferred occupation bypasses the cap. Compare this against regional demand to prevent mature regions monopolising opportunities.
+
+A boom might promote a business owner, unemployment a smuggler, a discovery a researcher, recruitment a local specialist and a succession crisis a relative. A freighter purchase creates a captain vacancy. An experienced first officer can advance without consuming another slot. Retired or bankrupt characters remain active until death.
+
+### Skills, personality and relationships
+Proposed attributes include command, piloting, engineering, commerce, administration, diplomacy, intrigue, science, charisma and intelligence. Let experience and training change capabilities. Keep capability distinct from intent.
+
+Ambition, greed, honour, paranoia, vindictiveness, compassion, loyalty, cowardice, recklessness, patience, industry, corruption, idealism, prejudice and opportunism can influence choices. A greedy manager might divert funds, a cautious admiral hold reserves and a compassionate governor divert supplies to civilians. Show observable consequences without revealing hidden motives automatically.
+
 ### Succession and player death
 A founder’s child may inherit shares while a board appoints someone else as CEO. A fleet commander may retain military authority without inheriting the company. Track ownership, office and personal loyalty separately.
 
 Proposed play modes include reload, heir, organisational successor, a fresh character in the same galaxy, observer and permanent death. Decide later how much the successor knows, inherits and controls. Preserve consequences across lives without granting automatic access to a predecessor’s secrets.
+
+### A succession worth playing
+A founder's spouse inherits shipyard shares. The founder supplies both sides of a war, is exposed by a former partner and dies. The next playable character could be a naval officer who dislikes the company but inherits stock. Their sibling might run it. Another heir might try to buy control through intermediaries. Test the separation of shares, access, legal claims, command, personal loyalties, debt and political exposure.
+
+Proposed death modes are Classic (reload), Dynasty (heir), Succession (organisation member), Reincarnation (a new promotion), Observer and Ironman (final death). In a fresh life the former company may be a customer, competitor or employer. Its ships and relationships persist. Family trees, service histories, CEOs, discoveries, conflicts and obituaries remain searchable without simulating the dead.
 
 ## 07 / Power, information and storytelling
 Agreed — characters influence institutions. The player should be able to recognise most significant developments through ordinary play. Longer explanations belong in optional views.
@@ -138,6 +201,13 @@ Characters act on what they know. Store source, age and confidence for market re
 
 Candidate schemes include industrial espionage, bribery, poaching, blackmail, sabotage, contested inheritance, coups and hostile takeovers. A stolen prototype changes hands. A sabotaged factory loses output. Test whether players can discover causes and respond before expanding the scheme catalogue.
 
+### Institutions and schemes under consideration
+Potential governments include democracies, hereditary or feudal dynasties, corporate republics, military juntas, technocracies, oligarchies, theocracies, pirate confederations and decentralised collectives. Their leadership rules determine who can appoint, replace or challenge an office holder. Conflict can produce secession, authoritarian rule or a company that claims sovereignty.
+
+Separate wealth, political authority, military command, industrial capacity, technical knowledge, personal networks and intelligence. A fuel producer can influence a navy without owning a warship. A captain's loyalty to an admiral can conflict with their oath to a government.
+
+Further possibilities include election interference, separatist funding, fabricated incidents, shell companies, insider trading, arranged marriages, seduction, kidnapping, assassination and revenge. Physical access matters. Reaching a protected officer or removing a prototype requires a plausible opportunity. These ideas depend on information, relationships, access and consequences being playable first.
+
 ### Communication hierarchy
 1. Show the consequence through queues, wrecks, patrols, changing colours, market prices and available contracts.
 2. Surface brief, filterable alerts for relevant changes. Group routine deliveries and suppress duplicates.
@@ -147,6 +217,11 @@ Candidate schemes include industrial espionage, bribery, poaching, blackmail, sa
 
 ### Docked experience
 Working design — illustrated station scenes with market, outfitting, shipyard, warehouse, administration, contracts and personnel services. A concourse presents contacts physically present. When a captain departs, their portrait leaves the local roster. No walkable interior is needed for the baseline.
+
+### Communication examples
+A blockade appears as warships, backed-up haulers and emergency contracts. An embargo changes customs inspections and smuggling opportunities. A bankrupt company lists ships for auction. An inheritance changes the ownership panel. Pair these signals with short alerts, optional portrait calls and a searchable GalNet for market reports, wanted notices, rumours, scientific news and political changes.
+
+An inspection transmission can offer compliance, clearance, negotiation or evasion. Reserve interruptions for decisions such as a mutiny or time-limited buyout. At a station, use the concourse for hiring, passengers, personal meetings, private deals, intelligence or illicit contacts. Dockside activity, available services and illustrated scenes distinguish mining outposts from major habitats.
 
 ## 08 / Ships, equipment and art
 Agreed — handcraft assets. Generate the conditions in which players find and use them. Keep physical equipment choices meaningful while protecting the consistency of moving parts.
@@ -170,6 +245,11 @@ Proposed equipment includes reactors, capacitors, cooling, engines, manoeuvring 
 ### Authoring support
 A later hull editor could overlay collision shapes, pivots, hardpoints, firing arcs and exhaust anchors on a sprite. For the first hull, a definition file and a test scene are sufficient. Rotate every turret through its permitted arc and check effects under movement before approving the asset.
 
+### Hull variants and manufacturer identity
+A single frigate sprite might serve as a hauler, patrol craft, interceptor, missile boat, electronic warfare platform, escort, smuggler, pirate conversion or survey ship. Let cost, stock and mission drive the fit. Balance engine thrust and efficiency, lateral acceleration, shield arc and recharge, armour thickness, weapon traverse, sensors, command range, crew experience, software and specialised holds.
+
+Keep manufacturer visual identities and catalogues authored. Heavy industry, cheap utilitarian craft, military armour, luxury transport, frontier repairability and experimental hardware are candidate families. Corporate ownership, mergers, closures and support for obsolete hulls can change during play. A ship can outlive its builder. Do not generate hull geometry, turret anchors or animations at runtime.
+
 ## 09 / Spaceflight and tactical combat
 Working design — Option C. Fly in continuous 2D space, detach the camera and zoom out to command fleets. Preserve the ability to compare separate battles before committing to a final implementation.
 
@@ -191,6 +271,13 @@ At close zoom, a sensor contact and a directional marker communicate bearing, es
 ### Combat candidates
 Test inertia, thrust and turning, directional protection, subsystem hits, projectile interception, missile defence, fighter deployment, heat and ammunition. Include clear retreat paths, reinforcement arrival, wrecks and salvage in later tests. Boarding remains a proposal.
 
+### Scale experiments
+Early framing ideas put roughly 2–5 km across the pilot view, 10–30 km across tactical view and 50–500 km across fleet view. System and galactic views can use symbols, grouping and overlays for population, exploration, market imbalances, territories and historical borders. Test legibility and response time before adopting any distances. Zoom must not alter physical relationships.
+
+Compare compressed systems, separate cruise and combat speeds, traversable regions joined by transit, in-system jumps, realistic distances with fast drives and time acceleration. A freighter at an illustrative 5 km/s covers 1,000 km in 200 seconds but takes over 55 hours to cover a million. Test detection, fuel, interception, pursuit and blockade bypass for every travel model.
+
+At the wheel, distant combat may appear first as a radar signature, a range and bearing cue, or a drone report. Give an observer a quick return to their ship. When zooming out, preserve a live fight through readable icons and major impacts. Test whether the player can fly through an unrelated battle without a forced encounter transition.
+
 ### Comparison test
 Run the same convoy attack in an arena and continuous space. Ask players to spot the threat, identify sides, join, order an escort to retreat and resume the route. Compare missed cues, time to intervene, control errors, frame times and state consistency. Keep the option that best supports both flying and understanding the battle.
 
@@ -210,21 +297,40 @@ Agreed — reject a fixed one-to-one real-time lifespan. Defer calibration until
 
 Prototype controls may vary system extent, resource density, travel and combat speeds, acceleration, production, construction and ageing. Measure journey duration, industrial throughput, reserve depletion, reinforcement windows and years per play session together. Test pauses, acceleration and downtime before choosing a clock model.
 
+### Tuning and continuity test
+Expose time, ageing, production, construction, size, route distance, resource density, travel speed, combat speed, acceleration, promotion rate and active cap as independent development controls where feasible. Hold a seed fixed and compare one change at a time. No tuning value fixes the final scale.
+
+Replay a nearby 45-ship encounter, a distant 120-ship engagement and a 350-ship battle elsewhere. Compare losses, supply use, arrivals and retreats with and without observation. Test switching control between fighter and fleet, ordering reinforcements while zoomed out and returning to the fighter. The battle sizes are proposed test loads.
+
 ### Engine and language
 Agreed — use Godot 4 .NET with C# for the client and start the independent generator and simulation in C#. Use X and Y for galaxy generation, travel, combat and rendering. Distances and routes have no hidden depth component.
 
 Proposal — consider Rust for isolated batch calculations only if profiling shows a bottleneck and end-to-end tests justify the maintenance cost.
 
 ### Open engineering choices
- Consider data-oriented storage, fixed simulation steps with scheduled events, utility-based decisions, hierarchical planning, JSON definitions, versioned saves and optional Lua scripting. Save format and mod API remain open.
+Consider data-oriented storage, fixed simulation steps with scheduled events, utility-based decisions, hierarchical planning, JSON definitions, versioned saves and optional Lua scripting. Save format and mod API remain open.
+
+### Engineering alternatives
+Keep core identifiers, generation settings and random streams usable from the CLI and tests. Future simulation, combat and persistence libraries should depend on shared C# data contracts. Coordinate orders and snapshots through the simulation. Maintain an independent combat arena for fitting, AI battles, reinforcements and performance tests.
+
+Double-precision world coordinates and camera-relative drawing reduce precision loss at large distances. Ship translation, velocity, acceleration, traversal, collision and projectile paths remain in X/Y with one rotation angle. Art may use lighting, shadows, parallax, glow and dust for apparent depth. Consider separate cached map layers, culling, instancing and zoom-dependent labels as measurements justify them.
+
+Use ordinary domain objects for rich state. Explore contiguous arrays for hot movement data, spatial indexing and batched path queries. Profile before committing to ECS, multithreading, vectorisation or a Rust library. First improve algorithms and C# data access. If native code still helps, batch many requests through a C-compatible interface using .NET interop. Define ownership, error handling and deployment, retain a reference implementation and compare end-to-end costs and deterministic outcomes.
+
+No Rust dependency is required. The initial toolchain uses executable tests and a custom benchmark harness. xUnit and BenchmarkDotNet were candidates. JSON snapshots are available, while a versioned binary save format, event history and Lua mod scripting remain open.
 
 ### Developer observatory
 Inspect an entity’s inventory, accounts, relationships, orders, knowledge and decision history. Pause, step, accelerate, reproduce a seed, inject a shortage and trace recovery. Keep omniscient developer views separate from player intelligence.
 
+### Long-run simulation experiments
+Future headless commands could advance a chosen number of years and export economic reports. Run alternate policies against the same initial world, ranging from short commodity shocks to centuries of history. Compare survival, freight availability, wealth concentration, domination by a single faction and recovery after disruption. Record simulation speed as well as the economic outcome. The current CLI does not implement simulate.
+
+Try different ratios of battle duration, trading journeys, production, construction, ageing and historical time. Compare a 100-hour playthrough spanning a few years, one lifetime or several generations. There is no selected ratio. Check that a firefight does not consume implausible portions of a career and that a change to route length does not silently collapse supply.
+
 ## 11 / Prototype plan and evidence
 Proposal — establish a small working loop before locking the universe size or expanding the content catalogue. These are evidence targets, with no delivery dates attached.
 
-### P1 · Galaxy explorer
+### P1 · Galaxy explorer (partially implemented)
 Generate, pan, zoom, select a system, inspect bodies, overlay resources and routes, save and reload. Repeat a seed and compare positions. Exercise disconnected networks and check that viable starts can be identified.
 
 ### P2 · Headless economy
@@ -242,11 +348,18 @@ Add capped characters, corporate decisions, succession, delegated fleets and his
 ### Stress tests
 Disrupt fuel supplies, bankrupt a dominant firm, isolate a settlement and trigger simultaneous wars. Check for duplicate orders, runaway wealth, permanent deadlocks and implausible recovery. Record processing time, memory, queue length and save size as the world grows.
 
+### Development sequence
+The original Galaxy Generator milestones ran from setup, seeded sampling and star placement to the viewer, additional shapes, stellar properties, links, planets, resources, system inspection, persistence and benchmarking. Benchmarking and automated tests moved forward to the outset. Treat full physical galaxy generation as a milestone separate from the first playable cargo run.
+
+The broader sequence proposed an economy first, followed by faction expansion, budgets, abstract wars and political simulation, then player careers, tactical combat and deeper civilisation features. P3 brings one small player voyage forward so flight and logistics can be evaluated without waiting for complete politics. No commercial release date, staffing or production estimate is assumed.
+
 ### Scale hypotheses only
-An earlier small test suggested 10 systems, 3 factions, 10 firms, 20 goods, 50 stations and 300 ships. Larger ideas included 500–2,000 systems, 50,000–250,000 persistent ships, 10,000–50,000 active people and 200–500 local combatants. None is a performance promise. Increase one dimension at a time and report the hardware and workload.
+A proposed small test would use 10 systems, 3 factions, 10 firms, 20 goods, 50 stations and 300 ships. Larger ideas included 500–2,000 systems, 50,000–250,000 persistent ships, 10,000–50,000 active people and 200–500 local combatants. None is a performance promise. Increase one dimension at a time and report the hardware and workload.
+
+Other early scale examples included 12–25 major factions, 50–200 minor factions, 5,000–20,000 stations, 500–2,000 colonies, 100–300 commodities, 15–25 ship classes and 100–200 hulls. The optional background tier might hold 100,000–1,000,000 lightweight identities. Statistical and archived populations have separate storage costs. These ranges are independent experiments and do not constitute one required workload.
 
 ## 12 / Decision and deferral register
-Version 0.3 adopts Godot .NET, C# and fully 2D space. Version 0.2 established the name and personal scope. Keep this register with the design. When a decision changes, record the date, evidence, affected systems and replacement decision.
+Version 0.4 (26 December 2026) restores design detail and records the verified Galaxy Lab and CI baseline. Version 0.3 adopts Godot .NET, C# and fully 2D space. Version 0.2 established the name and personal scope. Keep this register with the design. When a decision changes, record the date, evidence, affected systems and replacement decision.
 
 ### Revisit during prototyping
 - D01 · Space and combat — retain Option C provisionally. Decide after the convoy comparison in section 09.
@@ -264,8 +377,64 @@ Version 0.3 adopts Godot .NET, C# and fully 2D space. Version 0.2 established th
 - D11 · Advanced features — detailed schemes, multiple succession modes, boarding, remote video feeds, a visual hull editor, observer mode and mod scripting await their underlying systems.
 - D12 · Multiplayer — no current commitment. Earlier discussion favoured deferring it indefinitely.
 
+### Additional open decisions
+- D13 · Celestial motion — static generation is sufficient to prototype geography. Evaluate moving planets only after navigation, docking and interception can be measured.
+- D14 · Travel and connectivity — test gate graphs against hyperspace, jump range and hybrid routes before promising every combination. Preserve intentional isolation and validate starter access.
+- D15 · Performance — defer ECS, worker scheduling and native acceleration until profiling identifies a specific limit. Compare with equivalent C# results before adoption.
+- D16 · Population diversity — keep biology separate from citizenship and culture. Later species definitions might supply lifespan, maturity, respiration, environmental tolerances, consumption and authored art sets.
+- D17 · Content scope — defer technology progression, elaborate government change and expanded espionage until their economic and character prerequisites work. Start with defined equipment and recipes.
+- D18 · Persistence — test save and reload across generator versions, active journeys and changing ownership. Exported JSON alone does not meet this requirement.
+
 ### Next review
-Use the first generated map to review connectivity and the first cargo run to review pacing. Leave the combat decision open until both approaches can be played.
+Review generated routes for strategic variety and use the first cargo run to review pacing. Leave the combat decision open until both approaches can be played.
 
+## 13 / Galaxy Lab implementation record
+This snapshot describes the public IROverRated/Voidwright repository at commit 9046d3c on 26 December 2026. The design document version, prototype release and map format are independent.
 
+### What runs today
+- Galaxy Lab 0.1 uses Godot 4.8 .NET and C# targeting .NET 10. Galaxy/ contains engine-independent generation and checks. Cli/ and Viewer/ read the same model. Tests/ is a standalone regression executable. Reports/ holds local reference data. No game simulation assemblies are required yet.
+- Launch Galaxy Lab.cmd on Windows. Generate a map or randomise the seed. Wheel zooms around the cursor, right-drag pans, left-click inspects a star. Toggle lanes or fit the map. The inspector shows the ID, stellar class, planet count, ore index, coordinates and route count. The headless smoke test verifies startup and map validity. Interactive camera behaviour still needs a visual check.
+- Map version 1 stores settings, stars and lanes. Seed defaults to 42, system count to 500, shape to spiral, spacing to 12 abstract units and arms to four. Accepted ranges are signed 32-bit seeds, 1–10,000 systems, 1–500 spacing and 1–12 arms. Arms affect spirals only. Ellipse is the second available shape.
+- Placement uses a deterministic SplitMix64 stream with separate attributes per system ID. Draw a radius and angle, bias spiral points towards arms with scatter and some inter-arm stars, or compress the ellipse vertically. Reject close neighbours with a spatial hash. Stop after a bounded attempt budget and explain infeasible density. Exact replay is checked on the same runtime.
+- The current generator assigns illustrative M, K, G, F or A types, 0–10 planets and an ore index from 0–100. A planet count does not represent an orbital system. The ore index does not model deposits or an economy.
+- Dense Prim builds a minimum spanning tree. Additional second-nearest-neighbour edges create loops. Endpoints are sorted and duplicate lanes removed. Maximum connection length is unrestricted. Both routing and independent pairwise spacing checks have quadratic time cost.
 
+### Proposed physical generator backlog
+1. Expand placement controls for radius, density, core size, arm width and curvature, clusters and voids. A logarithmic spiral is an alternative to the current radius-based winding. Add barred spiral, ring, irregular and clustered distributions.
+2. Compare Delaunay candidate links plus a spanning tree and selective extra edges with the current algorithm. Inspect connected components, bridges, chokepoints, dead ends, route lengths and centrality. Verify that a distance cap can support the chosen connectivity before accepting it.
+3. Populate detailed stars, orbital bodies, belts and regional resources. Add a system viewer, resource overlays, topology statistics, seed preview and diagnostics for invalid settings.
+4. Support opening exported maps, round-trip validation and explicit generator compatibility. Preserve stable identifiers and independent streams for names, resources, connections and civilisation. Check resources can change without relocating stars.
+5. Measure generation, peak memory, serialisation size, loading and rendering separately. A 100,000-point stress experiment would require lifting the current limit and revisiting quadratic algorithms. It is not a target for inhabited systems.
+
+## 14 / Verification and collaboration
+Agreed — build the headless CLI alongside the generator and automate correctness tests and performance measurements from the beginning. Keep this document focused on design. README.md holds runnable commands, AGENTS.md governs parallel work and .github/workflows/ci.yml defines automation.
+
+### Reproduce a result
+From the repository root on Windows, use these examples. Change the output filename to preserve earlier exports.
+- .\voidwright.cmd generate --systems 1000 --seed 12345 --out my-map.json
+- .\voidwright.cmd validate --shape spiral --systems 100 --seeds 1000
+- .\voidwright.cmd validate --shape ellipse --systems 100 --seeds 1000
+- .\voidwright.cmd benchmark --module galaxy --systems 1000 --seed 42 --runs 25
+- .\voidwright.cmd test
+- .\voidwright.cmd smoke
+- .\voidwright.cmd viewer
+
+A failed sweep reports the first failing seed. Repeat the same shape, count, arms and spacing with that seed and a single validation iteration. Compare coordinates and lanes before changing any fixture. JSON goes to stdout when no output file is supplied. Invalid CLI input returns a nonzero exit status.
+
+### Continuous integration
+Voidwright CI runs on pushes to main, pull requests and manual dispatch. One Windows runner executes the regression suite, validates both shapes and benchmarks generation. A separate runner verifies the editor archive, builds the viewer and checks for Atlas OK without engine errors. Public CI uses read-only repository permissions.
+
+Initial run 52009765010 passed both jobs. The baseline includes 25 executable tests and 1,000 seeds per shape (42–1041, 100 systems each). Each sweep checks replay, IDs, geometry, bounds, lane validity and connected routes. It covers 2,000 shape and seed combinations across 1,000 distinct seeds.
+
+### Initial generation measurements
+Each Release benchmark repeats spiral seed 42 after five warmups. The 25 measured runs exclude startup, validation, file output and rendering. The following lines give local median and p95, hosted median and p95, then hosted mean allocated bytes per generation on the current thread.
+- 100 systems — local 0.12 / 0.18 ms, hosted 0.1525 / 0.2156 ms, 50,368 bytes.
+- 1,000 systems — local 3.69 / 5.05 ms, hosted 5.0467 / 5.6731 ms, 491,736 bytes.
+- 10,000 systems — local 267.32 / 284.51 ms, hosted 280.3468 / 289.3888 ms, 4,838,160 bytes.
+
+The run summary reports timings and allocations. The galaxy-results artifact retains three benchmark JSON files and two validation reports for 30 days. Allocation is distinct from peak memory. Hosted timings are diagnostic. Compare changes on the same machine before claiming a regression.
+
+### Repository practice
+The primary checkout is Projects/Voidwright under Test Runner Playground. Shared development tools live in the sibling Tools directory, outside Git. The Windows launcher uses dotnet-10.0.405, Godot_v4.8-stable_mono_win64 and Voidwright-cache when available. Keep credentials, build outputs and machine-specific profiles out of source control.
+
+Use one integration owner and separate checkouts for concurrent writers. Agree on shared contracts and file ownership first. Record the base revision, changes, test evidence and remaining dependencies. Follow AGENTS.md for handoffs and the repository skills for architecture review, blocker recovery, explicitly requested unattended batches and authorised worktree retirement.
