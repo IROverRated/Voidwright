@@ -8,22 +8,26 @@ var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 if (args.Length == 0 || args[0] is "--help" or "help")
 {
     Console.WriteLine($"""
-    Voidwright | Galaxy Lab 0.2 | snapshot v{Map.CurrentVersion}
+    Voidwright | Galaxy Lab 0.4 | snapshot v{Map.CurrentVersion}
     generate  [--out map.json]
     validate  [--seeds 100] [--out report.json]
     benchmark [--module galaxy] [--runs 25] [--out report.json]
     inspect   --input map.json [--out converted.json]
+    topology  [--input map.json] [--out report.json]
 
-    Options for generate, validate and benchmark (defaults shown):
+    Options for generate, validate, benchmark and topology (defaults shown):
       --seed 42 --systems 500 --shape spiral --spacing 12 --radius 1000
       --arms 4 --arm-width 0.65 --curvature 4.6 --inter-arm-fraction 0.14
       --core-fraction 0 --clusters 0 --cluster-fraction 0.35 --cluster-radius 90
       --voids 0 --void-radius 100
+      --routing prim --max-lane-length 0 --extra-links 0.25
+      --allow-disconnected false --resource-abundance 1.0
     Shapes: {string.Join(", ", Settings.Shapes)}
+    Routing: {string.Join(", ", Settings.RoutingModes)}
     Presets (--preset NAME): {string.Join(", ", Presets.Names)}
     Explicit options override the preset in any order. Fractions range from 0 to 1.
     Validation begins at --seed. Benchmarks repeat one seed. Exit 1 on error.
-    Inspect prints statistics and optionally saves a current-format snapshot.
+    Inspect prints system, resource and topology statistics and optionally saves v{Map.CurrentVersion}.
     """);
     return 0;
 }
@@ -49,10 +53,48 @@ try
             return n;
         throw new ArgumentException($"--{key} requires a finite decimal number.");
     }
+    bool Flag(string key, bool fallback)
+    {
+        if (!opts.Remove("--" + key, out var text)) return fallback;
+        if (bool.TryParse(text, out bool b)) return b;
+        throw new ArgumentException($"--{key} requires true or false.");
+    }
     void CheckRemaining()
     {
         if (opts.Count > 0)
             throw new ArgumentException($"Unexpected option for {args[0]}: {opts.Keys.First()}. Use --help.");
+    }
+
+    Settings ParseSettings()
+    {
+        var defaults = new Settings();
+        int seed = Number("seed", defaults.Seed);
+        if (opts.Remove("--preset", out var preset)) defaults = Presets.Create(preset, seed);
+        var s = defaults with
+        {
+            Seed = seed,
+            Systems = Number("systems", defaults.Systems),
+            Shape = Take("shape", defaults.Shape),
+            Spacing = Real("spacing", defaults.Spacing),
+            Radius = Real("radius", defaults.Radius),
+            Arms = Number("arms", defaults.Arms),
+            ArmWidth = Real("arm-width", defaults.ArmWidth),
+            Curvature = Real("curvature", defaults.Curvature),
+            InterArmFraction = Real("inter-arm-fraction", defaults.InterArmFraction),
+            CoreFraction = Real("core-fraction", defaults.CoreFraction),
+            Clusters = Number("clusters", defaults.Clusters),
+            ClusterFraction = Real("cluster-fraction", defaults.ClusterFraction),
+            ClusterRadius = Real("cluster-radius", defaults.ClusterRadius),
+            Voids = Number("voids", defaults.Voids),
+            VoidRadius = Real("void-radius", defaults.VoidRadius),
+            Routing = Take("routing", defaults.Routing),
+            MaxLaneLength = Real("max-lane-length", defaults.MaxLaneLength),
+            ExtraLinks = Real("extra-links", defaults.ExtraLinks),
+            AllowDisconnected = Flag("allow-disconnected", defaults.AllowDisconnected),
+            ResourceAbundance = Real("resource-abundance", defaults.ResourceAbundance)
+        };
+        s.Validate();
+        return s;
     }
 
     string output = Take("out", "");
@@ -63,42 +105,67 @@ try
         CheckRemaining();
         var loaded = Snapshots.Load(input);
         if (output != "") Snapshots.Save(loaded, output);
+        var bodies = loaded.Systems.Where(x => x.Bodies != null).SelectMany(x => x.Bodies!).ToArray();
+        var withRes = loaded.Systems.Where(x => x.Resources != null).ToArray();
+        var topo = Topology.Analyze(loaded);
         var report = new
         {
-            loaded.Version, loaded.Settings,
+            loaded.Version,
+            loaded.Settings,
             Systems = loaded.Systems.Length,
             Stars = loaded.Systems.Sum(x => x.Stars.Length),
+            MultiStarSystems = loaded.Systems.Count(x => x.Stars.Length > 1),
+            Bodies = bodies.Length,
+            Planets = loaded.Systems.Sum(x => x.Planets),
+            Belts = bodies.Count(b => b.Kind == "belt"),
+            HabitableWorlds = bodies.Count(b => b.Habitability >= 0.4),
             Lanes = loaded.Lanes.Length,
+            LanesByKind = loaded.Lanes.GroupBy(l => l.Kind).OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count()),
             Clusters = loaded.Clusters.Length,
             ClusteredSystems = loaded.Systems.Count(x => x.ClusterId.HasValue),
-            Voids = loaded.Voids.Length
+            Voids = loaded.Voids.Length,
+            MeanResources = withRes.Length == 0 ? null : new
+            {
+                Metals = Math.Round(withRes.Average(x => x.Resources!.Metals), 1),
+                Hydrogen = Math.Round(withRes.Average(x => x.Resources!.Hydrogen), 1),
+                RareMinerals = Math.Round(withRes.Average(x => x.Resources!.RareMinerals), 1),
+                Organics = Math.Round(withRes.Average(x => x.Resources!.Organics), 1)
+            },
+            Topology = topo.Summary
         };
         Console.WriteLine(JsonSerializer.Serialize(report, jsonOptions));
         return 0;
     }
 
-    var defaults = new Settings();
-    int seed = Number("seed", defaults.Seed);
-    if (opts.Remove("--preset", out var preset)) defaults = Presets.Create(preset, seed);
-    var s = defaults with
+    if (args[0] == "topology")
     {
-        Seed = seed,
-        Systems = Number("systems", defaults.Systems),
-        Shape = Take("shape", defaults.Shape),
-        Spacing = Real("spacing", defaults.Spacing),
-        Radius = Real("radius", defaults.Radius),
-        Arms = Number("arms", defaults.Arms),
-        ArmWidth = Real("arm-width", defaults.ArmWidth),
-        Curvature = Real("curvature", defaults.Curvature),
-        InterArmFraction = Real("inter-arm-fraction", defaults.InterArmFraction),
-        CoreFraction = Real("core-fraction", defaults.CoreFraction),
-        Clusters = Number("clusters", defaults.Clusters),
-        ClusterFraction = Real("cluster-fraction", defaults.ClusterFraction),
-        ClusterRadius = Real("cluster-radius", defaults.ClusterRadius),
-        Voids = Number("voids", defaults.Voids),
-        VoidRadius = Real("void-radius", defaults.VoidRadius)
-    };
-    s.Validate();
+        string input = Take("input", "");
+        Map target;
+        if (input != "")
+        {
+            CheckRemaining();
+            target = Snapshots.Load(input);
+        }
+        else
+        {
+            var cfg = ParseSettings();
+            CheckRemaining();
+            target = Generator.Create(cfg);
+            Checks.Validate(target);
+        }
+        var topoReport = new
+        {
+            target.Version,
+            target.Settings,
+            Topology = Topology.Analyze(target).Summary
+        };
+        var topoJson = JsonSerializer.Serialize(topoReport, jsonOptions);
+        if (output == "") Console.WriteLine(topoJson);
+        else { File.WriteAllText(output, topoJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
+    var s = ParseSettings();
     int seeds = args[0] == "validate" ? Number("seeds", 100) : 1;
     int runs = args[0] == "benchmark" ? Number("runs", 25) : 1;
     if (args[0] == "benchmark" && Take("module", "galaxy") != "galaxy")
