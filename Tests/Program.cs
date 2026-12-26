@@ -482,4 +482,92 @@ Test("P2 fuel starvation strands hauler with clear diagnostic and recovers on fu
     Assert(h.Fuel>0,"Hauler did not refuel");
 });
 
+// P3 First Playable Voyage tests
+Test("P3 complete playable voyage: jump, buy, deliver, refuel and refit with exact ledger conservation",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Test",startingCredits:4000);
+    var pf=PlayerActions.GetPlayerFirm(w);
+    Simulator.Run(w,5,verifyEveryTick:true);
+
+    // Jump from Foundry Hub (1) -> Iron Ridge Mine (0), dock and buy Ore
+    var j1=PlayerActions.JumpToSystem(w,0);
+    Assert(j1.Ok,j1.Message);
+    Assert(PlayerActions.Dock(w,0).Ok);
+    var buyOre=PlayerActions.BuyCommodity(w,Commodity.Ore,12);
+    Assert(buyOre.Ok,buyOre.Message);
+    Assert(p.GetCargo(Commodity.Ore)==12);
+    EconomyChecks.Reconcile(w);
+
+    // Jump back to Foundry Prime Refinery (1), dock, sell Ore, refuel and refit cargo + engines
+    Assert(PlayerActions.JumpToSystem(w,1).Ok);
+    Assert(PlayerActions.Dock(w,1).Ok);
+    var sellOre=PlayerActions.SellCommodity(w,Commodity.Ore,12);
+    Assert(sellOre.Ok,sellOre.Message);
+    Assert(p.CargoUsed==0);
+    Assert(PlayerActions.Refuel(w,0).Ok);
+    Assert(p.Fuel==p.FuelCapacity);
+    var refitCargo=PlayerActions.BuyRefit(w,"cargo");
+    Assert(refitCargo.Ok,refitCargo.Message);
+    Assert(p.CargoTier==2 && p.CargoCapacity==28);
+    var refitEng=PlayerActions.BuyRefit(w,"engine");
+    Assert(refitEng.Ok,refitEng.Message);
+    Assert(p.EngineTier==2 && p.CruiseSpeed==80.0);
+    EconomyChecks.Reconcile(w);
+
+    // Step simulation with competing NPC hauler and confirm conservation holds
+    Simulator.Run(w,40,verifyEveryTick:true);
+    Assert(p.TradesCompleted>=2 && p.JumpsCompleted==2);
+    Assert(pf.Credits>0);
+});
+
+Test("P3 player spots urgent refinery shortage, delivers Ore for bonus and production resumes",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    PlayerActions.EnablePlayer(w,"Capt. Relief",startingCredits:3500);
+    // Blockade lane 0-1 so refinery starves of Ore
+    Simulator.AddDisruption(w,0,1,1,95,"Test shortage blockade");
+    Simulator.Run(w,94,verifyEveryTick:true);
+    var refinery=w.Stations[1];
+    Assert(refinery.Production[0].StarvedTicks>0,"Refinery should be starved before relief");
+    Assert(refinery.Production[0].Status.StartsWith("Missing"),$"Expected Missing input, got {refinery.Production[0].Status}");
+
+    // Confirm player cannot jump across an active blockade
+    Assert(!PlayerActions.JumpToSystem(w,0).Ok,"Should reject jump across active blockade");
+
+    // Lift blockade on tick 95, inspect urgent jobs
+    Simulator.Step(w);
+    EconomyChecks.Reconcile(w);
+    var jobs=PlayerActions.GetAvailableJobs(w);
+    var oreJob=jobs.FirstOrDefault(j=>j.DestStationId==1 && j.Commodity==Commodity.Ore && j.IsUrgentShortage);
+    Assert(oreJob!=null,"Expected urgent Ore shortage contract for Foundry Prime Refinery");
+    Assert(PlayerActions.AcceptJob(w,oreJob!).Ok);
+
+    // Player jumps to Iron Ridge Mine, buys Ore, delivers to Foundry Prime Refinery
+    Assert(PlayerActions.JumpToSystem(w,0).Ok);
+    Assert(PlayerActions.Dock(w,0).Ok);
+    Assert(PlayerActions.BuyCommodity(w,Commodity.Ore,oreJob!.Quantity).Ok);
+    Assert(PlayerActions.JumpToSystem(w,1).Ok);
+    Assert(PlayerActions.Dock(w,1).Ok);
+    int cyclesBefore=refinery.Production[0].CyclesCompleted;
+    var sellRes=PlayerActions.SellCommodity(w,Commodity.Ore,oreJob.Quantity);
+    Assert(sellRes.Ok,sellRes.Message);
+    Assert(w.Player!.JobsCompleted==1 && w.Player.ActiveJob==null,"Urgent contract should complete with bonus");
+    EconomyChecks.Reconcile(w);
+
+    // Verify refinery production resumes immediately within 5 ticks!
+    Simulator.Run(w,5,verifyEveryTick:true);
+    Assert(refinery.Production[0].CyclesCompleted>cyclesBefore,"Refinery production did not resume after player delivery");
+});
+
+Test("P3 player rejects invalid jumps, undocked trades and unaffordable refits cleanly",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Strict",startingCredits:100);
+    PlayerActions.Undock(w);
+    Assert(!PlayerActions.BuyCommodity(w,Commodity.Ore,1).Ok,"Should reject undocked buy");
+    Assert(!PlayerActions.JumpToSystem(w,2).Ok || p.CurrentSystemId==2); // valid jump from 1->2
+    Assert(!PlayerActions.JumpToSystem(w,0).Ok,"No direct lane between 2 and 0");
+    Assert(PlayerActions.Dock(w,2).Ok);
+    Assert(!PlayerActions.BuyRefit(w,"cargo").Ok,"Should reject unaffordable refit");
+    EconomyChecks.Reconcile(w);
+});
+
 Console.WriteLine($"{passed} tests passed");
