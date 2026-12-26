@@ -1,4 +1,5 @@
 using Voidwright;
+using Voidwright.Economy;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -8,14 +9,16 @@ var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 if (args.Length == 0 || args[0] is "--help" or "help")
 {
     Console.WriteLine($"""
-    Voidwright | Galaxy Lab 0.4 | snapshot v{Map.CurrentVersion}
+    Voidwright | Galaxy Lab 0.4 + P2 Economy | snapshot v{Map.CurrentVersion}
     generate  [--out map.json]
     validate  [--seeds 100] [--out report.json]
-    benchmark [--module galaxy] [--runs 25] [--out report.json]
+    benchmark [--module galaxy|economy] [--runs 25] [--out report.json]
     inspect   --input map.json [--out converted.json]
     topology  [--input map.json] [--out report.json]
+    simulate  [--scenario minimal|frontier] [--ticks 240] [--seed 42] [--systems 15]
+              [--disrupt-tick 0] [--restore-tick 0] [--raid-tick 0] [--trace false] [--out report.json]
 
-    Options for generate, validate, benchmark and topology (defaults shown):
+    Options for generate, validate, benchmark (--module galaxy) and topology (defaults shown):
       --seed 42 --systems 500 --shape spiral --spacing 12 --radius 1000
       --arms 4 --arm-width 0.65 --curvature 4.6 --inter-arm-fraction 0.14
       --core-fraction 0 --clusters 0 --cluster-fraction 0.35 --cluster-radius 90
@@ -25,6 +28,7 @@ if (args.Length == 0 || args[0] is "--help" or "help")
     Shapes: {string.Join(", ", Settings.Shapes)}
     Routing: {string.Join(", ", Settings.RoutingModes)}
     Presets (--preset NAME): {string.Join(", ", Presets.Names)}
+    Economy scenarios (--scenario NAME): {string.Join(", ", Scenarios.Names)}
     Explicit options override the preset in any order. Fractions range from 0 to 1.
     Validation begins at --seed. Benchmarks repeat one seed. Exit 1 on error.
     Inspect prints system, resource and topology statistics and optionally saves v{Map.CurrentVersion}.
@@ -98,6 +102,61 @@ try
     }
 
     string output = Take("out", "");
+    if (args[0] == "simulate")
+    {
+        string scenario = Take("scenario", "minimal");
+        int ticks = Number("ticks", 240);
+        int seed = Number("seed", 42);
+        int systems = Number("systems", 15);
+        int disruptTick = Number("disrupt-tick", 0);
+        int restoreTick = Number("restore-tick", 0);
+        int raidTick = Number("raid-tick", 0);
+        bool trace = Flag("trace", false);
+        CheckRemaining();
+        if (ticks is <1 or >100000)
+            throw new ArgumentException("--ticks must be between 1 and 100000.");
+        if (disruptTick < 0 || restoreTick < 0 || raidTick < 0)
+            throw new ArgumentException("Disruption/restore/raid ticks must be non-negative.");
+        if (restoreTick > 0 && disruptTick > 0 && restoreTick <= disruptTick)
+            throw new ArgumentException("--restore-tick must be greater than --disrupt-tick.");
+
+        var world = Scenarios.Create(scenario, seed, systems);
+        if (disruptTick > 0)
+        {
+            var lane = scenario == "minimal"
+                ? world.Map.Lanes[0]
+                : PickCriticalLane(world);
+            int? endTick = restoreTick > 0 ? restoreTick : null;
+            Simulator.AddDisruption(world, lane.A, lane.B, disruptTick, endTick, "CLI scheduled blockade");
+        }
+
+        int checkpointInterval = trace ? Math.Max(1, ticks / 20) : 0;
+        bool raidPending = raidTick > 0;
+        long start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < ticks; i++)
+        {
+            Simulator.Step(world);
+            if (raidPending && world.Tick >= raidTick)
+            {
+                var loaded = world.Haulers.FirstOrDefault(h => h.CargoQty > 0);
+                if (loaded != null)
+                {
+                    Simulator.InterceptHauler(world, loaded.Id, "CLI scheduled raider interception");
+                    raidPending = false;
+                }
+            }
+            EconomyChecks.Reconcile(world);
+            if (checkpointInterval > 0 && (world.Tick % checkpointInterval == 0 || i == ticks - 1))
+                world.Checkpoints.Add(Simulator.CaptureCheckpoint(world));
+        }
+        double elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        var simReport = EconomyReporting.BuildReport(world, elapsedMs, trace);
+        var simJson = JsonSerializer.Serialize(simReport, jsonOptions);
+        if (output == "") Console.WriteLine(simJson);
+        else { File.WriteAllText(output, simJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
     if (args[0] == "inspect")
     {
         string input = Take("input", "");
@@ -165,13 +224,67 @@ try
         return 0;
     }
 
+    if (args[0] == "benchmark" && opts.TryGetValue("--module", out var modPeek) && modPeek == "economy")
+    {
+        opts.Remove("--module");
+        string scenario = Take("scenario", "frontier");
+        int ticks = Number("ticks", 300);
+        int seed = Number("seed", 42);
+        int systems = Number("systems", 15);
+        int runs = Number("runs", 25);
+        CheckRemaining();
+        if (runs is <1 or >1000 || ticks is <1 or >100000)
+            throw new ArgumentException("Check runs (1..1000) or ticks (1..100000).");
+
+        for (int i = 0; i < 3; i++)
+        {
+            var warm = Scenarios.Create(scenario, seed, systems);
+            Simulator.Run(warm, ticks, verifyEveryTick: false);
+        }
+        double[] ms = new double[runs];
+        long bytes = 0;
+        for (int i = 0; i < runs; i++)
+        {
+            var world = Scenarios.Create(scenario, seed, systems);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            Simulator.Run(world, ticks, verifyEveryTick: false);
+            ms[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+            EconomyChecks.Reconcile(world);
+        }
+        var sorted = ms.Order().ToArray();
+        double median = (sorted[(runs - 1) / 2] + sorted[runs / 2]) / 2;
+        var benchRes = new
+        {
+            Module = "economy",
+            Scenario = scenario,
+            Seed = seed,
+            Systems = systems,
+            Ticks = ticks,
+            Runtime = Environment.Version.ToString(),
+            CPU = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),
+            Runs = runs,
+            Warmup = 3,
+            MedianMs = Math.Round(median, 3),
+            P95Ms = Math.Round(sorted[(int)Math.Ceiling(.95 * runs) - 1], 3),
+            MedianTicksPerSecond = median > 0 ? Math.Round(ticks / (median / 1000.0), 1) : 0,
+            MeanAllocatedBytes = bytes / runs,
+            SamplesMs = ms
+        };
+        var benchJson = JsonSerializer.Serialize(benchRes, jsonOptions);
+        if (output == "") Console.WriteLine(benchJson);
+        else { File.WriteAllText(output, benchJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
     var s = ParseSettings();
     int seeds = args[0] == "validate" ? Number("seeds", 100) : 1;
-    int runs = args[0] == "benchmark" ? Number("runs", 25) : 1;
+    int runsVal = args[0] == "benchmark" ? Number("runs", 25) : 1;
     if (args[0] == "benchmark" && Take("module", "galaxy") != "galaxy")
-        throw new ArgumentException("Only the galaxy benchmark is available.");
+        throw new ArgumentException("Available benchmark modules: galaxy, economy.");
     CheckRemaining();
-    if (seeds is <1 or >100000 || runs is <1 or >10000 || (long)s.Seed + seeds - 1 > int.MaxValue)
+    if (seeds is <1 or >100000 || runsVal is <1 or >10000 || (long)s.Seed + seeds - 1 > int.MaxValue)
         throw new ArgumentException("Check seed range, runs (1..10000) or seeds (1..100000).");
     object result;
     switch (args[0])
@@ -204,9 +317,9 @@ try
             break;
         case "benchmark":
             for(int i=0;i<5;i++) Generator.Create(s);
-            double[] ms=new double[runs];
+            double[] ms=new double[runsVal];
             long bytes=0;
-            for(int i=0;i<runs;i++)
+            for(int i=0;i<runsVal;i++)
             {
                 long before=GC.GetAllocatedBytesForCurrentThread();
                 long start=Stopwatch.GetTimestamp();
@@ -217,8 +330,8 @@ try
             }
             var sorted=ms.Order().ToArray();
             result=new {Settings=s,Runtime=Environment.Version.ToString(),CPU=Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),
-                Runs=runs,Warmup=5,MedianMs=(sorted[(runs-1)/2]+sorted[runs/2])/2,P95Ms=sorted[(int)Math.Ceiling(.95*runs)-1],
-                MeanAllocatedBytes=bytes/runs,SamplesMs=ms};
+                Runs=runsVal,Warmup=5,MedianMs=(sorted[(runsVal-1)/2]+sorted[runsVal/2])/2,P95Ms=sorted[(int)Math.Ceiling(.95*runsVal)-1],
+                MeanAllocatedBytes=bytes/runsVal,SamplesMs=ms};
             break;
         default: throw new ArgumentException("Unknown command. Use --help.");
     }
@@ -228,3 +341,10 @@ try
     return 0;
 }
 catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}
+
+static Lane PickCriticalLane(EconomyWorld world)
+{
+    var refinery = world.Stations.FirstOrDefault(st => st.Role == "refinery") ?? world.Stations[0];
+    var incident = world.Map.Lanes.FirstOrDefault(l => l.A == refinery.SystemId || l.B == refinery.SystemId);
+    return incident ?? world.Map.Lanes[0];
+}
