@@ -28,8 +28,9 @@ jobs:
       - name: Validate deterministic replay and topology
         run: |
           New-Item -ItemType Directory -Path ci-results | Out-Null
-          foreach ($shape in 'spiral', 'ellipse') {
-            dotnet Cli/bin/Release/net10.0/Cli.dll validate --systems 100 --seed 42 --seeds 1000 --shape $shape --out "ci-results/$shape.json"
+          foreach ($shape in 'spiral', 'ellipse', 'barred', 'ring', 'irregular', 'clustered') {
+            $extra = if ($shape -eq 'clustered') { @('--clusters', '6') } else { @() }
+            dotnet Cli/bin/Release/net10.0/Cli.dll validate --systems 100 --seed 42 --seeds 1000 --shape $shape @extra --out "ci-results/$shape.json"
             if ($LASTEXITCODE) { throw "Validation failed for $shape" }
             $r = Get-Content "ci-results/$shape.json" -Raw | ConvertFrom-Json
             if ($r.Passed -ne 1000) { throw "Incomplete sweep for $shape" }
