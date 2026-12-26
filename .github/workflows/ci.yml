@@ -59,6 +59,15 @@ jobs:
           $sf = Get-Content "ci-results/sim-frontier.json" -Raw | ConvertFrom-Json
           if (-not $sf.Conservation.MoneyConserved -or -not $sf.Conservation.InventoryConserved) { throw "Frontier conservation failed" }
           "P2 economy minimal ($($sm.Conservation.TotalDeliveries) deliveries) and frontier ($($sf.Conservation.TotalDeliveries) deliveries) reconciled." >> $env:GITHUB_STEP_SUMMARY
+      - name: Verify P4 combat comparison and P5 autonomy persistence
+        run: |
+          dotnet Cli/bin/Release/net10.0/Cli.dll combat --scenario convoy --mode continuous --seed 42 --out "ci-results/combat-convoy.json"
+          if ($LASTEXITCODE) { throw "Combat convoy simulation failed" }
+          dotnet Cli/bin/Release/net10.0/Cli.dll autonomy --ticks 300 --cap 18 --crisis-tick 120 --out "ci-results/autonomy-p5.json"
+          if ($LASTEXITCODE) { throw "Autonomy P5 simulation failed" }
+          $au = Get-Content "ci-results/autonomy-p5.json" -Raw | ConvertFrom-Json
+          if (-not $au.MoneyConserved -or $au.ActiveCharacters -gt $au.HardCap) { throw "Autonomy conservation or cap failed" }
+          "P4 combat and P5 autonomy ($($au.ActiveCharacters)/$($au.HardCap) active, $($au.ArchivedCharacters) archived) verified." >> $env:GITHUB_STEP_SUMMARY
       - name: Measure generation on an idle runner
         run: |
           "### Galaxy generation, seed 42" >> $env:GITHUB_STEP_SUMMARY
