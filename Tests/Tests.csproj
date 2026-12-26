@@ -5,5 +5,8 @@
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Galaxy/Galaxy.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Galaxy/Galaxy.csproj" />
+    <ProjectReference Include="../Economy/Economy.csproj" />
+  </ItemGroup>
 </Project>

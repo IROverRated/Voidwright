@@ -1,4 +1,5 @@
 using Voidwright;
+using Voidwright.Economy;
 using System.Text.Json;
 
 int passed=0;
@@ -342,5 +343,143 @@ foreach(var bad in new[]{
     new Settings(ResourceAbundance:10)
 })
     Test("reject "+bad,()=>Reject<ArgumentException>(()=>Generator.Create(bad)));
+
+// P2 Headless Economy tests
+Test("P2 minimal full cycle ore -> refinery -> metal -> buyer reconciles every tick",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    Simulator.Run(w,150,verifyEveryTick:true);
+    Assert(w.Inventory.Extracted[Commodity.Ore]>0,"No Ore extracted");
+    Assert(w.Inventory.Produced[Commodity.Metal]>0,"No Metal produced");
+    Assert(w.Inventory.ConsumedByDemand[Commodity.Metal]>0,"No Metal consumed by buyer");
+    Assert(w.Inventory.ConsumedByDemand[Commodity.Fuel]>0,"No Fuel burned by hauler");
+    Assert(w.TotalDeliveries>=8,$"Expected >=8 deliveries, got {w.TotalDeliveries}");
+    Assert(w.Firms.All(f=>f.Revenue>0 && !f.Bankrupt),"Every firm should participate in closed loop");
+});
+
+Test("P2 route disruption causes shortage and price spike, then recovers cleanly",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    Simulator.AddDisruption(w,0,1,40,130,"Test blockade");
+    Simulator.Run(w,125,verifyEveryTick:true);
+    var refinery=w.Stations[1];
+    var oreRule=refinery.Production[0];
+    var hauler=w.Haulers[0];
+    Assert(oreRule.StarvedTicks>0,$"Expected refinery starvation during blockade, got {oreRule.StarvedTicks}");
+    Assert(hauler.BlockedTicks>0,"Expected hauler blocked ticks during blockade");
+    Assert(hauler.DecisionHistory.Any(d=>d.Contains("disrupted") || d.Contains("Blocked")),"Expected explainable disruption decision");
+    int deliveriesAtBlockadeEnd=w.TotalDeliveries;
+    int cyclesAtBlockadeEnd=oreRule.CyclesCompleted;
+
+    Simulator.Run(w,125,verifyEveryTick:true);
+    Assert(w.TotalDeliveries>deliveriesAtBlockadeEnd+3,"Deliveries did not resume after route restored");
+    Assert(oreRule.CyclesCompleted>cyclesAtBlockadeEnd+3,"Refinery production did not recover");
+    Assert(oreRule.Status=="Active" || oreRule.OutputFullTicks>0,"Refinery failed to recover");
+});
+
+Test("P2 raider interception destroys physical cargo and releases escrow cleanly",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    int lost=0;
+    for(int t=0;t<80;t++)
+    {
+        Simulator.Step(w);
+        EconomyChecks.Reconcile(w);
+        if(w.Haulers[0].CargoQty>0 && lost==0)
+        {
+            lost=Simulator.InterceptHauler(w,0,"Pirate ambush");
+            EconomyChecks.Reconcile(w);
+            break;
+        }
+    }
+    Assert(lost>0,"Hauler never loaded cargo to intercept");
+    Assert(w.InterceptedShipments==1);
+    Assert(w.Inventory.DestroyedInTransit.Values.Sum()==lost);
+    Assert(w.Haulers[0].CargoQty==0 && w.Haulers[0].ActiveContract==null);
+    // Continue 100 ticks to verify economy recovers cleanly
+    Simulator.Run(w,100,verifyEveryTick:true);
+    Assert(w.TotalDeliveries>0);
+});
+
+Test("P2 safe pathfinding reroutes around disrupted lane when alternate exists",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    // Add direct lane 0-2 so triangle 0-1-2-0 exists
+    var triMap=w.Map with { Lanes=[new(0,1),new(0,2),new(1,2)] };
+    var wTri=new EconomyWorld{ ScenarioName="tri", Seed=1, Map=triMap, LaborPoolCredits=1000 };
+    wTri.InitialTotalCredits=1000;
+    Simulator.AddDisruption(wTri,0,2,0,100,"Direct lane mined");
+    var path=Pathfinding.ShortestSafePath(wTri,0,2);
+    Assert(path!=null && path.Systems.SequenceEqual([0,1,2]),"Failed to reroute around disrupted lane");
+});
+
+Test("P2 frontier multi-firm economy deterministic replay and multi-tier deliveries",()=>{
+    var w1=Scenarios.Create("frontier",seed:42,systems:15);
+    var w2=Scenarios.Create("frontier",seed:42,systems:15);
+    Simulator.Run(w1,250,verifyEveryTick:true,checkpointInterval:50);
+    Simulator.Run(w2,250,verifyEveryTick:true,checkpointInterval:50);
+    Assert(w1.TotalDeliveries>=25,$"Expected >=25 frontier deliveries, got {w1.TotalDeliveries}");
+    Assert(w1.Inventory.Produced[Commodity.Metal]>0);
+    Assert(w1.Inventory.Produced[Commodity.HullParts]>0 || w1.Inventory.Produced[Commodity.Electronics]>0);
+    Assert(w1.Haulers.Count(h=>h.DeliveriesCompleted>0)>=3,"Competing haulers should all deliver");
+    string r1=JsonSerializer.Serialize(EconomyReporting.BuildReport(w1,1.0,includeTrace:true));
+    string r2=JsonSerializer.Serialize(EconomyReporting.BuildReport(w2,1.0,includeTrace:true));
+    Assert(r1==r2,"Frontier economy replay mismatch");
+});
+
+Test("P2 reconciliation auditor rejects monetary, stock and escrow tampering",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    Simulator.Run(w,20,verifyEveryTick:true);
+    w.Firms[0].Credits+=1;
+    Reject<InvalidDataException>(()=>EconomyChecks.Reconcile(w));
+    w.Firms[0].Credits-=1;
+    EconomyChecks.Reconcile(w);
+
+    w.Stations[0].Stock[Commodity.Ore]=w.Stations[0].GetStock(Commodity.Ore)+1;
+    Reject<InvalidDataException>(()=>EconomyChecks.Reconcile(w));
+    w.Stations[0].Stock[Commodity.Ore]=w.Stations[0].GetStock(Commodity.Ore)-1;
+    EconomyChecks.Reconcile(w);
+
+    w.Stations[2].ReservedCash+=50;
+    Reject<InvalidDataException>(()=>EconomyChecks.Reconcile(w));
+    w.Stations[2].ReservedCash-=50;
+    EconomyChecks.Reconcile(w);
+});
+
+Test("P2 long-run 1000-tick minimal cycle stability without deadlock",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    Simulator.Run(w,1000,verifyEveryTick:false);
+    EconomyChecks.Reconcile(w);
+    Assert(w.TotalDeliveries>=80,$"Expected sustained deliveries over 1000 ticks, got {w.TotalDeliveries}");
+    Assert(w.Inventory.ConsumedByDemand[Commodity.Metal]>=200);
+});
+
+Test("P2 multi-seed frontier economy conservation sweep (20 seeds)",()=>{
+    for(int seed=42;seed<62;seed++)
+    {
+        var w=Scenarios.Create("frontier",seed:seed,systems:15);
+        Simulator.Run(w,150,verifyEveryTick:true);
+        Assert(w.TotalDeliveries>0,$"No deliveries on frontier seed {seed}");
+    }
+});
+
+Test("P2 fuel starvation strands hauler with clear diagnostic and recovers on fuel delivery",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    // Move hauler to System 0 (no fuel depot) with 0 fuel (cannot reach System 1)
+    var h=w.Haulers[0];
+    int burned=h.Fuel;
+    h.Fuel=0;
+    w.Inventory.ConsumedByDemand[Commodity.Fuel]+=burned;
+    h.CurrentSystemId=0;
+    EconomyChecks.Reconcile(w);
+    Simulator.Step(w);
+    EconomyChecks.Reconcile(w);
+    Assert(h.State==HaulerState.Stranded,$"Expected Stranded, got {h.State}");
+    Assert(h.StatusReason.Contains("Stranded"),$"Expected Stranded diagnostic, got {h.StatusReason}");
+    // Inject fuel at System 0 mine (accounted in Founding) so hauler can refuel and resume
+    w.Stations[0].Capacity[Commodity.Fuel]=20;
+    w.Stations[0].Stock[Commodity.Fuel]=20;
+    w.Inventory.Founding[Commodity.Fuel]+=20;
+    EconomyChecks.Reconcile(w);
+    Simulator.Run(w,20,verifyEveryTick:true);
+    Assert(h.State!=HaulerState.Stranded,"Hauler did not recover after fuel became available");
+    Assert(h.Fuel>0,"Hauler did not refuel");
+});
 
 Console.WriteLine($"{passed} tests passed");
