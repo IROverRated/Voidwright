@@ -1,0 +1,213 @@
+using System.Text.Json.Serialization;
+
+namespace Voidwright.Economy;
+
+public enum HaulerState
+{
+    Idle,
+    HeadingToPickup,
+    HeadingToDropoff,
+    Refueling,
+    Stranded
+}
+
+public sealed record CommodityAmount(Commodity Commodity, int Quantity);
+
+public sealed class ProductionRule
+{
+    public string Name { get; init; } = "";
+    public CommodityAmount[] Inputs { get; init; } = [];
+    public CommodityAmount[] Outputs { get; init; } = [];
+    public int TicksPerCycle { get; init; } = 5;
+    public int OperatingWage { get; init; } = 8;
+    public int ProgressTicks { get; set; }
+    public int CyclesCompleted { get; set; }
+    public int StarvedTicks { get; set; }
+    public int OutputFullTicks { get; set; }
+    public string Status { get; set; } = "Active";
+}
+
+public sealed class DemandRule
+{
+    public Commodity Commodity { get; init; }
+    public int TargetStock { get; init; } = 40;
+    public int ConsumePerCycle { get; init; } = 2;
+    public int TicksPerCycle { get; init; } = 6;
+    public int ProgressTicks { get; set; }
+    public int TotalConsumed { get; set; }
+    public int ShortageTicks { get; set; }
+    public string Status { get; set; } = "Supplied";
+}
+
+public sealed record MarketQuote(
+    int StationId,
+    int SystemId,
+    Commodity Commodity,
+    bool IsSell,
+    int UnitPrice,
+    int AvailableQty,
+    int IssuedTick,
+    int MaxAgeTicks);
+
+public sealed class Firm
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public string Kind { get; init; } = "independent";
+    public long Credits { get; set; }
+    public long Revenue { get; set; }
+    public long Expenses { get; set; }
+    public long WagesPaid { get; set; }
+    public bool Bankrupt { get; set; }
+}
+
+public sealed class Station
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public int SystemId { get; init; }
+    public int OwnerFirmId { get; init; }
+    public string Role { get; init; } = "station";
+    public Dictionary<Commodity, int> Stock { get; } = new();
+    public Dictionary<Commodity, int> Capacity { get; } = new();
+    public Dictionary<Commodity, int> ReservedOut { get; } = new();
+    public Dictionary<Commodity, int> ReservedIn { get; } = new();
+    public long ReservedCash { get; set; }
+    public List<ProductionRule> Production { get; } = new();
+    public List<DemandRule> Demands { get; } = new();
+    public List<MarketQuote> Quotes { get; } = new();
+
+    public int GetStock(Commodity c) => Stock.GetValueOrDefault(c);
+    public int GetCapacity(Commodity c) => Capacity.GetValueOrDefault(c);
+    public int GetReservedOut(Commodity c) => ReservedOut.GetValueOrDefault(c);
+    public int GetReservedIn(Commodity c) => ReservedIn.GetValueOrDefault(c);
+    public int AvailableToSell(Commodity c) => Math.Max(0, GetStock(c) - GetReservedOut(c));
+    public int AvailableSpace(Commodity c) => Math.Max(0, GetCapacity(c) - GetStock(c) - GetReservedIn(c));
+}
+
+public sealed class TradeContract
+{
+    public int SourceStationId { get; init; }
+    public int DestStationId { get; init; }
+    public Commodity Commodity { get; init; }
+    public int Quantity { get; set; }
+    public int BuyUnitPrice { get; init; }
+    public int SellUnitPrice { get; init; }
+    public long DestReservedCash { get; set; }
+    public int[] Route { get; set; } = [];
+    public int RouteStep { get; set; }
+    public double LegProgress { get; set; }
+    public bool PickedUp { get; set; }
+    public int CreatedTick { get; init; }
+    public int ExpectedMargin { get; init; }
+}
+
+public sealed class Hauler
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public int OwnerFirmId { get; init; }
+    public int CurrentSystemId { get; set; }
+    public int CargoCapacity { get; init; } = 20;
+    public Commodity? CargoKind { get; set; }
+    public int CargoQty { get; set; }
+    public int Fuel { get; set; } = 40;
+    public int FuelCapacity { get; init; } = 60;
+    public double Speed { get; init; } = 35.0; // galaxy units per tick
+    public int WagePerTick { get; init; } = 2;
+    public int MaintenancePerTick { get; init; } = 1;
+    public HaulerState State { get; set; } = HaulerState.Idle;
+    public TradeContract? ActiveContract { get; set; }
+    public int DeliveriesCompleted { get; set; }
+    public int UnitsDelivered { get; set; }
+    public int IdleTicks { get; set; }
+    public int BlockedTicks { get; set; }
+    public string StatusReason { get; set; } = "Ready for dispatch.";
+    public string? LastOrderSummary { get; set; }
+    public List<string> DecisionHistory { get; } = new();
+
+    public void RecordDecision(int tick, string entry)
+    {
+        StatusReason = entry;
+        DecisionHistory.Add($"[t={tick}] {entry}");
+        if (DecisionHistory.Count > 24) DecisionHistory.RemoveAt(0);
+    }
+}
+
+public sealed record LedgerEntry(int Tick, int FromAccountId, int ToAccountId, long Amount, string Reason);
+
+public sealed record SimEvent(int Tick, string Kind, string Detail);
+
+public sealed record RouteDisruption(int SystemA, int SystemB, int StartTick, int? EndTick, string Reason)
+{
+    public bool Matches(int a, int b) =>
+        (SystemA == a && SystemB == b) || (SystemA == b && SystemB == a);
+
+    public bool IsActiveAt(int tick) =>
+        tick >= StartTick && (!EndTick.HasValue || tick < EndTick.Value);
+}
+
+public sealed class CommodityLedger
+{
+    public Dictionary<Commodity, long> Founding { get; } = new();
+    public Dictionary<Commodity, long> Extracted { get; } = new();
+    public Dictionary<Commodity, long> Produced { get; } = new();
+    public Dictionary<Commodity, long> ConsumedByRecipe { get; } = new();
+    public Dictionary<Commodity, long> ConsumedByDemand { get; } = new();
+    public Dictionary<Commodity, long> DestroyedInTransit { get; } = new();
+
+    public CommodityLedger()
+    {
+        foreach (var c in CommodityCatalog.All)
+        {
+            Founding[c] = 0;
+            Extracted[c] = 0;
+            Produced[c] = 0;
+            ConsumedByRecipe[c] = 0;
+            ConsumedByDemand[c] = 0;
+            DestroyedInTransit[c] = 0;
+        }
+    }
+}
+
+public sealed record EconomyCheckpoint(
+    int Tick,
+    int Deliveries,
+    int ActiveShortageStations,
+    int ActiveDisruptions,
+    int IdleHaulers,
+    int StrandedHaulers,
+    Dictionary<string, double> MeanBuyPrices,
+    Dictionary<string, int> TotalStock);
+
+public sealed class EconomyWorld
+{
+    public const int LaborPoolAccountId = -1;
+
+    public string ScenarioName { get; init; } = "";
+    public int Seed { get; init; }
+    [JsonIgnore] public Map Map { get; init; } = null!;
+    public int Tick { get; set; }
+    public long InitialTotalCredits { get; set; }
+    public long LaborPoolCredits { get; set; }
+    public List<Firm> Firms { get; } = new();
+    public List<Station> Stations { get; } = new();
+    public List<Hauler> Haulers { get; } = new();
+    public List<RouteDisruption> Disruptions { get; } = new();
+    public CommodityLedger Inventory { get; } = new();
+    public List<LedgerEntry> MoneyLedger { get; } = new();
+    public List<SimEvent> Events { get; } = new();
+    public List<EconomyCheckpoint> Checkpoints { get; } = new();
+
+    // Rolling price observations per commodity
+    public Dictionary<Commodity, (int Min, int Max, long Sum, int Count)> PriceStats { get; } = new();
+
+    public int TotalDeliveries { get; set; }
+    public int CancelledContracts { get; set; }
+    public int InterceptedShipments { get; set; }
+    public double FuelUnitsPerDistance { get; init; } = 0.015;
+    public int QuoteMaxAgeTicks { get; init; } = 12;
+
+    public Firm GetFirm(int firmId) => Firms[firmId];
+    public Station GetStation(int stationId) => Stations[stationId];
+}

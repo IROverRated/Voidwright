@@ -1,0 +1,735 @@
+namespace Voidwright.Economy;
+
+public static class Simulator
+{
+    public static long TotalReservedCashForFirm(EconomyWorld world, int firmId)
+    {
+        long sum = 0;
+        for (int i = 0; i < world.Stations.Count; i++)
+            if (world.Stations[i].OwnerFirmId == firmId)
+                sum += world.Stations[i].ReservedCash;
+        return sum;
+    }
+
+    public static long AvailableCash(EconomyWorld world, int firmId) =>
+        Math.Max(0, world.GetFirm(firmId).Credits - TotalReservedCashForFirm(world, firmId));
+
+    public static bool TryTransfer(EconomyWorld world, int fromAccountId, int toAccountId, long amount, string reason, bool isWage = false)
+    {
+        if (amount == 0) return true;
+        if (amount < 0) throw new ArgumentException("Transfer amount cannot be negative.");
+        if (fromAccountId == toAccountId) return true;
+
+        long fromBalance = fromAccountId == EconomyWorld.LaborPoolAccountId
+            ? world.LaborPoolCredits
+            : world.GetFirm(fromAccountId).Credits;
+        if (fromBalance < amount) return false;
+
+        if (fromAccountId == EconomyWorld.LaborPoolAccountId)
+        {
+            world.LaborPoolCredits -= amount;
+        }
+        else
+        {
+            var f = world.GetFirm(fromAccountId);
+            f.Credits -= amount;
+            f.Expenses += amount;
+            if (isWage) f.WagesPaid += amount;
+        }
+
+        if (toAccountId == EconomyWorld.LaborPoolAccountId)
+        {
+            world.LaborPoolCredits += amount;
+        }
+        else
+        {
+            var t = world.GetFirm(toAccountId);
+            t.Credits += amount;
+            t.Revenue += amount;
+        }
+
+        world.MoneyLedger.Add(new LedgerEntry(world.Tick, fromAccountId, toAccountId, amount, reason));
+        if (world.MoneyLedger.Count > 1000) world.MoneyLedger.RemoveAt(0);
+        return true;
+    }
+
+    public static void AddDisruption(EconomyWorld world, int sysA, int sysB, int startTick, int? endTick, string reason)
+    {
+        world.Disruptions.Add(new RouteDisruption(sysA, sysB, startTick, endTick, reason));
+        world.Events.Add(new SimEvent(world.Tick, "DisruptionScheduled", $"Lane {sysA}-{sysB} disrupted t={startTick}..{(endTick?.ToString() ?? "open")}: {reason}"));
+    }
+
+    public static void RestoreAllDisruptions(EconomyWorld world)
+    {
+        for (int i = 0; i < world.Disruptions.Count; i++)
+        {
+            var d = world.Disruptions[i];
+            if (!d.EndTick.HasValue || d.EndTick.Value > world.Tick)
+                world.Disruptions[i] = d with { EndTick = world.Tick };
+        }
+        world.Events.Add(new SimEvent(world.Tick, "RoutesRestored", "All route disruptions lifted."));
+    }
+
+    public static int InterceptHauler(EconomyWorld world, int haulerId, string reason = "Raider interception")
+    {
+        var h = world.Haulers[haulerId];
+        int lost = 0;
+        if (h.CargoKind is Commodity kind && h.CargoQty > 0)
+        {
+            lost = h.CargoQty;
+            world.Inventory.DestroyedInTransit[kind] += lost;
+            h.CargoQty = 0;
+            h.CargoKind = null;
+            if (h.ActiveContract != null)
+            {
+                var c = h.ActiveContract;
+                var dest = world.GetStation(c.DestStationId);
+                dest.ReservedIn[c.Commodity] = Math.Max(0, dest.GetReservedIn(c.Commodity) - c.Quantity);
+                dest.ReservedCash = Math.Max(0, dest.ReservedCash - c.DestReservedCash);
+                h.ActiveContract = null;
+            }
+            h.State = HaulerState.Idle;
+            h.RecordDecision(world.Tick, $"Intercepted ({reason}): lost {lost} {kind} in transit.");
+            world.InterceptedShipments++;
+            world.Events.Add(new SimEvent(world.Tick, "Interception", $"{h.Name} lost {lost} {kind} ({reason})."));
+        }
+        return lost;
+    }
+
+    public static void Step(EconomyWorld world)
+    {
+        world.Tick++;
+
+        // 1. Station extraction and recipe production
+        StepProduction(world);
+
+        // 2. Closed-loop civic spending and buyer demand consumption
+        StepDemandAndCivicFlow(world);
+
+        // 3. Refresh market quotes with current tick & scarcity pricing
+        Pricing.RefreshQuotes(world);
+
+        // 4. Hauler refueling, dispatch, movement, loading & delivery
+        StepHaulers(world);
+
+        // 5. Update insolvency status
+        foreach (var f in world.Firms)
+        {
+            bool hasCargoOrStock = world.Stations.Any(st => st.OwnerFirmId == f.Id && st.Stock.Values.Any(v => v > 0))
+                || world.Haulers.Any(h => h.OwnerFirmId == f.Id && h.CargoQty > 0);
+            f.Bankrupt = f.Credits == 0 && !hasCargoOrStock;
+        }
+    }
+
+    public static void Run(EconomyWorld world, int ticks, bool verifyEveryTick = true, int checkpointInterval = 0)
+    {
+        for (int i = 0; i < ticks; i++)
+        {
+            Step(world);
+            if (verifyEveryTick) EconomyChecks.Reconcile(world);
+            if (checkpointInterval > 0 && (world.Tick % checkpointInterval == 0 || i == ticks - 1))
+                world.Checkpoints.Add(CaptureCheckpoint(world));
+        }
+    }
+
+    public static EconomyCheckpoint CaptureCheckpoint(EconomyWorld world)
+    {
+        int shortageStations = world.Stations.Count(st =>
+            st.Demands.Any(d => d.Status.StartsWith("Shortage", StringComparison.Ordinal)) ||
+            st.Production.Any(p => p.Status.StartsWith("Missing", StringComparison.Ordinal)));
+        int activeDisruptions = world.Disruptions.Count(d => d.IsActiveAt(world.Tick));
+        int idle = world.Haulers.Count(h => h.State == HaulerState.Idle);
+        int stranded = world.Haulers.Count(h => h.State == HaulerState.Stranded);
+
+        var prices = new Dictionary<string, double>();
+        var stocks = new Dictionary<string, int>();
+        foreach (var c in CommodityCatalog.All)
+        {
+            var buyQuotes = world.Stations.SelectMany(st => st.Quotes).Where(q => !q.IsSell && q.Commodity == c).ToArray();
+            if (buyQuotes.Length > 0)
+                prices[c.ToString()] = Math.Round(buyQuotes.Average(q => q.UnitPrice), 2);
+            int total = world.Stations.Sum(st => st.GetStock(c)) + world.Haulers.Sum(h => h.CargoKind == c ? h.CargoQty : 0);
+            if (c == Commodity.Fuel) total += world.Haulers.Sum(h => h.Fuel);
+            if (total > 0 || buyQuotes.Length > 0) stocks[c.ToString()] = total;
+        }
+        return new EconomyCheckpoint(world.Tick, world.TotalDeliveries, shortageStations, activeDisruptions, idle, stranded, prices, stocks);
+    }
+
+    static void StepProduction(EconomyWorld world)
+    {
+        foreach (var st in world.Stations)
+        {
+            foreach (var rule in st.Production)
+            {
+                // Verify room for outputs
+                bool hasSpace = true;
+                foreach (var o in rule.Outputs)
+                {
+                    if (st.GetStock(o.Commodity) + st.GetReservedIn(o.Commodity) + o.Quantity > st.GetCapacity(o.Commodity))
+                    {
+                        hasSpace = false;
+                        break;
+                    }
+                }
+                if (!hasSpace)
+                {
+                    rule.OutputFullTicks++;
+                    rule.Status = "Paused: Output storage full";
+                    continue;
+                }
+
+                // Verify inputs available (cannot consume stock reserved for outbound pickup)
+                Commodity? missing = null;
+                foreach (var inp in rule.Inputs)
+                {
+                    if (st.AvailableToSell(inp.Commodity) < inp.Quantity)
+                    {
+                        missing = inp.Commodity;
+                        break;
+                    }
+                }
+                if (missing.HasValue)
+                {
+                    rule.StarvedTicks++;
+                    rule.Status = $"Missing input: {missing.Value}";
+                    continue;
+                }
+
+                rule.Status = "Active";
+                rule.ProgressTicks++;
+                if (rule.ProgressTicks < rule.TicksPerCycle) continue;
+                rule.ProgressTicks = 0;
+
+                // Pay operating wage from available cash if able (closed-loop wage flow)
+                long availCash = AvailableCash(world, st.OwnerFirmId);
+                long wage = Math.Min(rule.OperatingWage, availCash);
+                if (wage > 0)
+                    TryTransfer(world, st.OwnerFirmId, EconomyWorld.LaborPoolAccountId, wage, $"{st.Name} operating wages", isWage: true);
+
+                // Consume inputs and emit outputs
+                bool isExtraction = rule.Inputs.Length == 0;
+                foreach (var inp in rule.Inputs)
+                {
+                    st.Stock[inp.Commodity] = st.GetStock(inp.Commodity) - inp.Quantity;
+                    world.Inventory.ConsumedByRecipe[inp.Commodity] += inp.Quantity;
+                }
+                foreach (var o in rule.Outputs)
+                {
+                    st.Stock[o.Commodity] = st.GetStock(o.Commodity) + o.Quantity;
+                    if (isExtraction) world.Inventory.Extracted[o.Commodity] += o.Quantity;
+                    else world.Inventory.Produced[o.Commodity] += o.Quantity;
+                }
+                rule.CyclesCompleted++;
+            }
+        }
+    }
+
+    static void StepDemandAndCivicFlow(EconomyWorld world)
+    {
+        // Distribute household spending from LaborPool back to civic/buyer firms (closed loop).
+        var buyerFirms = world.Stations
+            .Where(st => st.Demands.Count > 0)
+            .Select(st => st.OwnerFirmId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToArray();
+        if (buyerFirms.Length > 0 && world.LaborPoolCredits > 0)
+        {
+            long spendTotal = Math.Max(1, world.LaborPoolCredits / 8);
+            long perFirm = spendTotal / buyerFirms.Length;
+            if (perFirm > 0)
+            {
+                foreach (int fid in buyerFirms)
+                    TryTransfer(world, EconomyWorld.LaborPoolAccountId, fid, perFirm, "Household civic spending");
+            }
+        }
+
+        foreach (var st in world.Stations)
+        {
+            foreach (var dem in st.Demands)
+            {
+                dem.ProgressTicks++;
+                if (dem.ProgressTicks < dem.TicksPerCycle) continue;
+                dem.ProgressTicks = 0;
+
+                int avail = st.AvailableToSell(dem.Commodity);
+                if (avail >= dem.ConsumePerCycle)
+                {
+                    st.Stock[dem.Commodity] = st.GetStock(dem.Commodity) - dem.ConsumePerCycle;
+                    world.Inventory.ConsumedByDemand[dem.Commodity] += dem.ConsumePerCycle;
+                    dem.TotalConsumed += dem.ConsumePerCycle;
+                    dem.Status = "Supplied";
+                }
+                else
+                {
+                    dem.ShortageTicks++;
+                    dem.Status = $"Shortage: {dem.Commodity} (stock {avail}/{dem.ConsumePerCycle})";
+                }
+            }
+        }
+    }
+
+    static void StepHaulers(EconomyWorld world)
+    {
+        foreach (var h in world.Haulers)
+        {
+            // Crew wage and maintenance paid to LaborPool from available cash
+            long opCost = Math.Min(h.WagePerTick + h.MaintenancePerTick, AvailableCash(world, h.OwnerFirmId));
+            if (opCost > 0)
+                TryTransfer(world, h.OwnerFirmId, EconomyWorld.LaborPoolAccountId, opCost, $"{h.Name} crew wages & upkeep", isWage: true);
+
+            if (h.State is HaulerState.Idle or HaulerState.Stranded)
+            {
+                TryRefuelLocally(world, h);
+                if (h.Fuel < Math.Max(6, h.FuelCapacity / 3))
+                {
+                    if (TryDispatchRefuelTrip(world, h)) continue;
+                }
+                TryDispatchContract(world, h);
+                continue;
+            }
+
+            if (h.State == HaulerState.Refueling)
+            {
+                AdvanceRefuelTrip(world, h);
+                continue;
+            }
+
+            AdvanceContract(world, h);
+        }
+    }
+
+    static bool TryRefuelLocally(EconomyWorld world, Hauler h)
+    {
+        int needed = h.FuelCapacity - h.Fuel;
+        if (needed <= 0) return false;
+        var depot = world.Stations.FirstOrDefault(st => st.SystemId == h.CurrentSystemId && st.AvailableToSell(Commodity.Fuel) > 0);
+        if (depot == null) return false;
+
+        int price = Pricing.SellPrice(Commodity.Fuel, depot.GetStock(Commodity.Fuel), depot.GetCapacity(Commodity.Fuel));
+        long availCash = AvailableCash(world, h.OwnerFirmId);
+        int affordable = depot.OwnerFirmId == h.OwnerFirmId ? needed : (int)Math.Min(needed, availCash / Math.Max(1, price));
+        int qty = Math.Min(needed, Math.Min(depot.AvailableToSell(Commodity.Fuel), affordable));
+        if (qty <= 0) return false;
+
+        if (depot.OwnerFirmId != h.OwnerFirmId)
+            TryTransfer(world, h.OwnerFirmId, depot.OwnerFirmId, (long)qty * price, $"{h.Name} refuel at {depot.Name}");
+        depot.Stock[Commodity.Fuel] = depot.GetStock(Commodity.Fuel) - qty;
+        h.Fuel += qty;
+        if (h.State == HaulerState.Stranded)
+        {
+            h.State = HaulerState.Idle;
+            h.RecordDecision(world.Tick, $"Refueled {qty} Fuel at {depot.Name}; resuming operations.");
+        }
+        return true;
+    }
+
+    static bool TryDispatchRefuelTrip(EconomyWorld world, Hauler h)
+    {
+        PathResult? bestPath = null;
+        Station? bestDepot = null;
+        foreach (var st in world.Stations)
+        {
+            if (st.AvailableToSell(Commodity.Fuel) <= 0) continue;
+            var path = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, st.SystemId);
+            if (path == null) continue;
+            int fuelNeeded = EstimateFuel(world, path.TotalDistance);
+            if (fuelNeeded > h.Fuel) continue;
+            if (bestPath == null || path.TotalDistance < bestPath.TotalDistance)
+            {
+                bestPath = path;
+                bestDepot = st;
+            }
+        }
+        if (bestDepot == null || bestPath == null)
+        {
+            if (h.Fuel <= 3)
+            {
+                h.State = HaulerState.Stranded;
+                h.BlockedTicks++;
+                h.RecordDecision(world.Tick, $"Stranded at system {h.CurrentSystemId}: out of fuel and no reachable fuel depot.");
+                return true;
+            }
+            return false;
+        }
+        if (bestDepot.SystemId == h.CurrentSystemId)
+            return TryRefuelLocally(world, h);
+
+        h.ActiveContract = new TradeContract
+        {
+            SourceStationId = bestDepot.Id,
+            DestStationId = bestDepot.Id,
+            Commodity = Commodity.Fuel,
+            Quantity = 0,
+            Route = bestPath.Systems,
+            RouteStep = 0,
+            LegProgress = 0,
+            CreatedTick = world.Tick
+        };
+        h.State = HaulerState.Refueling;
+        h.RecordDecision(world.Tick, $"Low fuel ({h.Fuel}/{h.FuelCapacity}); heading to {bestDepot.Name} to refuel.");
+        return true;
+    }
+
+    static void AdvanceRefuelTrip(EconomyWorld world, Hauler h)
+    {
+        var c = h.ActiveContract;
+        if (c == null) { h.State = HaulerState.Idle; return; }
+        var move = AdvanceAlongRoute(world, h, c);
+        if (move == MoveStatus.Blocked)
+        {
+            var reroute = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, world.GetStation(c.SourceStationId).SystemId);
+            if (reroute != null && EstimateFuel(world, reroute.TotalDistance) <= h.Fuel)
+            {
+                c.Route = reroute.Systems;
+                c.RouteStep = 0;
+                c.LegProgress = 0;
+                h.RecordDecision(world.Tick, "Rerouted around disrupted lane while heading to refuel.");
+                return;
+            }
+            h.ActiveContract = null;
+            h.State = HaulerState.Idle;
+            h.BlockedTicks++;
+            h.RecordDecision(world.Tick, "Aborted refuel trip: route disrupted.");
+            return;
+        }
+        if (move == MoveStatus.Arrived)
+        {
+            h.ActiveContract = null;
+            h.State = HaulerState.Idle;
+            TryRefuelLocally(world, h);
+        }
+    }
+
+    static void TryDispatchContract(EconomyWorld world, Hauler h)
+    {
+        var allQuotes = world.Stations.SelectMany(st => st.Quotes)
+            .Where(q => world.Tick - q.IssuedTick <= q.MaxAgeTicks)
+            .ToArray();
+        var sells = allQuotes.Where(q => q.IsSell).ToArray();
+        var buys = allQuotes.Where(q => !q.IsSell).ToArray();
+
+        long haulerAvailCash = AvailableCash(world, h.OwnerFirmId);
+        int fuelBaseCost = CommodityCatalog.BasePrice(Commodity.Fuel);
+
+        TradeContract? best = null;
+        string? blockedReason = null;
+
+        foreach (var sq in sells)
+        {
+            var src = world.GetStation(sq.StationId);
+            int srcAvail = src.AvailableToSell(sq.Commodity);
+            if (srcAvail <= 0) continue;
+
+            var leg1 = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, src.SystemId);
+            if (leg1 == null)
+            {
+                blockedReason ??= $"No safe route to pickup at {src.Name} (lane disrupted).";
+                continue;
+            }
+
+            foreach (var bq in buys)
+            {
+                if (bq.Commodity != sq.Commodity || bq.StationId == sq.StationId) continue;
+                var dst = world.GetStation(bq.StationId);
+                int dstSpace = dst.AvailableSpace(bq.Commodity);
+                if (dstSpace <= 0) continue;
+
+                var leg2 = Pathfinding.ShortestSafePath(world, src.SystemId, dst.SystemId);
+                if (leg2 == null)
+                {
+                    blockedReason = $"No safe route from {src.Name} to {dst.Name} (lane disrupted).";
+                    continue;
+                }
+
+                double totalDist = leg1.TotalDistance + leg2.TotalDistance;
+                int fuelNeeded = EstimateFuel(world, totalDist);
+                if (fuelNeeded > h.Fuel)
+                {
+                    blockedReason ??= $"Insufficient fuel ({h.Fuel}) for {sq.Commodity} run {src.Name} -> {dst.Name} (needs {fuelNeeded}).";
+                    continue;
+                }
+
+                long dstAvailCash = AvailableCash(world, dst.OwnerFirmId);
+                int dstAfford = dst.OwnerFirmId == h.OwnerFirmId ? dstSpace : (int)Math.Min(dstSpace, dstAvailCash / Math.Max(1, bq.UnitPrice));
+                int haulerAfford = src.OwnerFirmId == h.OwnerFirmId ? srcAvail : (int)Math.Min(srcAvail, haulerAvailCash / Math.Max(1, sq.UnitPrice));
+                int qty = Math.Min(h.CargoCapacity, Math.Min(Math.Min(srcAvail, dstSpace), Math.Min(dstAfford, haulerAfford)));
+                if (qty <= 0) continue;
+
+                int estTicks = Math.Max(1, (int)Math.Ceiling(totalDist / h.Speed)) + 1;
+                int tripCost = fuelNeeded * fuelBaseCost + estTicks * (h.WagePerTick + h.MaintenancePerTick);
+                int grossSpread = qty * (bq.UnitPrice - sq.UnitPrice);
+                int netMargin = grossSpread - tripCost;
+                if (netMargin <= 0) continue;
+
+                if (best == null || netMargin > best.ExpectedMargin ||
+                    (netMargin == best.ExpectedMargin && (sq.StationId < best.SourceStationId ||
+                    (sq.StationId == best.SourceStationId && bq.StationId < best.DestStationId))))
+                {
+                    best = new TradeContract
+                    {
+                        SourceStationId = src.Id,
+                        DestStationId = dst.Id,
+                        Commodity = sq.Commodity,
+                        Quantity = qty,
+                        BuyUnitPrice = sq.UnitPrice,
+                        SellUnitPrice = bq.UnitPrice,
+                        DestReservedCash = dst.OwnerFirmId == h.OwnerFirmId ? 0 : (long)qty * bq.UnitPrice,
+                        Route = leg1.Systems,
+                        RouteStep = 0,
+                        LegProgress = 0,
+                        PickedUp = false,
+                        CreatedTick = world.Tick,
+                        ExpectedMargin = netMargin
+                    };
+                }
+            }
+        }
+
+        if (best == null)
+        {
+            h.IdleTicks++;
+            if (blockedReason != null)
+            {
+                h.BlockedTicks++;
+                if (h.StatusReason != blockedReason) h.RecordDecision(world.Tick, blockedReason);
+            }
+            else
+            {
+                const string idleMsg = "Idle: No profitable trade route after fuel, wages and upkeep.";
+                if (h.StatusReason != idleMsg) h.RecordDecision(world.Tick, idleMsg);
+            }
+            return;
+        }
+
+        // Lock reservations atomically to prevent duplicate promises
+        var pickStation = world.GetStation(best.SourceStationId);
+        var dropStation = world.GetStation(best.DestStationId);
+        pickStation.ReservedOut[best.Commodity] = pickStation.GetReservedOut(best.Commodity) + best.Quantity;
+        dropStation.ReservedIn[best.Commodity] = dropStation.GetReservedIn(best.Commodity) + best.Quantity;
+        dropStation.ReservedCash += best.DestReservedCash;
+
+        h.ActiveContract = best;
+        h.State = HaulerState.HeadingToPickup;
+        string summary = $"{best.Quantity} {best.Commodity}: {pickStation.Name} -> {dropStation.Name} (margin +{best.ExpectedMargin} cr)";
+        h.LastOrderSummary = summary;
+        h.RecordDecision(world.Tick, $"Accepted contract {summary}");
+
+        // If already at the pickup system, load immediately on this tick.
+        if (h.CurrentSystemId == pickStation.SystemId)
+            CompletePickup(world, h);
+    }
+
+    static void AdvanceContract(EconomyWorld world, Hauler h)
+    {
+        var c = h.ActiveContract;
+        if (c == null) { h.State = HaulerState.Idle; return; }
+
+        if (h.State == HaulerState.HeadingToPickup)
+        {
+            var src = world.GetStation(c.SourceStationId);
+            var move = AdvanceAlongRoute(world, h, c);
+            if (move == MoveStatus.Blocked)
+            {
+                var reroute = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, src.SystemId);
+                if (reroute != null)
+                {
+                    c.Route = reroute.Systems;
+                    c.RouteStep = 0;
+                    c.LegProgress = 0;
+                    h.RecordDecision(world.Tick, $"Rerouted around disrupted lane to pickup at {src.Name}.");
+                    return;
+                }
+                CancelUnpickedContract(world, h, $"Cancelled pickup at {src.Name}: route disrupted.");
+                return;
+            }
+            if (move == MoveStatus.Arrived)
+                CompletePickup(world, h);
+            return;
+        }
+
+        if (h.State == HaulerState.HeadingToDropoff)
+        {
+            var dst = world.GetStation(c.DestStationId);
+            if (c.Route.Length == 0 || c.Route[^1] != dst.SystemId)
+            {
+                var retryPath = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, dst.SystemId);
+                if (retryPath == null)
+                {
+                    h.BlockedTicks++;
+                    string msg = $"Blocked: No safe route to {dst.Name} (carrying {h.CargoQty} {h.CargoKind}). Waiting for route restoration.";
+                    if (h.StatusReason != msg) h.RecordDecision(world.Tick, msg);
+                    return;
+                }
+                c.Route = retryPath.Systems;
+                c.RouteStep = 0;
+                c.LegProgress = 0;
+                h.RecordDecision(world.Tick, $"Route to {dst.Name} restored; resuming delivery.");
+            }
+
+            var move = AdvanceAlongRoute(world, h, c);
+            if (move == MoveStatus.Blocked)
+            {
+                var reroute = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, dst.SystemId);
+                if (reroute != null)
+                {
+                    c.Route = reroute.Systems;
+                    c.RouteStep = 0;
+                    c.LegProgress = 0;
+                    h.RecordDecision(world.Tick, $"Rerouted around disrupted lane to deliver to {dst.Name}.");
+                    return;
+                }
+                c.Route = [];
+                h.BlockedTicks++;
+                h.RecordDecision(world.Tick, $"Blocked: Route to {dst.Name} disrupted mid-voyage. Holding with {h.CargoQty} {h.CargoKind}.");
+                return;
+            }
+            if (move == MoveStatus.Arrived)
+                CompleteDropoff(world, h);
+        }
+    }
+
+    static void CompletePickup(EconomyWorld world, Hauler h)
+    {
+        var c = h.ActiveContract!;
+        var src = world.GetStation(c.SourceStationId);
+        var dst = world.GetStation(c.DestStationId);
+
+        // Release pickup reservation
+        src.ReservedOut[c.Commodity] = Math.Max(0, src.GetReservedOut(c.Commodity) - c.Quantity);
+
+        int stockAvail = src.GetStock(c.Commodity);
+        long haulerCash = AvailableCash(world, h.OwnerFirmId);
+        int afford = src.OwnerFirmId == h.OwnerFirmId ? stockAvail : (int)Math.Min(stockAvail, haulerCash / Math.Max(1, c.BuyUnitPrice));
+        int actual = Math.Min(c.Quantity, Math.Min(stockAvail, afford));
+
+        if (actual <= 0)
+        {
+            dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - c.Quantity);
+            dst.ReservedCash = Math.Max(0, dst.ReservedCash - c.DestReservedCash);
+            h.ActiveContract = null;
+            h.State = HaulerState.Idle;
+            world.CancelledContracts++;
+            h.RecordDecision(world.Tick, $"Cancelled at {src.Name}: insufficient stock or funds at loading.");
+            return;
+        }
+
+        if (actual < c.Quantity)
+        {
+            int diff = c.Quantity - actual;
+            dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - diff);
+            long newEscrow = dst.OwnerFirmId == h.OwnerFirmId ? 0 : (long)actual * c.SellUnitPrice;
+            dst.ReservedCash = Math.Max(0, dst.ReservedCash - (c.DestReservedCash - newEscrow));
+            c.DestReservedCash = newEscrow;
+            c.Quantity = actual;
+        }
+
+        if (src.OwnerFirmId != h.OwnerFirmId)
+            TryTransfer(world, h.OwnerFirmId, src.OwnerFirmId, (long)actual * c.BuyUnitPrice, $"{h.Name} loaded {actual} {c.Commodity} at {src.Name}");
+
+        src.Stock[c.Commodity] = src.GetStock(c.Commodity) - actual;
+        h.CargoKind = c.Commodity;
+        h.CargoQty = actual;
+        c.PickedUp = true;
+        h.State = HaulerState.HeadingToDropoff;
+
+        var leg2 = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, dst.SystemId);
+        if (leg2 == null)
+        {
+            c.Route = [];
+            h.BlockedTicks++;
+            h.RecordDecision(world.Tick, $"Loaded {actual} {c.Commodity}, but route to {dst.Name} is disrupted. Holding.");
+            return;
+        }
+        c.Route = leg2.Systems;
+        c.RouteStep = 0;
+        c.LegProgress = 0;
+        h.RecordDecision(world.Tick, $"Loaded {actual} {c.Commodity} at {src.Name}; en route to {dst.Name}.");
+
+        if (h.CurrentSystemId == dst.SystemId)
+            CompleteDropoff(world, h);
+    }
+
+    static void CompleteDropoff(EconomyWorld world, Hauler h)
+    {
+        var c = h.ActiveContract!;
+        var dst = world.GetStation(c.DestStationId);
+
+        dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - c.Quantity);
+        dst.ReservedCash = Math.Max(0, dst.ReservedCash - c.DestReservedCash);
+
+        if (dst.OwnerFirmId != h.OwnerFirmId)
+        {
+            bool paid = TryTransfer(world, dst.OwnerFirmId, h.OwnerFirmId, c.DestReservedCash, $"{h.Name} delivered {c.Quantity} {c.Commodity} to {dst.Name}");
+            if (!paid) throw new InvalidDataException($"Escrow violation on delivery to {dst.Name}.");
+        }
+
+        dst.Stock[c.Commodity] = dst.GetStock(c.Commodity) + h.CargoQty;
+        int delivered = h.CargoQty;
+        h.CargoQty = 0;
+        h.CargoKind = null;
+        h.ActiveContract = null;
+        h.State = HaulerState.Idle;
+        h.DeliveriesCompleted++;
+        h.UnitsDelivered += delivered;
+        world.TotalDeliveries++;
+        h.RecordDecision(world.Tick, $"Delivered {delivered} {c.Commodity} to {dst.Name} for {c.DestReservedCash} cr.");
+    }
+
+    static void CancelUnpickedContract(EconomyWorld world, Hauler h, string reason)
+    {
+        var c = h.ActiveContract!;
+        var src = world.GetStation(c.SourceStationId);
+        var dst = world.GetStation(c.DestStationId);
+        src.ReservedOut[c.Commodity] = Math.Max(0, src.GetReservedOut(c.Commodity) - c.Quantity);
+        dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - c.Quantity);
+        dst.ReservedCash = Math.Max(0, dst.ReservedCash - c.DestReservedCash);
+        h.ActiveContract = null;
+        h.State = HaulerState.Idle;
+        h.BlockedTicks++;
+        world.CancelledContracts++;
+        h.RecordDecision(world.Tick, reason);
+    }
+
+    enum MoveStatus { Moving, Arrived, Blocked }
+
+    static MoveStatus AdvanceAlongRoute(EconomyWorld world, Hauler h, TradeContract c)
+    {
+        if (c.Route.Length == 0 || c.RouteStep >= c.Route.Length - 1) return MoveStatus.Arrived;
+
+        double remainingSpeed = h.Speed;
+        while (remainingSpeed > 1e-6 && c.RouteStep < c.Route.Length - 1)
+        {
+            int fromSys = c.Route[c.RouteStep];
+            int toSys = c.Route[c.RouteStep + 1];
+            if (Pathfinding.IsLaneDisrupted(world, fromSys, toSys)) return MoveStatus.Blocked;
+
+            double legLen = Math.Max(1.0, Pathfinding.Distance(world.Map, fromSys, toSys));
+            double need = legLen - c.LegProgress;
+            double stepDist = Math.Min(remainingSpeed, need);
+
+            int burn = (int)Math.Floor((c.LegProgress + stepDist) * world.FuelUnitsPerDistance)
+                     - (int)Math.Floor(c.LegProgress * world.FuelUnitsPerDistance);
+            if (burn > 0)
+            {
+                int actualBurn = Math.Min(burn, h.Fuel);
+                h.Fuel -= actualBurn;
+                world.Inventory.ConsumedByDemand[Commodity.Fuel] += actualBurn;
+            }
+
+            c.LegProgress += stepDist;
+            remainingSpeed -= stepDist;
+
+            if (c.LegProgress + 1e-6 >= legLen)
+            {
+                c.RouteStep++;
+                c.LegProgress = 0;
+                h.CurrentSystemId = toSys;
+            }
+        }
+        return c.RouteStep >= c.Route.Length - 1 ? MoveStatus.Arrived : MoveStatus.Moving;
+    }
+
+    static int EstimateFuel(EconomyWorld world, double distance) =>
+        Math.Max(0, (int)Math.Ceiling(distance * world.FuelUnitsPerDistance));
+}
