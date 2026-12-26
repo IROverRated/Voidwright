@@ -23,6 +23,7 @@ if (args.Length == 0 || args[0] is "--help" or "help")
               [--seed 42] [--ticks 900] [--out report.json]
     autonomy  [--ticks 300] [--cap 18] [--seed 42] [--systems 15] [--crisis-tick 120]
               [--out report.json]
+    campaign  [--seed 42] [--ticks 120] [--systems 15] [--out report.json]
 
     Options for generate, validate, benchmark (--module galaxy) and topology (defaults shown):
       --seed 42 --systems 500 --shape spiral --spacing 12 --radius 1000
@@ -142,6 +143,52 @@ try
         var cJson = JsonSerializer.Serialize(combatReport, jsonOptions);
         if (output == "") Console.WriteLine(cJson);
         else { File.WriteAllText(output, cJson); Console.WriteLine($"Wrote {output}"); }
+        return 0;
+    }
+
+    if (args[0] == "campaign")
+    {
+        int seed = Number("seed", 42);
+        int ticks = Number("ticks", 120);
+        int systems = Number("systems", 15);
+        CheckRemaining();
+        if (ticks is <1 or >10000) throw new ArgumentException("--ticks must be 1..10000.");
+
+        long start = Stopwatch.GetTimestamp();
+        var camp = CampaignEngine.StartNew(seed, systems, hardCap: 18);
+        for (int i = 0; i < ticks / 2; i++) CampaignEngine.Step(camp);
+
+        // Exercise a live tactical encounter and resolve back into the campaign
+        var enc = CampaignEngine.StartEncounter(camp, "CLI campaign ambush", raiderCount: 2);
+        CombatEngine.Run(enc, 900);
+        var (encResult, encSummary) = CampaignEngine.ResolveEncounter(camp);
+
+        for (int i = 0; i < ticks - ticks / 2; i++) CampaignEngine.Step(camp);
+        PersistenceChecks.Validate(camp.World);
+        double elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+
+        var campReport = new
+        {
+            camp.Seed,
+            camp.Dossier,
+            camp.World.Tick,
+            camp.World.CurrentYear,
+            EncounterResult = encResult,
+            EncounterSummary = encSummary,
+            camp.EncountersWon,
+            camp.EncountersFled,
+            camp.BountiesEarned,
+            camp.SuccessionsSurvived,
+            IntelKnownSystems = camp.KnownIntel.Count,
+            PlayerCredits = PlayerActions.GetPlayerFirm(camp.World.Economy).Credits,
+            ActiveCharacters = camp.World.ActiveCharacters.Count,
+            camp.World.HardCap,
+            MoneyConserved = (camp.World.Economy.LaborPoolCredits + camp.World.Economy.Firms.Sum(f => f.Credits)) == camp.World.Economy.InitialTotalCredits,
+            ElapsedMs = Math.Round(elapsedMs, 3)
+        };
+        var campJson = JsonSerializer.Serialize(campReport, jsonOptions);
+        if (output == "") Console.WriteLine(campJson);
+        else { File.WriteAllText(output, campJson); Console.WriteLine($"Wrote {output}"); }
         return 0;
     }
 

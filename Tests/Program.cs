@@ -733,4 +733,73 @@ Test("P5 versioned save and reload mid-crisis preserves exact deterministic cont
     finally { if(File.Exists(path)) File.Delete(path); }
 });
 
+// P6 Unified Campaign Vertical Slice tests
+Test("P6 Hand of Fate deterministic start, Fog of War intel aging and live economy integration",()=>{
+    var c1=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    var c2=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    Assert(c1.Dossier==c2.Dossier,"Hand of Fate dossier should be deterministic");
+    Assert(c1.World.ActiveCharacters.Count<=18);
+    int startSys=c1.World.Economy.Player!.CurrentSystemId;
+    Assert(CampaignEngine.IntelAge(c1,startSys)==0,"Starting system intel should be LIVE");
+    int otherSys=c1.World.Economy.Map.Systems.First(x=>x.Id!=startSys).Id;
+    Assert(CampaignEngine.IntelAge(c1,otherSys)==-1,"Unvisited system should be UNEXPLORED");
+
+    // Jump to a neighbor, step 10 ticks, verify old system intel ages while current stays LIVE
+    var nb=c1.World.Economy.Map.Lanes.First(l=>l.A==startSys || l.B==startSys);
+    int target=nb.A==startSys ? nb.B : nb.A;
+    Assert(PlayerActions.JumpToSystem(c1.World.Economy,target).Ok);
+    CampaignEngine.RefreshLocalIntel(c1);
+    for(int i=0;i<10;i++) CampaignEngine.Step(c1);
+    Assert(CampaignEngine.IntelAge(c1,target)==0,"Current system intel should stay LIVE");
+    Assert(CampaignEngine.IntelAge(c1,startSys)>=10,"Previous system intel should age");
+    PersistenceChecks.Validate(c1.World);
+});
+
+Test("P6 live combat encounter victory awards conserved bounty, clears blockade and logs history",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    int sysId=camp.World.Economy.Player!.CurrentSystemId;
+    var lane=camp.World.Economy.Map.Lanes.First(l=>l.A==sysId || l.B==sysId);
+    Simulator.AddDisruption(camp.World.Economy,lane.A,lane.B,camp.World.Economy.Tick,null,"Raider blockade");
+    long creditsBefore=PlayerActions.GetPlayerFirm(camp.World.Economy).Credits;
+
+    var battle=CampaignEngine.StartEncounter(camp,"Blockade engagement",raiderCount:2);
+    CombatEngine.Run(battle,900);
+    var (res,summary)=CampaignEngine.ResolveEncounter(camp);
+    Assert(res=="Victory",$"Expected Victory against 2 raiders, got {res}: {summary}");
+    Assert(camp.EncountersWon==1 && camp.BountiesEarned>0);
+    Assert(PlayerActions.GetPlayerFirm(camp.World.Economy).Credits>creditsBefore);
+    Assert(!Pathfinding.IsLaneDisrupted(camp.World.Economy,lane.A,lane.B),"Victory should clear system blockade");
+    PersistenceChecks.Validate(camp.World);
+});
+
+Test("P6 captain succession handoff preserves persistent galaxy and archives fallen captain",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    int oldCharId=camp.PlayerCharacterId;
+    string oldName=camp.Dossier.CaptainName;
+    CampaignEngine.TriggerSuccession(camp,"Lost in frontier ambush");
+    Assert(camp.SuccessionsSurvived==1);
+    Assert(camp.PlayerCharacterId!=oldCharId && camp.Dossier.CaptainName!=oldName);
+    Assert(camp.World.ArchivedCharacters.Any(a=>a.Id==oldCharId));
+    PersistenceChecks.Validate(camp.World);
+});
+
+Test("P6 full unified campaign Save and Reload preserves exact state and conservation",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    for(int i=0;i<25;i++) CampaignEngine.Step(camp);
+    string path=TempFile();
+    try
+    {
+        CampaignEngine.Save(camp,path);
+        var loaded=CampaignEngine.Load(path);
+        Assert(loaded.Dossier==camp.Dossier);
+        Assert(loaded.World.Tick==camp.World.Tick);
+        Assert(loaded.KnownIntel.Count==camp.KnownIntel.Count);
+        for(int i=0;i<30;i++) { CampaignEngine.Step(camp); CampaignEngine.Step(loaded); }
+        Assert(camp.World.Economy.TotalDeliveries==loaded.World.Economy.TotalDeliveries);
+        Assert(camp.World.ActiveCharacters.Count==loaded.World.ActiveCharacters.Count);
+        PersistenceChecks.Validate(loaded.World);
+    }
+    finally { if(File.Exists(path)) File.Delete(path); }
+});
+
 Console.WriteLine($"{passed} tests passed");
