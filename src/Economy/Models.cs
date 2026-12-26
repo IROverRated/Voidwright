@@ -74,6 +74,7 @@ public sealed class Station
     public Dictionary<Commodity, int> ReservedIn { get; } = new();
     public long ReservedCash { get; set; }
     public List<ProductionRule> Production { get; } = new();
+    public List<string> InstalledModules { get; } = new();
     public List<DemandRule> Demands { get; } = new();
     public List<MarketQuote> Quotes { get; } = new();
 

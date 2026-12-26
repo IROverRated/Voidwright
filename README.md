@@ -31,7 +31,7 @@ Double-click **Galaxy Lab.cmd** on Windows. The launcher builds the C# projects 
 
 The CLI and tests only require .NET 10. The viewer uses Godot 4.8 .NET. The local Windows setup uses ../../../Tools/dotnet-10.0.405 and ../../../Tools/Godot_v4.8-stable_mono_win64 with an offline NuGet feed in ../../../Tools/Voidwright-cache/profile/NuGet (and falls back to ../../Tools). If relocating the source separately, install the SDK and put Godot .NET on PATH as godot with its SDK packages available to NuGet. The launcher resolves relative output paths from this folder and overwrites the named output. Omit --out for JSON on standard output. Failures return nonzero.
 
-## P2 · Headless Economy (`Economy/`)
+## P2 · Headless Economy (`src/Economy/`)
 
 Engine-independent C# economic simulation built directly on `Galaxy` maps:
 - **Closed-loop double-entry conservation**: Integer credits conserve `InitialTotalCredits` across all firms and the `LaborPool` on every tick; physical mass balance reconciles every unit of `Ore`, `Metal`, `Fuel`, `RareOre`, `Electronics`, `HullParts`, and `Supplies` across stations, cargo holds, fuel tanks, extraction, recipes, consumption, and transit losses (`EconomyChecks.Reconcile`).
@@ -48,7 +48,7 @@ Engine-independent C# economic simulation built directly on `Galaxy` maps:
 
 ## Regression workflow
 
-Tests is a dependency-free executable (126 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
+Tests is a dependency-free executable (128 tests). Run `test` after changes, then `validate` shapes/presets and `smoke` for Godot integration. Validate starts at `--seed`, reports the first failing seed and checks pairwise separation, bounds, IDs, orbital ordering, deposits, lane uniqueness, distance caps, reachability and same-runtime JSON replay. Repeat that seed with `generate`. The renderer uses the same `Galaxy` project as `Cli`.
 
 `Reports` contains initial v1 runs for seeds 42–1041 per shape, a 100-star snapshot (`Reports/example.json`, verified for v1 migration) and Release timings. Benchmark uses five warmups and repeats one seed, comparing median, nearest-rank p95, current-thread managed allocations and raw samples on the same machine (excluding startup, validation, JSON and drawing).
 

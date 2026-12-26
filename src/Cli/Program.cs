@@ -11,7 +11,7 @@ var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 if (args.Length == 0 || args[0] is "--help" or "help")
 {
     Console.WriteLine($"""
-    Voidwright | Galaxy Lab 0.4 + P2 Economy + P4 Combat + P5 Autonomy | snapshot v{Map.CurrentVersion}
+    Voidwright | Galaxy Lab 0.4 + P2 Economy + P4 Combat + P5 Autonomy + P6 Campaign + P7 Enterprise | snapshot v{Map.CurrentVersion}
     generate  [--out map.json]
     validate  [--seeds 100] [--out report.json]
     benchmark [--module galaxy|economy|combat] [--runs 25] [--out report.json]

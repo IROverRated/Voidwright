@@ -26,12 +26,29 @@ dotnet build tests/Tests -c Release -v quiet 1>&2 || goto finish
 dotnet tests\Tests\bin\Release\net10.0\Tests.dll
 goto finish
 :viewer
-dotnet build src/Viewer -v quiet 1>&2 || goto finish
+pushd src\Viewer || goto finish
+dotnet build -v quiet 1>&2
+set "BUILD_RESULT=%ERRORLEVEL%"
+popd
+if not "%BUILD_RESULT%"=="0" goto finish
 if /i "%~1"=="smoke" goto smoke
 "%GODOT%" --path src/Viewer
 goto finish
 :smoke
-"%GODOT%" --headless --path src/Viewer --quit-after 4 -- --smoke
+set "SMOKE_LOG=%TEMP%\voidwright-smoke-%RANDOM%-%RANDOM%.log"
+"%GODOT%" --headless --path src/Viewer --quit-after 4 -- --smoke > "%SMOKE_LOG%" 2>&1
+set "GODOT_RESULT=%ERRORLEVEL%"
+if not "%GODOT_RESULT%"=="0" goto smoke_fail
+findstr /C:"Atlas OK" "%SMOKE_LOG%" >nul || goto smoke_fail
+findstr /C:"ERROR:" "%SMOKE_LOG%" >nul && goto smoke_fail
+findstr /C:"SCRIPT ERROR:" "%SMOKE_LOG%" >nul && goto smoke_fail
+findstr /C:"Atlas OK" "%SMOKE_LOG%"
+del "%SMOKE_LOG%" >nul 2>&1
+exit /b 0
+:smoke_fail
+type "%SMOKE_LOG%"
+del "%SMOKE_LOG%" >nul 2>&1
+exit /b 1
 :finish
 set "RESULT=%ERRORLEVEL%"
 popd

@@ -10,20 +10,20 @@
 
 - For a multi-agent assignment, designate one integrator. Record the base commit, deliverable, file ownership, shared contracts and acceptance checks in the task handoff. Assign each writable path to one worker at a time.
 - Use a separate branch and checkout for each concurrent writer. From the main checkout, a sibling such as `git worktree add -b task/<slug> ../Voidwright-<slug> <base-sha>` preserves the launcher's relative tools path. Substitute real values and check for existing branches and directories first. Reuse an assigned checkout.
-- Agree on changes to `Settings`, `Star`, `Lane`, `Map`, CLI JSON and generator version before splitting dependent work. Assign one owner for shared files such as `Tests/Program.cs`, `voidwright.cmd` and design documents. Reviewers inspect the specified commit without editing it.
+- Agree on changes to `Settings`, `Star`, `Lane`, `Map`, CLI JSON and generator version before splitting dependent work. Assign one owner for shared files such as `tests/Tests/Program.cs`, `voidwright.cmd` and design documents. Reviewers inspect the specified commit without editing it.
 - Keep build directories isolated. Use unique temporary report names outside tracked baselines. Run timing comparisons without concurrent benchmarks or heavy builds.
 - Return branch, base and resulting commit or uncommitted state, touched paths, commands, outcomes and unresolved dependencies. The integrator checks the combined diff and reruns affected checks after integration. Follow the task's authority for commits, pushes, PRs, merges and cleanup.
 
 ## Preserve project boundaries
 
-- Keep `Galaxy/` pure C# on .NET 10. Use double-precision X/Y world coordinates. Keep Godot types, camera transforms and display precision in `Viewer/` (Godot 4.8 .NET).
-- Use the shared generator from `Cli/` and `Viewer/`. Keep CLI JSON on stdout when no output path is supplied and diagnostics on stderr. Return nonzero on invalid input.
-- Preserve deterministic random streams, stable IDs, canonical lane order, minimum separation and connected routes. Bound retries and explain infeasible settings. For intentional output changes, review the version in `Galaxy/Generator.cs`, validation in `Galaxy/Checks.cs`, known-seed fixtures and documentation together. Investigate fixture drift before updating expectations.
+- Keep `src/Galaxy/` pure C# on .NET 10. Use double-precision X/Y world coordinates. Keep Godot types, camera transforms and display precision in `src/Viewer/` (Godot 4.8 .NET).
+- Use the shared generator from `src/Cli/` and `src/Viewer/`. Keep CLI JSON on stdout when no output path is supplied and diagnostics on stderr. Return nonzero on invalid input.
+- Preserve deterministic random streams, stable IDs, canonical lane order, minimum separation and connected routes. Bound retries and explain infeasible settings. For intentional output changes, review the version in `src/Galaxy/Generator.cs`, validation in `src/Galaxy/Checks.cs`, known-seed fixtures and documentation together. Investigate fixture drift before updating expectations.
 - Keep SDKs, editor binaries, caches, local profiles and credentials outside the public repository. Use `voidwright.cmd` from the checkout root. The Windows layout resolves tools under `../../../Tools` (or `../../Tools`). Keep `Reports/` as reference data unless refreshing baselines is in scope.
 
 ## Verify changes
 
-- For C# changes run `.\voidwright.cmd test`. Cover regressions in the dependency-free executable under `Tests/`.
+- For C# changes run `.\voidwright.cmd test`. Cover regressions in the dependency-free executable under `tests/Tests/`.
 - For generation changes run both `.\voidwright.cmd validate --shape spiral --systems 100 --seeds 1000` and `.\voidwright.cmd validate --shape ellipse --systems 100 --seeds 1000`. Report failing settings and seed. Check CLI changes with valid and invalid commands and inspect their output and exit codes.
 - For viewer or shared generator changes run `.\voidwright.cmd smoke` and confirm the `Atlas OK` line. For visual changes inspect `.\voidwright.cmd viewer` interactively or disclose that visual checks remain outstanding.
 - For performance claims compare `.\voidwright.cmd benchmark --module galaxy --systems 1000 --seed 42 --runs 25` before and after on the same host. Report median, p95 and allocations. Distinguish generation time from validation, rendering and startup.

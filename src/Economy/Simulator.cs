@@ -93,6 +93,21 @@ public static class Simulator
             world.InterceptedShipments++;
             world.Events.Add(new SimEvent(world.Tick, "Interception", $"{h.Name} lost {lost} {kind} ({reason})."));
         }
+        else if (h.ActiveContract != null && !h.ActiveContract.PickedUp)
+        {
+            // Intercepted before loading: release the unpicked contract's reservations
+            // so the shipment does not linger as a phantom promise.
+            var c = h.ActiveContract;
+            var src = world.GetStation(c.SourceStationId);
+            var dest = world.GetStation(c.DestStationId);
+            src.ReservedOut[c.Commodity] = Math.Max(0, src.GetReservedOut(c.Commodity) - c.Quantity);
+            dest.ReservedIn[c.Commodity] = Math.Max(0, dest.GetReservedIn(c.Commodity) - c.Quantity);
+            dest.ReservedCash = Math.Max(0, dest.ReservedCash - c.DestReservedCash);
+            h.ActiveContract = null;
+            h.State = HaulerState.Idle;
+            h.RecordDecision(world.Tick, $"Intercepted ({reason}) before loading; contract cancelled.");
+            world.Events.Add(new SimEvent(world.Tick, "Interception", $"{h.Name} intercepted before loading ({reason})."));
+        }
         return lost;
     }
 
@@ -532,7 +547,7 @@ public static class Simulator
             if (move == MoveStatus.Blocked)
             {
                 var reroute = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, src.SystemId);
-                if (reroute != null)
+                if (reroute != null && EstimateFuel(world, reroute.TotalDistance) <= h.Fuel)
                 {
                     c.Route = reroute.Systems;
                     c.RouteStep = 0;
@@ -571,7 +586,7 @@ public static class Simulator
             if (move == MoveStatus.Blocked)
             {
                 var reroute = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, dst.SystemId);
-                if (reroute != null)
+                if (reroute != null && EstimateFuel(world, reroute.TotalDistance) <= h.Fuel)
                 {
                     c.Route = reroute.Systems;
                     c.RouteStep = 0;
@@ -634,11 +649,11 @@ public static class Simulator
         h.State = HaulerState.HeadingToDropoff;
 
         var leg2 = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, dst.SystemId);
-        if (leg2 == null)
+        if (leg2 == null || EstimateFuel(world, leg2.TotalDistance) > h.Fuel)
         {
             c.Route = [];
             h.BlockedTicks++;
-            h.RecordDecision(world.Tick, $"Loaded {actual} {c.Commodity}, but route to {dst.Name} is disrupted. Holding.");
+            h.RecordDecision(world.Tick, $"Loaded {actual} {c.Commodity}, but route to {dst.Name} is disrupted or unaffordable on fuel. Holding.");
             return;
         }
         c.Route = leg2.Systems;
@@ -655,14 +670,21 @@ public static class Simulator
         var c = h.ActiveContract!;
         var dst = world.GetStation(c.DestStationId);
 
-        dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - c.Quantity);
-        dst.ReservedCash = Math.Max(0, dst.ReservedCash - c.DestReservedCash);
-
+        // Pay escrow first, before releasing reservations or clearing cargo, so a
+        // failed transfer holds the delivery instead of corrupting state mid-Step.
         if (dst.OwnerFirmId != h.OwnerFirmId)
         {
             bool paid = TryTransfer(world, dst.OwnerFirmId, h.OwnerFirmId, c.DestReservedCash, $"{h.Name} delivered {c.Quantity} {c.Commodity} to {dst.Name}");
-            if (!paid) throw new InvalidDataException($"Escrow violation on delivery to {dst.Name}.");
+            if (!paid)
+            {
+                h.BlockedTicks++;
+                h.RecordDecision(world.Tick, $"Delivery to {dst.Name} held: escrow payment failed; cargo and reservations retained.");
+                return;
+            }
         }
+
+        dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - c.Quantity);
+        dst.ReservedCash = Math.Max(0, dst.ReservedCash - c.DestReservedCash);
 
         dst.Stock[c.Commodity] = dst.GetStock(c.Commodity) + h.CargoQty;
         int delivered = h.CargoQty;
@@ -705,6 +727,11 @@ public static class Simulator
             if (Pathfinding.IsLaneDisrupted(world, fromSys, toSys)) return MoveStatus.Blocked;
 
             double legLen = Math.Max(1.0, Pathfinding.Distance(world.Map, fromSys, toSys));
+            // Never start (or continue) a leg the remaining fuel cannot complete:
+            // hold instead of burning the tank dry mid-leg and arriving anyway.
+            int remainingBurn = (int)Math.Floor(legLen * world.FuelUnitsPerDistance)
+                - (int)Math.Floor(c.LegProgress * world.FuelUnitsPerDistance);
+            if (h.Fuel < remainingBurn) return MoveStatus.Blocked;
             double need = legLen - c.LegProgress;
             double stepDist = Math.Min(remainingSpeed, need);
 

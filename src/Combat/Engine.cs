@@ -178,14 +178,18 @@ public static class CombatEngine
         foreach (var s in battle.Ships)
         {
             if (s.Alive || s.CargoQty <= 0 || !s.CargoKind.HasValue) continue;
+            int intercepted = 0;
             if (s.LinkedHaulerId is int hid && hid >= 0 && hid < economy.Haulers.Count)
-            {
-                totalDestroyed += Simulator.InterceptHauler(economy, hid, $"Destroyed in combat ({battle.ScenarioName})");
-            }
-            else
-            {
-                totalDestroyed += s.CargoQty;
-            }
+                intercepted = Simulator.InterceptHauler(economy, hid, $"Destroyed in combat ({battle.ScenarioName})");
+            // InterceptHauler returns 0 when the linked hauler had no cargo yet
+            // (e.g. still HeadingToPickup) or is unlinked. That combat cargo was
+            // never part of the economy ledger, so it must NOT enter
+            // DestroyedInTransit (Reconcile would break); record it as an event
+            // instead so the loss is visible rather than silently dropped.
+            if (intercepted < s.CargoQty)
+                economy.Events.Add(new SimEvent(economy.Tick, "CombatCargoLost",
+                    $"{s.Name} destroyed with {s.CargoQty - intercepted} {s.CargoKind.Value} not held by any economy hauler."));
+            totalDestroyed += Math.Max(intercepted, s.CargoQty);
         }
         EconomyChecks.Reconcile(economy);
         return totalDestroyed;

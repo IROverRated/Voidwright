@@ -158,6 +158,8 @@ public static class EnterpriseActions
         if (!Simulator.TryTransfer(econ, p.FirmId, EconomyWorld.LaborPoolAccountId, cost, $"Station module {moduleKind} at {st.Name}"))
             return (false, "Credit transfer failed.");
 
+        st.InstalledModules.Add(moduleKind);
+
         if (moduleKind == "storage")
         {
             foreach (var key in st.Capacity.Keys.ToArray())
@@ -232,7 +234,7 @@ public static class EnterpriseActions
         var ownedHaulers = econ.Haulers.Where(h => h.OwnerFirmId == p.FirmId).ToArray();
         var ownedStations = econ.Stations.Where(st => st.OwnerFirmId == p.FirmId).ToArray();
         var ownedPatrols = state.World.DelegatedFleets.Where(f => f.FirmId == p.FirmId).ToArray();
-        int modules = ownedStations.Sum(st => st.Capacity.Values.Any(v => v > 200) ? 1 : 0);
+        int modules = ownedStations.Sum(st => st.InstalledModules.Count);
         return new EnterpriseSummary(
             FirmCredits: econ.GetFirm(p.FirmId).Credits,
             OwnedFreighters: ownedHaulers.Length,

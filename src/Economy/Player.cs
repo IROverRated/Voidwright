@@ -270,7 +270,8 @@ public static class PlayerActions
         if (qty <= 0) return (false, $"Insufficient credits for Fuel ({price} cr/u).");
 
         long total = (long)qty * price;
-        Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, total, $"{p.ShipName} refueled {qty} at {st.Name}");
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, total, $"{p.ShipName} refueled {qty} at {st.Name}"))
+            return (false, "Credit transfer failed.");
         st.Stock[Commodity.Fuel] = st.GetStock(Commodity.Fuel) - qty;
         p.Fuel += qty;
         Pricing.RefreshQuotes(world);
@@ -346,7 +347,8 @@ public static class PlayerActions
             return (false, $"Need {upgrade.Cost} cr for {upgrade.Name} (have {playerFirm.Credits} cr).");
 
         var st = world.GetStation(p.DockedStationId.Value);
-        Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, upgrade.Cost, $"{p.ShipName} refit: {upgrade.Name}");
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, upgrade.Cost, $"{p.ShipName} refit: {upgrade.Name}"))
+            return (false, "Credit transfer failed.");
 
         switch (slot)
         {

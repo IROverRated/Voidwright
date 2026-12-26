@@ -484,6 +484,25 @@ Test("P2 fuel starvation strands hauler with clear diagnostic and recovers on fu
     Assert(h.Fuel>0,"Hauler did not refuel");
 });
 
+Test("P2 hauler with empty tank holds on next leg instead of travelling on fumes",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    for(int t=0;t<80 && w.Haulers[0].CargoQty==0;t++) Simulator.Step(w);
+    var h=w.Haulers[0];
+    Assert(h.CargoQty>0 && h.State==HaulerState.HeadingToDropoff,$"Expected loaded hauler heading to dropoff, got {h.State} cargo={h.CargoQty}");
+    int sysBefore=h.CurrentSystemId;
+    int fuelBefore=h.Fuel;
+    h.Fuel=0;
+    w.Inventory.ConsumedByDemand[Commodity.Fuel]+=fuelBefore;
+    EconomyChecks.Reconcile(w);
+    Simulator.Step(w);
+    EconomyChecks.Reconcile(w);
+    Assert(h.Fuel==0,"Hauler should not burn fuel it does not have");
+    Assert(h.CurrentSystemId==sysBefore,$"Hauler moved on empty tank: {sysBefore} -> {h.CurrentSystemId}");
+    Assert(h.CargoQty>0 && h.ActiveContract!=null,"Cargo/contract should be retained while holding");
+    Assert(h.State==HaulerState.HeadingToDropoff,$"Expected hold in HeadingToDropoff, got {h.State}");
+    Assert(h.BlockedTicks>0,"Expected blocked tick while fuel-starved mid-voyage");
+});
+
 // P3 First Playable Voyage tests
 Test("P3 complete playable voyage: jump, buy, deliver, refuel and refit with exact ledger conservation",()=>{
     var w=Scenarios.MinimalCycle(42);
@@ -631,6 +650,27 @@ Test("P4 combat losses hand off destroyed cargo back to EconomyWorld with exact 
     Assert(lost==expectedCargo,$"Expected {expectedCargo} cargo lost in economy, got {lost}");
     Assert(econ.Inventory.DestroyedInTransit[expectedKind]==expectedCargo);
     Assert(econ.Haulers[0].CargoQty==0);
+    EconomyChecks.Reconcile(econ);
+});
+
+Test("P4 combat handoff accounts cargo when linked hauler has not loaded yet and when unlinked",()=>{
+    var econ=Scenarios.MinimalCycle(42);
+    for(int t=0;t<200 && econ.Haulers[0].State!=HaulerState.HeadingToPickup;t++) Simulator.Step(econ);
+    var h=econ.Haulers[0];
+    Assert(h.ActiveContract!=null && !h.ActiveContract.PickedUp && h.CargoQty==0,$"Expected unpicked contract with empty hold, got {h.State} cargo={h.CargoQty}");
+    var battle=new CombatWorld{ ScenarioName="handoff-unpicked", Mode=CombatMode.Arena, Seed=11, RngState=11 };
+    var linked=CombatEngine.SpawnShip(battle,"MV Kestrel-1",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,linkedHaulerId:0,cargoKind:Commodity.Ore,cargoQty:7);
+    var unlinked=CombatEngine.SpawnShip(battle,"MV Stray",0,"kestrel_freighter",0,80,0,FleetOrder.Hold,cargoKind:Commodity.Metal,cargoQty:5);
+    CombatEngine.SpawnShip(battle,"R1",1,"raider_corvette",120,0,Math.PI);
+    CombatEngine.SpawnShip(battle,"R2",1,"raider_corvette",120,60,Math.PI);
+    CombatEngine.SpawnShip(battle,"R3",1,"raider_corvette",120,-60,Math.PI);
+    CombatEngine.Run(battle,500);
+    Assert(!linked.Alive && !unlinked.Alive,"Both freighters should be destroyed");
+    int lost=CombatEngine.ApplyOutcomeToEconomy(battle,econ);
+    Assert(lost==12,$"Expected 12 cargo lost in economy, got {lost}");
+    Assert(econ.Events.Count(e=>e.Kind=="CombatCargoLost")==2,"Unaccounted combat cargo should be recorded as events, not silently dropped");
+    Assert(econ.Inventory.DestroyedInTransit[Commodity.Ore]==0 && econ.Inventory.DestroyedInTransit[Commodity.Metal]==0,"Phantom combat cargo must not enter the economy ledger");
+    Assert(h.ActiveContract==null && h.State==HaulerState.Idle,"Unpicked contract should be released on interception");
     EconomyChecks.Reconcile(econ);
 });
 
@@ -828,6 +868,7 @@ Test("P7 player commissions autonomous freighter, builds modular mine and patrol
     PersistenceChecks.Validate(camp.World);
 
     var sum=EnterpriseActions.GetSummary(camp);
+    Assert(sum.ModulesInstalled==2,$"Expected 2 installed modules (storage+production), got {sum.ModulesInstalled}");
     Assert(sum.OwnedFreighters==1 && sum.FreighterDeliveries>0,$"Player freighter should complete deliveries, got {sum.FreighterDeliveries}");
     Assert(sum.OwnedStations==1 && st.Production[0].CyclesCompleted>10,"Player mine should extract Ore");
     Assert(sum.OwnedPatrols==1 && !Pathfinding.IsLaneDisrupted(camp.World.Economy,lane.A,lane.B));
