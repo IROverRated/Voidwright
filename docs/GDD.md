@@ -1,5 +1,5 @@
 # Voidwright — Game Design Document
-Human space civilisation sandbox · v0.4 · Pre-production · 26 December 2026
+Human space civilisation sandbox · v0.5 · Prototype baseline (P1–P5) · 26 December 2026
 
 A captain approaches a familiar refinery. Tankers are queuing outside the docks, a patrol is turning traffic away and the price of fuel has tripled. The captain can sell their reserve, escort a delivery, investigate the blockade or simply leave. Whatever they choose, the refinery still needs fuel tomorrow.
 
@@ -14,7 +14,7 @@ Build a top-down 2D space sandbox in which a person can fly one ship for a lifet
 - Generate circumstances, handcraft visual components and let events emerge from the interaction of people and institutions. Keep the immediate activity enjoyable even when the player ignores the wider simulation.
 
 ### Current scope
-Galaxy Lab is a working development tool. It can generate and display connected 2D star maps. The opening refinery encounter illustrates the intended game. No playable ship, live market, population, historical simulation or combat exists yet. Section 13 records the implementation baseline and its limits.
+All five initial prototype harnesses (P1–P5) are implemented across engine-independent C# libraries (`Galaxy/`, `Economy/`, `Combat/`, `Persistence/`), the headless CLI (`Cli/`), 120 regression tests (`Tests/`), and a five-mode Godot workbench (`Lab`, `Obs`, `Voyage`, `Combat`, `World`). Final handcrafted art assets, full campaign integration, and Section 12 decision lock-ins remain ahead. Section 13 records the current implementation baseline and its limits.
 
 ### Design references
 - Starsector informs the close tactical view, ship fitting, combat decisions and exploration.
@@ -323,7 +323,7 @@ No Rust dependency is required. The initial toolchain uses executable tests and 
 Inspect an entity’s inventory, accounts, relationships, orders, knowledge and decision history. Pause, step, accelerate, reproduce a seed, inject a shortage and trace recovery. Keep omniscient developer views separate from player intelligence.
 
 ### Long-run simulation experiments
-Future headless commands could advance a chosen number of years and export economic reports. Run alternate policies against the same initial world, ranging from short commodity shocks to centuries of history. Compare survival, freight availability, wealth concentration, domination by a single faction and recovery after disruption. Record simulation speed as well as the economic outcome. The current CLI does not implement simulate.
+Headless CLI commands (`simulate`, `combat`, `autonomy`) advance worlds and export JSON economic, combat and persistence reports. Run alternate policies against the same initial world, ranging from short commodity shocks and blockades to multi-year autonomous histories. Compare survival, freight availability, wealth concentration, domination by a single faction and recovery after disruption. Record simulation speed alongside conservation and economic outcomes.
 
 Try different ratios of battle duration, trading journeys, production, construction, ageing and historical time. Compare a 100-hour playthrough spanning a few years, one lifetime or several generations. There is no selected ratio. Check that a firefight does not consume implausible portions of a career and that a change to route length does not silently collapse supply.
 
@@ -359,7 +359,7 @@ A proposed small test would use 10 systems, 3 factions, 10 firms, 20 goods, 50 s
 Other early scale examples included 12–25 major factions, 50–200 minor factions, 5,000–20,000 stations, 500–2,000 colonies, 100–300 commodities, 15–25 ship classes and 100–200 hulls. The optional background tier might hold 100,000–1,000,000 lightweight identities. Statistical and archived populations have separate storage costs. These ranges are independent experiments and do not constitute one required workload.
 
 ## 12 / Decision and deferral register
-Version 0.4 (26 December 2026) restores design detail and records the verified Galaxy Lab and CI baseline. Version 0.3 adopts Godot .NET, C# and fully 2D space. Version 0.2 established the name and personal scope. Keep this register with the design. When a decision changes, record the date, evidence, affected systems and replacement decision.
+Version 0.5 (26 December 2026) records completion of Galaxy Lab 0.2–0.4 and the P2–P5 prototype harnesses (economy, observatory, playable voyage, combat comparison and persistence/autonomy) plus the nested `Voidwright-main` repository layout. Version 0.4 (26 December 2026) restored design detail and recorded the initial Galaxy Lab 0.1 and CI baseline. Version 0.3 adopted Godot .NET, C# and fully 2D space. Version 0.2 established the name and personal scope. Keep this register with the design. When a decision changes, record the date, evidence, affected systems and replacement decision.
 
 ### Revisit during prototyping
 - D01 · Space and combat — retain Option C provisionally. Decide after the convoy comparison in section 09.
@@ -386,14 +386,14 @@ Version 0.4 (26 December 2026) restores design detail and records the verified G
 - D18 · Persistence — test save and reload across generator versions, active journeys and changing ownership. Exported JSON alone does not meet this requirement.
 
 ### Next review
-Review generated routes for strategic variety and use the first cargo run to review pacing. Leave the combat decision open until both approaches can be played.
+Playtest all five live modes (`Lab`, `Obs`, `Voyage`, `Combat`, `World`) to settle D01 (Option C Continuous + Strategic Zoom vs Option A Arena), D02/D03 (scale and time ratios), D04 (active character ceiling and vacancy delay), D05 (travel model defaults) and begin handcrafted art asset integration.
 
-## 13 / Galaxy Lab implementation record
-This snapshot describes the public IROverRated/Voidwright repository at Galaxy Lab 0.4 on 26 December 2026. The design document version, prototype release and map format are independent.
+## 13 / Galaxy Lab & prototype implementation record
+This snapshot describes the public IROverRated/Voidwright repository at v0.5 (Galaxy Lab 0.4 + P2–P5 prototypes) on 26 December 2026. The design document version, prototype release and map format are independent.
 
 ### What runs today
-- Galaxy Lab 0.4 uses Godot 4.8 .NET and C# targeting .NET 10. Galaxy/ contains engine-independent placement, routing, topology analysis, stellar/orbital catalogue, regional resource fields, presets, snapshot IO and validation checks. Cli/ and Viewer/ read the same model. Tests/ is a standalone regression executable (99 tests). Reports/ holds local reference data. No game simulation assemblies are required yet.
-- Launch Galaxy Lab.cmd on Windows. Choose from eight presets (`classic`, `islands`, `rift`, `bar`, `halo`, `cloud`, `frontier`, `archipelago`) or edit geometry, cluster, void, travel routing and resource settings directly. Wheel zooms around the cursor, right-drag pans, left-click opens the right-hand **System Viewer** with a 2D orbital diagram (habitable zone band, multi-star cores, planets, belts and moons) and per-body deposit readout. Switch overlays (density, metals, hydrogen, rare minerals, organics, betweenness centrality and topology bridges/chokepoints/dead ends), toggle lanes and regions, fit the map, or load and save JSON snapshots (v3, with v1 and v2 import). The headless smoke test verifies startup, map validity, topology analysis and system selection.
+- Voidwright uses Godot 4.8 .NET and C# targeting .NET 10. Four engine-independent C# libraries — `Galaxy/` (0.1–0.4 generation, routing, topology, catalogue, regional resources, presets, v1/v2/v3 snapshots), `Economy/` (P2 headless economy + P3 player actions), `Combat/` (P4 tactical combat comparison) and `Persistence/` (P5 capped characters, succession, autonomy and versioned Save/Reload) — power both `Cli/` and `Viewer/`. `Tests/` is a standalone regression executable (120 tests). `Reports/` holds local v1 reference data.
+- Launch `Galaxy Lab.cmd` on Windows and switch between five live modes in the top-left switcher: **Lab** (0.1–0.4 galaxy generator, overlays and System Viewer), **Obs** (live Economy Observatory), **Voyage** (P3 playable *Kestrel Light Freighter*), **Combat** (P4 Option C Strategic Zoom vs Option A Arena) and **World** (P5 autonomous sector, succession crisis test, delegated patrols and mid-crisis Save/Reload). The headless smoke test verifies startup and execution across all five modes.
 - Map version 3 stores `StarSystem` positions, deterministic names, `Star[]` records (single/binary/trinary across O/B/A/F/G/K/M/WD/NS/BH with mass, radius, temperature, luminosity, age, metallicity and radiation), `OrbitalBody[]` in strictly non-overlapping AU bands (`molten`, `rocky`, `temperate`, `gas`, `ice`, `belt`, `rogue` with gravity, temperature, atmosphere, water, habitability, moons and local deposits), `SystemResources`, typed `Lanes` (`lane`, `gate`, `local`, `jump`), `Clusters` and `Voids`.
 - Placement uses deterministic SplitMix64 streams with independent streams for placement, cluster/void anchors, system names, stars, orbital bodies, regional resource density fields and routing. Changing shape never relocates clusters/voids or alters stellar/body geometry; changing routing never changes systems/resources; changing `ResourceAbundance` scales deposits without relocating stars or altering lanes.
 - Four routing modes are implemented: `prim` (legacy MST + 2nd-nearest), `delaunay` (X-sorted sweep-line 2D Bowyer–Watson triangulation + Kruskal MST + selective extra chords), `hybrid` (gate backbone + fast local intra-cluster links) and `free` (ranged jump network). Optional `MaxLaneLength` enforces a hard distance cap and rejects disconnected networks unless `AllowDisconnected` is explicitly enabled.
@@ -417,10 +417,17 @@ Agreed — build the headless CLI alongside the generator and automate correctne
 
 ### Reproduce a result
 From the repository root on Windows, use these examples. Change the output filename to preserve earlier exports.
-- .\voidwright.cmd generate --systems 1000 --seed 12345 --out my-map.json
-- .\voidwright.cmd validate --shape spiral --systems 100 --seeds 1000
-- .\voidwright.cmd validate --shape ellipse --systems 100 --seeds 1000
-- .\voidwright.cmd benchmark --module galaxy --systems 1000 --seed 42 --runs 25
+- .\voidwright.cmd generate --preset frontier --systems 1000 --seed 12345 --out my-map.json
+- .\voidwright.cmd topology --preset archipelago --systems 500
+- .\voidwright.cmd inspect --input Reports/example.json
+- .\voidwright.cmd simulate --scenario minimal --ticks 260 --disrupt-tick 80 --restore-tick 160 --trace true
+- .\voidwright.cmd simulate --scenario frontier --ticks 300 --seed 42 --raid-tick 90
+- .\voidwright.cmd combat --scenario convoy --mode continuous --seed 42
+- .\voidwright.cmd autonomy --ticks 300 --cap 18 --crisis-tick 120
+- .\voidwright.cmd validate --shape spiral --routing delaunay --systems 100 --seeds 1000
+- .\voidwright.cmd benchmark --module galaxy --systems 1000 --routing delaunay --seed 42 --runs 25
+- .\voidwright.cmd benchmark --module economy --scenario frontier --ticks 300 --runs 25
+- .\voidwright.cmd benchmark --module combat --ships 120 --ticks 600 --runs 5
 - .\voidwright.cmd test
 - .\voidwright.cmd smoke
 - .\voidwright.cmd viewer
@@ -428,19 +435,20 @@ From the repository root on Windows, use these examples. Change the output filen
 A failed sweep reports the first failing seed. Repeat the same shape, count, arms and spacing with that seed and a single validation iteration. Compare coordinates and lanes before changing any fixture. JSON goes to stdout when no output file is supplied. Invalid CLI input returns a nonzero exit status.
 
 ### Continuous integration
-Voidwright CI runs on pushes to main, pull requests and manual dispatch. One Windows runner executes the regression suite, validates both shapes and benchmarks generation. A separate runner verifies the editor archive, builds the viewer and checks for Atlas OK without engine errors. Public CI uses read-only repository permissions.
+Voidwright CI runs on pushes to main, pull requests and manual dispatch. One Windows runner executes the 120-test regression suite, validates 1,000 seeds per shape across all six shapes plus 500 seeds each for `delaunay`, `frontier` and `archipelago` (7,500 shape/seed combinations), verifies P2 economy conservation (`minimal` disruption/recovery and `frontier` raid), P4 combat comparison, P5 autonomy conservation/caps, and benchmarks galaxy generation. A separate runner verifies the Godot 4.8 .NET archive, builds the viewer and checks for `Atlas OK` across all five modes without engine errors. Public CI uses read-only repository permissions.
 
-Initial run 52009765010 passed both jobs. The baseline includes 25 executable tests and 1,000 seeds per shape (42–1041, 100 systems each). Each sweep checks replay, IDs, geometry, bounds, lane validity and connected routes. It covers 2,000 shape and seed combinations across 1,000 distinct seeds.
+Historical v0.1 run 52009765010 established the original 25-test / 2,000-seed baseline.
 
-### Initial generation measurements
-Each Release benchmark repeats spiral seed 42 after five warmups. The 25 measured runs exclude startup, validation, file output and rendering. The following lines give local median and p95, hosted median and p95, then hosted mean allocated bytes per generation on the current thread.
-- 100 systems — local 0.12 / 0.18 ms, hosted 0.1525 / 0.2156 ms, 50,368 bytes.
-- 1,000 systems — local 3.69 / 5.05 ms, hosted 5.0467 / 5.6731 ms, 491,736 bytes.
-- 10,000 systems — local 267.32 / 284.51 ms, hosted 280.3468 / 289.3888 ms, 4,838,160 bytes.
+### Generation & simulation measurements
+Each Release galaxy benchmark repeats spiral seed 42 after five warmups (25 measured runs excluding startup, validation, file output and rendering):
+- v0.1 baseline (dense Prim, illustrative attributes) — 100 systems: local 0.12 / 0.18 ms (hosted 0.1525 / 0.2156 ms, 50,368 B); 1,000 systems: local 3.69 / 5.05 ms (hosted 5.0467 / 5.6731 ms, 491,736 B); 10,000 systems: local 267.32 / 284.51 ms (hosted 280.3468 / 289.3888 ms, 4,838,160 B).
+- v0.4 / v0.5 current (full multi-star, orbital body & regional resource catalogues) — 1,000 systems `prim`: local 6.97 / 9.64 ms (1.70 MB); 1,000 systems `delaunay`: local 6.81 / 14.26 ms (2.03 MB); 10,000 systems `delaunay`: local 85.05 / 96.54 ms (over 3× faster than v0.1 dense Prim).
+- P2 Economy (`frontier`, 15 systems, 300 ticks, 25 runs) — local 24.69 ms median (~12,152 ticks/sec).
+- P4 Combat (`skirmish`, continuous 30 Hz) — 45 ships (385 ticks): 20.2 ms; 120 ships (402 ticks): 72.6 ms; 350 ships (400 ticks): 105.6 ms.
 
-The run summary reports timings and allocations. The galaxy-results artifact retains three benchmark JSON files and two validation reports for 30 days. Allocation is distinct from peak memory. Hosted timings are diagnostic. Compare changes on the same machine before claiming a regression.
+The run summary reports timings and allocations. The galaxy-results artifact retains validation, simulation and benchmark JSON files for 30 days. Allocation is distinct from peak memory. Hosted timings are diagnostic. Compare changes on the same machine before claiming a regression.
 
 ### Repository practice
-The primary checkout is Projects/Voidwright under Test Runner Playground. Shared development tools live in the sibling Tools directory, outside Git. The Windows launcher uses dotnet-10.0.405, Godot_v4.8-stable_mono_win64 and Voidwright-cache when available. Keep credentials, build outputs and machine-specific profiles out of source control.
+The primary checkout is `Projects/Voidwright/Voidwright-main` under Test Runner Playground, with any concurrent sibling worktrees created under `Projects/Voidwright/`. Shared development tools live outside Git and are resolved by `voidwright.cmd` at `../../../Tools` (with fallback to `../../Tools`). The Windows launcher uses dotnet-10.0.405, Godot_v4.8-stable_mono_win64 and Voidwright-cache when available. Keep credentials, build outputs and machine-specific profiles out of source control.
 
 Use one integration owner and separate checkouts for concurrent writers. Agree on shared contracts and file ownership first. Record the base revision, changes, test evidence and remaining dependencies. Follow AGENTS.md for handoffs and the repository skills for architecture review, blocker recovery, explicitly requested unattended batches and authorised worktree retirement.
