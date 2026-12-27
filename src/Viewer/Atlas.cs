@@ -40,6 +40,9 @@ public partial class Atlas : Node2D
     int focusedSystemId = -1;
     int hoveredSystemId = -1;
     bool isSmokeMode;
+    bool captureMode;
+    string captureOut = "";
+    int captureFrames;
 
     // Local System / Pilot Flight state (world units, see SystemRadius)
     Vector2 shipPos = new(130, 0);
@@ -288,7 +291,31 @@ public partial class Atlas : Node2D
         BuildNewUniverseModal(theme);
 
         GetViewport().SizeChanged += OnResize;
-        StartNewGame(42, systems: 150, shape: "spiral");
+        var userArgs = OS.GetCmdlineUserArgs();
+        captureMode = userArgs.Contains("--capture");
+        if (captureMode)
+        {
+            int seed = ArgInt(userArgs, "--seed", 42);
+            int systems = ArgInt(userArgs, "--systems", 150);
+            string shape = ArgStr(userArgs, "--shape", "spiral");
+            captureOut = ArgStr(userArgs, "--out", "capture.png");
+            int target = ArgInt(userArgs, "--system", -1);
+            DisplayServer.WindowSetSize(new Vector2I(1280, 720));
+            StartNewGame(seed, systems: systems, shape: shape);
+            if (target >= 0 && target < campaign!.World.Economy.Map.Systems.Length)
+            {
+                focusedSystemId = target;
+                inspectedSystemId = target;
+            }
+            zoom = 11.25f; // 1.5x threshold: system layer, whole system framed
+            cameraLocked = false;
+            sysPan = Vector2.Zero;
+            RefreshUi();
+        }
+        else
+        {
+            StartNewGame(42, systems: 150, shape: "spiral");
+        }
 
         if (isSmokeMode)
         {
@@ -299,6 +326,17 @@ public partial class Atlas : Node2D
             PersistenceChecks.Validate(campaign.World);
             GD.Print($"Atlas OK {m.Systems.Length} stars / {m.Lanes.Length} lanes");
         }
+    }
+
+    static int ArgInt(string[] args, string name, int fallback)
+    {
+        int i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out int v) ? v : fallback;
+    }
+    static string ArgStr(string[] args, string name, string fallback)
+    {
+        int i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
     }
 
     static string WindowStatePath => System.IO.Path.Combine(OS.GetUserDataDir(), "window-state.json");
@@ -713,6 +751,20 @@ public partial class Atlas : Node2D
 
     public override void _Process(double delta)
     {
+        if (captureMode)
+        {
+            // Frame the system, let shaders warm up, then screenshot + quit.
+            SyncCelestials();
+            QueueRedraw();
+            if (++captureFrames >= 4)
+            {
+                var img = GetViewport().GetTexture().GetImage();
+                var err = img.SavePng(captureOut);
+                GD.Print(err == Error.Ok ? $"CAPTURE OK {captureOut}" : $"CAPTURE FAILED {err}");
+                GetTree().Quit(err == Error.Ok ? 0 : 1);
+            }
+            return;
+        }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
 
         if (InCombat)

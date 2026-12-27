@@ -16,6 +16,7 @@ set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
 for /d %%D in ("%WORK%\Godot_v4.8-stable_mono_win64*") do for %%F in ("%%D\Godot*console.exe") do set "GODOT=%%~fF"
 :dispatch
 if /i "%~1"=="viewer" goto viewer
+if /i "%~1"=="capture" goto capture
 if /i "%~1"=="smoke" goto viewer
 if /i "%~1"=="test" goto test
 dotnet build src/Cli -c Release -v quiet 1>&2 || goto finish
@@ -24,6 +25,15 @@ goto finish
 :test
 dotnet build tests/Tests -c Release -v quiet 1>&2 || goto finish
 dotnet tests\Tests\bin\Release\net10.0\Tests.dll
+goto finish
+:capture
+pushd src\Viewer || goto finish
+dotnet build -v quiet 1>&2
+set "BUILD_RESULT=%ERRORLEVEL%"
+popd
+if not "%BUILD_RESULT%"=="0" goto finish
+shift
+"%GODOT%" --path src\Viewer --resolution 1280x720 -- --capture %*
 goto finish
 :viewer
 pushd src\Viewer || goto finish

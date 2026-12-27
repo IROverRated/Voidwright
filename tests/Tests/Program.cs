@@ -38,6 +38,33 @@ Test("gates: two per lane, reciprocal pairing, de-collided",()=>{
 });
 
 // Stream independence checks
+Test("reject gate with non-reciprocal pairing",()=>{
+    var bad=a.Gates!.Select(g=>g.Id==0?g with{PairedGateId=(g.PairedGateId+1)%a.Gates!.Length}:g).ToArray();
+    Reject<InvalidDataException>(()=>Checks.Validate(a with{Gates=bad}));
+});
+Test("reject gate count not two per lane",()=>{
+    Reject<InvalidDataException>(()=>Checks.Validate(a with{Gates=a.Gates!.Skip(1).ToArray()}));
+});
+Test("reject duplicate gate id",()=>{
+    var bad=a.Gates!.Select(g=>g.Id==1?g with{Id=0}:g).ToArray();
+    Reject<InvalidDataException>(()=>Checks.Validate(a with{Gates=bad}));
+});
+Test("reject gate on non-existent lane",()=>{
+    int nonLaneB=-1;
+    for(int b=1;b<a.Systems.Length;b++) if(!a.Lanes.Any(l=>l.A==0&&l.B==b)){nonLaneB=b;break;}
+    Assert(nonLaneB>0);
+    var bad=a.Gates!.Select(g=>g.Id==0?g with{LaneA=0,LaneB=nonLaneB}:g).ToArray();
+    Reject<InvalidDataException>(()=>Checks.Validate(a with{Gates=bad}));
+});
+Test("reject gate angle out of range",()=>{
+    var bad=a.Gates!.Select(g=>g.Id==0?g with{AngleRad=Math.Tau}:g).ToArray();
+    Reject<InvalidDataException>(()=>Checks.Validate(a with{Gates=bad}));
+});
+Test("reject gates too close in one system",()=>{
+    var first=a.Gates!.First();
+    var bad=a.Gates!.Select(g=>g.SystemId==first.SystemId&&g.Id!=first.Id?g with{AngleRad=first.AngleRad+0.1}:g).ToArray();
+    Reject<InvalidDataException>(()=>Checks.Validate(a with{Gates=bad}));
+});
 Test("stars, names and body geometry independent of shape",()=>{
     var ell=Generator.Create(s with{Shape="ellipse"});
     Assert(a.Systems.Select(x=>(x.Name,x.Planets,x.Stars.Length,x.Stars[0])).SequenceEqual(
