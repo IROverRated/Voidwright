@@ -7,8 +7,8 @@ using System.Text;
 
 public partial class Atlas : Node2D
 {
-    const float LeftWidth = 236f;
-    const float RightWidth = 272f;
+    const float LeftWidth = 240f;
+    const float RightWidth = 316f;
 
     // Seamless Zoom Layer Thresholds. Below SystemZoomThreshold the
     // view is GALACTIC (flows only — never individual ships).
@@ -74,7 +74,8 @@ public partial class Atlas : Node2D
 
     // UI Controls
     CelestialRenderer? celestials;
-    ColorRect? leftPanel, rightPanel, newUniverseBackdrop, newUniverseCard;
+    Panel? leftPanel, rightPanel, newUniverseCard;
+    ColorRect? newUniverseBackdrop;
     ScrollContainer? leftScroll, rightScroll;
     VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
     Button? playBtn, dockBtn, fightBtn, devToggleBtn;
@@ -120,14 +121,15 @@ public partial class Atlas : Node2D
         isSmokeMode = OS.GetCmdlineUserArgs().Contains("--smoke");
         GetWindow().MinSize = new Vector2I(980, 660);
         if (!isSmokeMode) RestoreWindowState();
-        var theme = new Theme { DefaultFontSize = 11 };
+        var theme = UiTheme.Create();
 
         // Procedural deep-space backdrop + celestial shader layer (behind UI & _Draw)
         celestials = new CelestialRenderer();
         AddChild(celestials);
 
-        // Left HUD Sidebar
-        leftPanel = new ColorRect { Color = new("101d31"), Size = new(LeftWidth, Size.Y), Theme = theme };
+        // Left HUD Sidebar (frosted dark glass)
+        leftPanel = new Panel { Size = new(LeftWidth, Size.Y), Theme = theme };
+        leftPanel.AddThemeStyleboxOverride("panel", UiTheme.MakeSidebarStyle(isLeft: true));
         AddChild(leftPanel);
         leftScroll = new ScrollContainer
         {
@@ -171,7 +173,9 @@ public partial class Atlas : Node2D
         pRow.AddChild(speedOpt);
 
         dockBtn = AddBtn(ui, "Undock (E)", ToggleDock);
+        UiTheme.StyleAccentButton(dockBtn, mint);
         fightBtn = AddBtn(ui, "Engage Raiders", ToggleEncounter);
+        UiTheme.StyleAccentButton(fightBtn, coral);
 
         var ioRow = new HBoxContainer();
         ui.AddChild(ioRow);
@@ -184,10 +188,10 @@ public partial class Atlas : Node2D
 
         AddBtn(ui, "New Universe...", OpenNewUniverseModal);
 
-        AddTitle(ui, "CAPTAIN & SHIP", 11, cyan);
-        ui.AddChild(dossierLabel);
-        AddTitle(ui, "ACTIVE CONTRACT", 11, amber);
-        ui.AddChild(jobLabel);
+        var capCard = UiTheme.AddCard(ui, "CAPTAIN & SHIP", cyan);
+        capCard.AddChild(dossierLabel);
+        var jobCard = UiTheme.AddCard(ui, "ACTIVE CONTRACT", amber);
+        jobCard.AddChild(jobLabel);
 
         // Collapsible Dev / Observatory Drawer
         devToggleBtn = AddBtn(ui, "▸ Dev / Observatory Tools", () =>
@@ -211,15 +215,15 @@ public partial class Atlas : Node2D
         });
         devDrawer.AddChild(auditLabel);
 
-        // Right Context Sidebar
-        rightPanel = new ColorRect
+        // Right Context Sidebar (frosted dark glass)
+        rightPanel = new Panel
         {
-            Color = new("101d31"),
             Position = new(Size.X - RightWidth, 0),
             Size = new(RightWidth, Size.Y),
             Theme = theme,
             Visible = true
         };
+        rightPanel.AddThemeStyleboxOverride("panel", UiTheme.MakeSidebarStyle(isLeft: false));
         AddChild(rightPanel);
         rightScroll = new ScrollContainer
         {
@@ -229,32 +233,32 @@ public partial class Atlas : Node2D
         };
         rightPanel.AddChild(rightScroll);
         var rui = new VBoxContainer { CustomMinimumSize = new(RightWidth - 32, 0) };
-        rui.AddThemeConstantOverride("separation", 5);
+        rui.AddThemeConstantOverride("separation", 6);
         rightScroll.AddChild(rui);
 
         // Context A: Docked Station (Market, Contracts, Refit, Enterprise)
         dockedGroup = new VBoxContainer();
-        dockedGroup.AddThemeConstantOverride("separation", 4);
+        dockedGroup.AddThemeConstantOverride("separation", 6);
         rui.AddChild(dockedGroup);
-        AddTitle(dockedGroup, "STATION SERVICES", 12, mint);
-        dockedGroup.AddChild(stationHeader);
-        AddTitle(dockedGroup, "MARKET", 11, emerald);
+        var stCard = UiTheme.AddCard(dockedGroup, "STATION SERVICES", mint);
+        stCard.AddChild(stationHeader);
+        var mktCard = UiTheme.AddCard(dockedGroup, "MARKET", emerald, separation: 3);
         marketBox = new VBoxContainer(); marketBox.AddThemeConstantOverride("separation", 3);
-        dockedGroup.AddChild(marketBox);
-        AddTitle(dockedGroup, "SHORTAGE CONTRACTS", 11, amber);
+        mktCard.AddChild(marketBox);
+        var jobsCard = UiTheme.AddCard(dockedGroup, "SHORTAGE CONTRACTS", amber, separation: 3);
         jobsBox = new VBoxContainer(); jobsBox.AddThemeConstantOverride("separation", 3);
-        dockedGroup.AddChild(jobsBox);
-        AddTitle(dockedGroup, "REFIT BAY", 11, cyan);
+        jobsCard.AddChild(jobsBox);
+        var refitCard = UiTheme.AddCard(dockedGroup, "REFIT BAY", cyan, separation: 3);
         refitBox = new VBoxContainer(); refitBox.AddThemeConstantOverride("separation", 3);
-        dockedGroup.AddChild(refitBox);
-        AddTitle(dockedGroup, "ENTERPRISE (P7)", 11, mint);
-        var er1 = new HBoxContainer(); dockedGroup.AddChild(er1);
+        refitCard.AddChild(refitBox);
+        var entCard = UiTheme.AddCard(dockedGroup, "ENTERPRISE (P7)", mint, separation: 4);
+        var er1 = new HBoxContainer(); entCard.AddChild(er1);
         var bFr = new Button { Text = "Freighter (2400)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
         bFr.Pressed += () => { if (campaign != null) { EnterpriseActions.CommissionFreighter(campaign); RefreshUi(); } };
         var bPt = new Button { Text = "Patrol (2800)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
         bPt.Pressed += () => { if (campaign != null) { EnterpriseActions.CommissionPatrol(campaign); RefreshUi(); } };
         er1.AddChild(bFr); er1.AddChild(bPt);
-        var er2 = new HBoxContainer(); dockedGroup.AddChild(er2);
+        var er2 = new HBoxContainer(); entCard.AddChild(er2);
         var bMn = new Button { Text = "Build Mine (3200)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
         bMn.Pressed += () => { if (campaign != null) { EnterpriseActions.BuildStation(campaign, "mine"); RefreshUi(); } };
         var bRf = new Button { Text = "Refinery (3200)", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
@@ -263,16 +267,16 @@ public partial class Atlas : Node2D
 
         // Context B: System Inspector & Bodies (when undocked or inspecting a star)
         intelGroup = new VBoxContainer { Visible = false };
-        intelGroup.AddThemeConstantOverride("separation", 4);
+        intelGroup.AddThemeConstantOverride("separation", 6);
         rui.AddChild(intelGroup);
-        AddTitle(intelGroup, "SYSTEM & ORBITAL BODIES", 12, mint);
-        diagram = new SystemDiagram { CustomMinimumSize = new(RightWidth - 34, 146) };
-        intelGroup.AddChild(diagram);
-        intelGroup.AddChild(sysHeader);
-        intelGroup.AddChild(sysBodiesLabel);
+        var sysCard = UiTheme.AddCard(intelGroup, "SYSTEM & ORBITAL BODIES", mint);
+        diagram = new SystemDiagram { CustomMinimumSize = new(RightWidth - 48, 140) };
+        sysCard.AddChild(diagram);
+        sysCard.AddChild(sysHeader);
+        sysCard.AddChild(sysBodiesLabel);
 
-        AddTitle(rui, "GALACTIC CHRONICLE", 11, dim);
-        rui.AddChild(chronicleLabel);
+        var chronCard = UiTheme.AddCard(rui, "GALACTIC CHRONICLE", dim);
+        chronCard.AddChild(chronicleLabel);
 
         BuildNewUniverseModal(theme);
 
@@ -385,13 +389,13 @@ public partial class Atlas : Node2D
         };
         AddChild(newUniverseBackdrop);
 
-        newUniverseCard = new ColorRect
+        newUniverseCard = new Panel
         {
-            Color = new Color("13233b"),
             Size = new Vector2(360, 290),
             Position = (Size - new Vector2(360, 290)) * 0.5f,
             Theme = theme
         };
+        newUniverseCard.AddThemeStyleboxOverride("panel", UiTheme.MakeModalStyle());
         newUniverseBackdrop.AddChild(newUniverseCard);
 
         var pad = new VBoxContainer
@@ -1266,11 +1270,21 @@ public partial class Atlas : Node2D
         DrawArc(pp, pPulse, 0, MathF.Tau, 32, mint, 2.4f, true);
         DrawString(ThemeDB.FallbackFont, pp + new Vector2(-18, -18), "YOU", fontSize: 11, modulate: mint);
 
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28),
+        DrawHudPill(new(LeftWidth + 14, 12),
             $"{CurrentLayerName}  /  {m.Systems.Length} SYSTEMS ({m.Settings.Shape.ToUpperInvariant()})  /  YEAR {w.CurrentYear}  /  ZOOM {zoom:F2}×",
-            fontSize: 12, modulate: mint);
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
-            campaign.LastStatus, fontSize: 12, modulate: amber);
+            mint, UiTheme.BorderSubtle, 11);
+        if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
+            DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
+    }
+
+    void DrawHudPill(Vector2 pos, string text, Color textColor, Color borderColor, int fontSize = 11)
+    {
+        var font = ThemeDB.FallbackFont;
+        Vector2 sz = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var rect = new Rect2(pos, new Vector2(sz.X + 20f, sz.Y + 10f));
+        DrawRect(rect, new Color(0.039f, 0.067f, 0.122f, 0.84f));
+        DrawRect(rect, borderColor, filled: false, width: 1f);
+        DrawString(font, pos + new Vector2(10f, sz.Y + 3f), text, fontSize: fontSize, modulate: textColor);
     }
 
     void DrawSystemPilotLayer()
@@ -1298,14 +1312,37 @@ public partial class Atlas : Node2D
             if (b.Kind == "belt") continue; // Rendered as instanced 3D-lit asteroids by CelestialRenderer
             float r = MapAu(b.OrbitAu);
             DrawArc(origin, r * SysScale, 0, MathF.Tau, 64, new Color("253c59", 0.35f), 1f, true);
-            // Kepler-ish orbit: inner bodies visibly move, outer ones crawl.
-            float ang = (float)(sys.Id * 1.7 + b.Index * 2.399963 + elapsed * 0.03 / Math.Pow(Math.Max(0.1, b.OrbitAu), 1.5));
+            // Slow majestic Keplerian orbit (matches CelestialRenderer)
+            float ang = (float)(sys.Id * 1.7 + b.Index * 2.399963 + elapsed * 0.002 / Math.Pow(Math.Max(0.35, b.OrbitAu), 1.5));
             Vector2 bp = origin + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * r * SysScale;
             float br = b.Kind == "gas" ? 95f : b.Kind == "temperate" ? 64f : 48f;
-            for (int mi = 0; mi < Math.Min(b.Moons, 4); mi++)
+
+            // Cosmetic rocky moons: fade in as you zoom closer, actually orbiting their parent planet
+            float moonAlpha = Math.Clamp((zoom - 9.0f) / 4.0f, 0f, 1f);
+            if (moonAlpha > 0.01f && b.Moons > 0)
             {
-                float ma = ang + 0.7f + mi * 1.5f;
-                DrawCircle(bp + new Vector2(MathF.Cos(ma), MathF.Sin(ma)) * (br + 48f) * SysScale, Math.Max(1.2f, 12f * SysScale), pale);
+                // Lit crescent faces the dominant star by Luminosity/d^2 from
+                // the moon's actual position, not always the primary.
+                Vector2 toStar = (origin - bp).Normalized();
+                float bestW = -1f;
+                for (int li = 0; li < sys.Stars.Length; li++)
+                {
+                    Vector2 sc = CelestialRenderer.StarCenter(sys, li, origin, SysScale, elapsed);
+                    float dist = MathF.Max(1f, (sc - bp).Length());
+                    float mw = (float)(CelestialRenderer.EffectiveLuminosity(sys.Stars[li]) / (dist * dist));
+                    if (mw > bestW) { bestW = mw; toStar = (sc - bp) / dist; }
+                }
+                for (int mi = 0; mi < Math.Min(b.Moons, 4); mi++)
+                {
+                    float moonOrbitR = (br + 34f + mi * 22f) * SysScale;
+                    float ma = (float)(sys.Id * 0.9 + b.Index * 1.3 + mi * 2.1 + elapsed * (0.14 / (1.0 + mi * 0.65)));
+                    Vector2 mp = bp + new Vector2(MathF.Cos(ma), MathF.Sin(ma)) * moonOrbitR;
+                    float mr = Math.Clamp((8.5f + (mi % 2) * 3.5f) * SysScale, 1.3f, 5.0f);
+
+                    // Muted rocky shadow + sunward lit crescent
+                    DrawCircle(mp, mr, new Color(0.20f, 0.21f, 0.24f, 0.92f * moonAlpha));
+                    DrawCircle(mp + toStar * (mr * 0.24f), mr * 0.72f, new Color(0.56f, 0.55f, 0.52f, 0.92f * moonAlpha));
+                }
             }
         }
 
@@ -1385,10 +1422,11 @@ public partial class Atlas : Node2D
 
         string sysLabel = string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name;
         string headerText = playerIsHere
-            ? $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (SCROLL OUT FOR GALAXY)"
+            ? $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (RIGHT-DRAG PAN · F CENTER)"
             : $"REMOTE SYSTEM  /  {sysLabel.ToUpperInvariant()}  (PRESS F TO RETURN TO YOUR SHIP · SCROLL OUT FOR GALAXY)";
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28), headerText, fontSize: 12, modulate: playerIsHere ? mint : amber);
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18), campaign.LastStatus, fontSize: 11, modulate: amber);
+        DrawHudPill(new(LeftWidth + 14, 12), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
+        if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
+            DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
     }
 
     sealed partial class SystemDiagram : Control
@@ -1405,7 +1443,11 @@ public partial class Atlas : Node2D
             var bodies = sys.Bodies ?? [];
             double maxAu = bodies.Length > 0 ? bodies[^1].OrbitAu : 2.0;
             float MapAu(double au) => 14f + (maxR - 14f) * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
-            DrawCircle(center, 6f, StarColor(sys.Stars[0].Type));
+            for (int li = 0; li < sys.Stars.Length; li++)
+            {
+                Vector2 sc = li == 0 ? center : center + new Vector2(MathF.Cos(li == 1 ? -0.6f : 2.4f), MathF.Sin(li == 1 ? -0.6f : 2.4f)) * 18f;
+                DrawCircle(sc, li == 0 ? 6f : 3.5f, StarColor(sys.Stars[li].Type));
+            }
             foreach (var b in bodies)
             {
                 float r = MapAu(b.OrbitAu);

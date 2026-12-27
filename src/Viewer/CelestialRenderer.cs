@@ -46,7 +46,7 @@ public sealed partial class CelestialRenderer : Node2D
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Material = mat,
                 Visible = false,
-                ZIndex = 1
+                ZIndex = 11 // effective +1: above Atlas._Draw orbit arcs (parent is -10)
             };
             AddChild(rect);
             if (mat != null) starPool.Add((rect, mat));
@@ -60,7 +60,7 @@ public sealed partial class CelestialRenderer : Node2D
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Material = mat,
                 Visible = false,
-                ZIndex = 2
+                ZIndex = 12 // effective +2: planets on top of their orbit paths
             };
             AddChild(rect);
             if (mat != null) planetPool.Add((rect, mat));
@@ -81,7 +81,7 @@ public sealed partial class CelestialRenderer : Node2D
             Multimesh = asteroidMultiMesh,
             Material = asteroidShader != null ? new ShaderMaterial { Shader = asteroidShader } : null,
             Visible = false,
-            ZIndex = 2
+            ZIndex = 12 // effective +2, with planets
         };
         AddChild(asteroidMesh);
     }
@@ -101,6 +101,43 @@ public sealed partial class CelestialRenderer : Node2D
         backdropMat.SetShaderParameter("seed_offset", seedOffset);
     }
 
+    /// <summary>Effective lighting luminosity. NS/WD have near-zero
+    /// LuminositySolar in the data (their energy is in Radiation), yet the
+    /// star shader draws them bright — so floor them for lighting only.
+    /// BH stays dark. Generation/HZ math still uses raw LuminositySolar.</summary>
+    public static double EffectiveLuminosity(Star star) => star.Type switch
+    {
+        "NS" => Math.Max(star.LuminositySolar, 0.25),
+        "WD" => Math.Max(star.LuminositySolar, 0.05),
+        "BH" => 0.0,
+        _ => star.LuminositySolar
+    };
+
+    /// <summary>Screen position of star <paramref name="i"/> (primary at origin,
+    /// companions on a slow orbit clear of both discs). Single source of truth
+    /// for star placement and for per-star lighting direction/weight.</summary>
+    /// <summary>Visual star size. Remnants (NS/WD/BH) have true radii of
+    /// 0.00002–0.02 R☉, which would render as sub-pixel dots — floor them
+    /// so they read as stars on screen, not background specks.</summary>
+    public static float StarSr(StarSystem sys, int i)
+    {
+        if (i == 0) return 320f;
+        float sr = 140f * Math.Clamp((float)(sys.Stars[i].RadiusSolar / Math.Max(0.01, sys.Stars[0].RadiusSolar)), 0.15f, 1.0f);
+        return sys.Stars[i].Type switch { "NS" => Math.Max(sr, 70f), "WD" => Math.Max(sr, 55f), "BH" => Math.Max(sr, 80f), _ => sr };
+    }
+
+    public static Vector2 StarCenter(StarSystem sys, int i, Vector2 origin, float sysScale, double elapsed)
+    {
+        if (i == 0) return origin;
+        float sr = StarSr(sys, i);
+        float primaryBodyR = 0.44f * Math.Max(14f, 320f * 2.35f * sysScale);
+        float companionBodyR = 0.44f * Math.Max(14f, sr * 2.35f * sysScale);
+        float sep = primaryBodyR + companionBodyR + 0.35f * primaryBodyR;
+        float baseAng = i == 1 ? -0.6f : 2.4f;
+        float ang = baseAng + (float)elapsed * 0.008f * (i == 1 ? 1f : -1f);
+        return origin + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * sep;
+    }
+
     public void HideCelestials()
     {
         foreach (var (rect, _) in starPool) rect.Visible = false;
@@ -116,11 +153,8 @@ public sealed partial class CelestialRenderer : Node2D
         Func<string, Color> starColorLookup)
     {
         int starCount = Math.Min(sys.Stars.Length, starPool.Count);
-        Color primaryStarCol = starColorLookup(sys.Stars[0].Type);
-        Vector3 lightCol = new(
-            Mathf.Lerp(primaryStarCol.R, 1.0f, 0.35f),
-            Mathf.Lerp(primaryStarCol.G, 1.0f, 0.35f),
-            Mathf.Lerp(primaryStarCol.B, 1.0f, 0.35f));
+        var starCenters = new Vector2[starCount];
+        for (int i = 0; i < starCount; i++) starCenters[i] = StarCenter(sys, i, origin, sysScale, elapsed);
 
         // Central star(s)
         for (int i = 0; i < starPool.Count; i++)
@@ -132,11 +166,10 @@ public sealed partial class CelestialRenderer : Node2D
                 continue;
             }
 
-            Vector2 off = i == 0 ? Vector2.Zero : new Vector2(i == 1 ? 180f : -150f, i == 1 ? -120f : 140f);
-            float sr = i == 0 ? 320f : 140f;
+            float sr = StarSr(sys, i);
             // Quad is larger than the star body to fit the corona / accretion halo
             float quadRadius = Math.Max(14f, sr * 2.35f * sysScale);
-            Vector2 center = origin + off * sysScale;
+            Vector2 center = starCenters[i];
 
             rect.Visible = true;
             rect.Position = center - new Vector2(quadRadius, quadRadius);
@@ -168,7 +201,7 @@ public sealed partial class CelestialRenderer : Node2D
             var (rect, mat) = planetPool[pIdx++];
 
             float r = MapAu(b.OrbitAu);
-            float ang = (float)(sys.Id * 1.7 + b.Index * 2.399963 + elapsed * 0.03 / Math.Pow(Math.Max(0.1, b.OrbitAu), 1.5));
+            float ang = (float)(sys.Id * 1.7 + b.Index * 2.399963 + elapsed * 0.002 / Math.Pow(Math.Max(0.35, b.OrbitAu), 1.5));
             Vector2 bp = origin + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * r * sysScale;
 
             float br = b.Kind == "gas" ? 95f : b.Kind == "temperate" ? 64f : 48f;
@@ -178,9 +211,29 @@ public sealed partial class CelestialRenderer : Node2D
             rect.Position = bp - new Vector2(quadRadius, quadRadius);
             rect.Size = new Vector2(quadRadius * 2f, quadRadius * 2f);
 
-            // Light points from planet toward central star
-            Vector2 toStar = (origin - bp).Normalized();
-            if (toStar.LengthSquared() < 0.0001f) toStar = new Vector2(-1, 0);
+            // Multi-star lighting: one light per star, direction from the body
+            // to that star's actual position, weight = Luminosity / d^2 (screen
+            // distance), normalised by the primary's weight so single-star
+            // systems render exactly as before. BH/NS have ~0 luminosity and
+            // correctly contribute almost nothing.
+            mat.SetShaderParameter("light_dir2", Vector2.Zero);
+            mat.SetShaderParameter("light_dir3", Vector2.Zero);
+            mat.SetShaderParameter("light_weight2", 0f);
+            mat.SetShaderParameter("light_weight3", 0f);
+            float primaryWeight = MathF.Max(0.0001f, (float)(EffectiveLuminosity(sys.Stars[0]) / MathF.Max(1f, (bp - starCenters[0]).LengthSquared())));
+            for (int li = 0; li < starCount; li++)
+            {
+                Vector2 d = starCenters[li] - bp;
+                float dist = MathF.Max(1f, d.Length());
+                Vector2 dir = d / dist;
+                float w = (float)(EffectiveLuminosity(sys.Stars[li]) / (dist * dist)) / primaryWeight;
+                Color sc = starColorLookup(sys.Stars[li].Type);
+                Vector3 lc = new(Mathf.Lerp(sc.R, 1f, 0.35f), Mathf.Lerp(sc.G, 1f, 0.35f), Mathf.Lerp(sc.B, 1f, 0.35f));
+                string suffix = li switch { 0 => "", 1 => "2", _ => "3" };
+                mat.SetShaderParameter($"light_dir{suffix}", dir);
+                mat.SetShaderParameter($"light_color{suffix}", lc);
+                mat.SetShaderParameter($"light_weight{suffix}", w);
+            }
 
             int kindId = b.Kind switch
             {
@@ -193,8 +246,6 @@ public sealed partial class CelestialRenderer : Node2D
             };
 
             mat.SetShaderParameter("planet_kind", kindId);
-            mat.SetShaderParameter("light_dir", toStar);
-            mat.SetShaderParameter("star_light_color", lightCol);
             mat.SetShaderParameter("seed", (float)(sys.Id * 0.73 + b.Index * 1.91));
         }
 
@@ -229,19 +280,32 @@ public sealed partial class CelestialRenderer : Node2D
                     float worldSize = 6f + sizePow * 42f;
                     float pxR = Math.Clamp(worldSize * sysScale, 1.4f, 14f);
 
-                    float spin = (u3 + (float)elapsed * (0.01f + u1 * 0.025f) * (ri % 2 == 0 ? 1f : -1f)) % 1f;
-                    if (spin < 0f) spin += 1f;
-                    // Normalized [0, 1] world-space angle pointing from asteroid toward central star
-                    float lightAngNorm = MathF.Atan2(-dir.Y, -dir.X) / MathF.Tau;
-                    if (lightAngNorm < 0f) lightAngNorm += 1f;
-
-                    // Keep quad axis-aligned so screen-space star lighting matches planets 1:1;
-                    // rock tumbling is applied inside asteroid.gdshader.
+                    // Two brightest lights by Luminosity/d^2 (not always the
+                    // primary): custom = (seed, angle1, angle2, relIntensity2).
+                    // Tone/spin are derived from seed inside the shader.
+                    float w1 = -1f, w2 = -1f; Vector2 d1 = Vector2.Zero, d2 = Vector2.Zero;
+                    for (int li = 0; li < starCount; li++)
+                    {
+                        Vector2 dv = starCenters[li] - rp;
+                        float dist = MathF.Max(1f, dv.Length());
+                        float w = (float)(EffectiveLuminosity(sys.Stars[li]) / (dist * dist));
+                        if (w > w1) { w2 = w1; d2 = d1; w1 = w; d1 = dv / dist; }
+                        else if (w > w2) { w2 = w; d2 = dv / dist; }
+                    }
+                    float AngNorm(Vector2 v) { float a = MathF.Atan2(v.Y, v.X) / MathF.Tau; return a < 0f ? a + 1f : a; }
+                    float rel2 = w1 > 0f ? Math.Clamp(w2 / w1, 0f, 1f) : 0f;
                     var xform = new Transform2D(0f, new Vector2(pxR, pxR), 0f, rp);
                     asteroidMultiMesh.SetInstanceTransform2D(inst, xform);
-                    asteroidMultiMesh.SetInstanceCustomData(inst, new Color(u1, lightAngNorm, u2, spin));
+                    asteroidMultiMesh.SetInstanceCustomData(inst, new Color(u1, AngNorm(d1), AngNorm(d2), rel2));
                     inst++;
                 }
+            }
+            // Second-light tint: brightest companion's colour (per-system
+            // material, so this is safe); falls back to warm white.
+            if (asteroidMesh.Material is ShaderMaterial am)
+            {
+                Color sc = starColorLookup(sys.Stars[^1].Type);
+                am.SetShaderParameter("light2_color", new Vector3(Mathf.Lerp(sc.R, 1f, 0.35f), Mathf.Lerp(sc.G, 1f, 0.35f), Mathf.Lerp(sc.B, 1f, 0.35f)));
             }
             asteroidMultiMesh.VisibleInstanceCount = inst;
             asteroidMesh.Visible = inst > 0;

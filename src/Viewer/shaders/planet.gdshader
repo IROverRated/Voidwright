@@ -4,8 +4,18 @@ shader_type canvas_item;
 // and surface styles per Galaxy body kind.
 // planet_kind: 0=rocky, 1=molten, 2=temperate, 3=gas, 4=ice, 5=rogue
 uniform int planet_kind = 0;
+// Up to 3 lights (one per star). light_dirN = direction from body to star,
+// light_colorN = star colour, light_weightN = Luminosity/d^2 normalised by
+// the primary's weight (so single-star systems are unchanged).
 uniform vec2 light_dir = vec2(-0.7, -0.7);
-uniform vec3 star_light_color = vec3(1.0, 0.95, 0.88);
+uniform vec3 light_color = vec3(1.0, 0.95, 0.88);
+uniform float light_weight = 1.0;
+uniform vec2 light_dir2 = vec2(0.0);
+uniform vec3 light_color2 = vec3(1.0, 0.95, 0.88);
+uniform float light_weight2 = 0.0;
+uniform vec2 light_dir3 = vec2(0.0);
+uniform vec3 light_color3 = vec3(1.0, 0.95, 0.88);
+uniform float light_weight3 = 0.0;
 uniform float seed = 1.0;
 
 float hash21(vec2 p) {
@@ -47,6 +57,10 @@ void fragment() {
     float body_r = 0.82;
     vec2 ldir = normalize(light_dir);
     float t = TIME * 0.06;
+    // Dominant light (for halo/spec direction); diffuse sums all lights.
+    vec2 dom_dir = ldir; float dom_w = light_weight;
+    if (light_weight2 > dom_w) { dom_dir = normalize(light_dir2); dom_w = light_weight2; }
+    if (light_weight3 > dom_w) { dom_dir = normalize(light_dir3); dom_w = light_weight3; }
 
     // Outer atmospheric halo
     vec3 atmo_col = vec3(0.35, 0.65, 1.0);
@@ -70,16 +84,20 @@ void fragment() {
 
     if (r > body_r) {
         float halo = exp(-max(0.0, r - body_r) * 14.0) * atmo_strength;
-        float sun_side = clamp(dot(normalize(uv), ldir) * 0.5 + 0.55, 0.15, 1.0);
+        float sun_side = clamp(dot(normalize(uv), dom_dir) * 0.5 + 0.55, 0.15, 1.0);
         float alpha = halo * sun_side * smoothstep(1.0, body_r + 0.02, r);
-        COLOR = vec4(atmo_col * star_light_color, alpha);
+        COLOR = vec4(atmo_col * light_color, alpha);
     } else {
         vec2 sp = uv / body_r;
         float z = sqrt(max(0.0, 1.0 - dot(sp, sp)));
         vec3 normal = normalize(vec3(sp, z));
-        vec3 light3 = normalize(vec3(ldir, 0.18));
-        float ndl = max(0.0, dot(normal, light3));
-        float diffuse = smoothstep(0.0, 0.92, ndl);
+        // Sum diffuse over all stars; spec uses the dominant light.
+        vec3 light3 = normalize(vec3(dom_dir, 0.18));
+        vec3 diffuse_col = vec3(0.0);
+        diffuse_col += smoothstep(0.0, 0.92, max(0.0, dot(normal, normalize(vec3(ldir, 0.18))))) * light_color * light_weight;
+        if (light_weight2 > 0.001) diffuse_col += smoothstep(0.0, 0.92, max(0.0, dot(normal, normalize(vec3(normalize(light_dir2), 0.18))))) * light_color2 * light_weight2;
+        if (light_weight3 > 0.001) diffuse_col += smoothstep(0.0, 0.92, max(0.0, dot(normal, normalize(vec3(normalize(light_dir3), 0.18))))) * light_color3 * light_weight3;
+        float diffuse = clamp(length(diffuse_col), 0.0, 1.5);
         float ambient = 0.05;
 
         // Spherical texture coordinates with gentle rotation
@@ -135,9 +153,11 @@ void fragment() {
             albedo = mix(vec3(0.38, 0.32, 0.28), vec3(0.74, 0.64, 0.52), n * 0.7 + detail * 0.3);
         }
 
-        // Fresnel atmospheric rim on the lit side
+        // Fresnel atmospheric rim on the lit side — APPROVED LOOK (owner,
+        // Boreas IX ice planet). Do not retune: exponent 3.0, lit-side
+        // factor (0.25 + 0.75 * diffuse), strength via atmo_strength.
         float fresnel = pow(1.0 - z, 3.0) * atmo_strength * (0.25 + 0.75 * diffuse);
-        vec3 col = albedo * (ambient + diffuse * star_light_color) + emissive + vec3(spec) + atmo_col * fresnel * 0.7;
+        vec3 col = albedo * (ambient + diffuse_col) + emissive + vec3(spec) + atmo_col * fresnel * 0.7;
         float edge = smoothstep(body_r, body_r - 0.025, r);
         COLOR = vec4(col, edge);
     }

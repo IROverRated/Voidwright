@@ -1,8 +1,11 @@
 shader_type canvas_item;
 
 // Instanced procedural 3D-lit asteroid shader (used with MultiMeshInstance2D).
-// INSTANCE_CUSTOM: r = seed, g = light_angle (rad toward star), b = warmth/tone, a = aspect_ratio
+// INSTANCE_CUSTOM: r = seed, g = dominant light angle, b = second light angle,
+// a = second light relative intensity (Luminosity/d^2 vs dominant). Tone and
+// spin are derived from seed. light2_color is a per-system material uniform.
 varying vec4 v_custom;
+uniform vec3 light2_color = vec3(1.0, 0.9, 0.8);
 
 float hash21(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -41,8 +44,10 @@ void fragment() {
     vec2 uv = UV * 2.0 - 1.0;
     float seed = v_custom.r;
     float light_ang = v_custom.g * 6.2831853;
-    float tone = v_custom.b;
-    float spin = v_custom.a * 6.2831853;
+    float light2_ang = v_custom.b * 6.2831853;
+    float light2_rel = v_custom.a;
+    float tone = fract(seed * 5.31);
+    float spin = fract(seed * 13.7 + TIME * 0.03 * (fract(seed * 3.1) < 0.5 ? 1.0 : -1.0));
 
     // Rotate local coordinates for rock shape & surface detail while keeping lighting world-aligned
     float cs = cos(spin);
@@ -82,6 +87,8 @@ void fragment() {
     vec3 light_dir = normalize(vec3(cos(light_ang), sin(light_ang), 0.22));
     float ndl = max(0.0, dot(normal, light_dir));
     float diffuse = smoothstep(0.0, 0.9, ndl);
+    float ndl2 = max(0.0, dot(normal, normalize(vec3(cos(light2_ang), sin(light2_ang), 0.22))));
+    float diffuse2 = smoothstep(0.0, 0.9, ndl2) * light2_rel;
 
     // Cohesive stony/metallic asteroid albedo (charcoal to dusty silicate)
     vec3 dark_rock = vec3(0.20, 0.19, 0.21);
@@ -90,7 +97,7 @@ void fragment() {
 
     // Subtle rim & shadow
     float ao = mix(0.65, 1.0, z);
-    vec3 col = albedo * (0.05 + diffuse * 1.10) * ao;
+    vec3 col = albedo * (0.05 + diffuse * 1.10 + diffuse2 * 1.10 * light2_color) * ao;
     float alpha = smoothstep(edge_disp, edge_disp - 0.06, r);
     COLOR = vec4(col, alpha);
 }
