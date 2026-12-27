@@ -22,7 +22,8 @@ public partial class Atlas : Node2D
     const float DockRadius = 200f;
     const float JumpRadius = 160f;
     const float LocalCruiseBase = 120f; // u/s at base engine tier
-    const float JumpDurationSeconds = 3.0f; // timed jump, vulnerable window
+    const float JumpDurationSeconds = 3.0f; // charge / vulnerable window at the gate
+    const float JumpTransitSeconds = 4.0f; // in-lane traversal, camera follows ship
 
     CampaignState? campaign;
     bool simRunning = true;
@@ -32,7 +33,8 @@ public partial class Atlas : Node2D
 
     // Camera & Zoom state (starts zoomed out on the whole galaxy!)
     Vector2 pan = Vector2.Zero;
-    Vector2 sysPan = Vector2.Zero; // local system pan in world units (Right-click + drag)
+    Vector2 sysPan = Vector2.Zero; // decoupled camera offset in world units (right-drag)
+    bool cameraLocked = true; // locked: camera follows ship; decoupled: free pan
     float zoom = 0.88f;
     int inspectedSystemId = -1;
     int focusedSystemId = -1;
@@ -46,7 +48,9 @@ public partial class Atlas : Node2D
     bool shipThrusting;
     bool jumping;
     int jumpTargetSys = -1;
-    float jumpRemaining;
+    float jumpRemaining; // charge / vulnerable window
+    float jumpTransitRemaining; // in-lane traversal after charging
+    bool jumpTransiting;
     // Presentation-only hauler positions (world units), integrated at
     // local cruise speed every frame — never derived from tick state.
     readonly Dictionary<int, Vector2> haulerVisualPos = new();
@@ -110,9 +114,12 @@ public partial class Atlas : Node2D
     // World units -> screen px for the local system layer: fit the
     // 15,000-unit diameter at the system threshold, zoom in beyond it.
     float SysScale => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 48f, Size.Y - 110f) / (2f * (SystemRadius + 500f)) * (float)Math.Clamp(zoom / SystemZoomThreshold, 1.0, 8.0));
-    // System-layer camera: whole system at the threshold, following the
-    // ship once zoomed past 2x the threshold, plus optional right-drag pan.
-    Vector2 SystemOrigin(bool playerIsHere) => Center + sysPan * SysScale - (playerIsHere ? shipPos * SysScale * (float)Math.Clamp((zoom - SystemZoomThreshold) / SystemZoomThreshold, 0.0, 1.0) : Vector2.Zero);
+    float FollowFactor() => (float)Math.Clamp((zoom - SystemZoomThreshold) / SystemZoomThreshold, 0.0, 1.0);
+    // Locked: origin tracks the ship (ramping in past the threshold).
+    // Decoupled: origin is a free pan offset, ship movement does not move it.
+    Vector2 SystemOrigin(bool playerIsHere) => cameraLocked && playerIsHere
+        ? Center - shipPos * SysScale * FollowFactor()
+        : Center + sysPan * SysScale;
     Vector2 Pos(double x, double y) => Center + pan + new Vector2((float)x, (float)y) * ScaleFactor;
     Vector2 Pos(StarSystem s) => Pos(s.X, s.Y);
 
@@ -529,7 +536,7 @@ public partial class Atlas : Node2D
         }
     }
 
-    void ZoomToGalaxy() { zoom = 0.88f; pan = Vector2.Zero; sysPan = Vector2.Zero; RefreshUi(); QueueRedraw(); }
+    void ZoomToGalaxy() { zoom = 0.88f; pan = Vector2.Zero; sysPan = Vector2.Zero; cameraLocked = true; RefreshUi(); QueueRedraw(); }
     void ZoomToShip()
     {
         if (campaign?.World.Economy.Player == null) return;
@@ -538,6 +545,7 @@ public partial class Atlas : Node2D
         zoom = 8.0f;
         pan = Vector2.Zero;
         sysPan = Vector2.Zero;
+        cameraLocked = true;
         RefreshUi();
         QueueRedraw();
     }
@@ -665,6 +673,7 @@ public partial class Atlas : Node2D
         int fuelCost = PlayerActions.JumpFuelCost(econ, p.CurrentSystemId, targetSys);
         if (p.Fuel < fuelCost) { campaign.LastStatus = $"Insufficient fuel: need {fuelCost}, have {p.Fuel}."; QueueRedraw(); return; }
         jumping = true;
+        jumpTransiting = false;
         jumpTargetSys = targetSys;
         jumpRemaining = JumpDurationSeconds;
         shipVel = Vector2.Zero;
@@ -679,6 +688,7 @@ public partial class Atlas : Node2D
         int prevSys = econ.Player!.CurrentSystemId;
         int targetSys = jumpTargetSys;
         jumping = false;
+        jumpTransiting = false;
         jumpTargetSys = -1;
         var (ok, msg) = PlayerActions.JumpToSystem(econ, targetSys);
         PersistenceChecks.Validate(campaign.World);
@@ -690,6 +700,7 @@ public partial class Atlas : Node2D
             // Arrive just inside the paired gate, facing the star.
             shipPos = LocalBeaconPos(econ, targetSys, prevSys) * 0.92f;
             shipVel = Vector2.Zero;
+            if (!cameraLocked) sysPan = -shipPos * FollowFactor(); // whip to the exit
             CampaignEngine.RefreshLocalIntel(campaign);
         }
         RefreshUi();
@@ -749,11 +760,23 @@ public partial class Atlas : Node2D
             }
         }
 
-        // Timed jump: vulnerable window, flight locked until completion.
-        if (jumping)
+        // Jump phase 1: charge at the gate (vulnerable, ship stays put).
+        // Jump phase 2: in-lane transit, camera follows the ship through
+        // the warp lane until it emerges at the paired gate.
+        if (jumping && !jumpTransiting)
         {
             jumpRemaining -= (float)delta;
-            if (jumpRemaining <= 0f) CompleteJump();
+            if (jumpRemaining <= 0f)
+            {
+                jumpTransiting = true;
+                jumpTransitRemaining = JumpTransitSeconds;
+                campaign.LastStatus = "Jumping — traversing warp lane...";
+            }
+        }
+        else if (jumping && jumpTransiting)
+        {
+            jumpTransitRemaining -= (float)delta;
+            if (jumpTransitRemaining <= 0f) CompleteJump();
         }
 
         // Inertial 2D flight when zoomed into System layer & undocked
@@ -951,6 +974,13 @@ public partial class Atlas : Node2D
             {
                 if (m.ButtonMask.HasFlag(MouseButtonMask.Right) && m.Position.X >= LeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
                 {
+                    if (cameraLocked)
+                    {
+                        // First pan decouples: seed sysPan so the origin
+                        // does not jump, then free-pan from there.
+                        cameraLocked = false;
+                        sysPan = -shipPos * FollowFactor();
+                    }
                     sysPan += m.Relative / Math.Max(0.0001f, SysScale);
                     QueueRedraw();
                 }
@@ -1187,6 +1217,19 @@ public partial class Atlas : Node2D
         var stationSystems = new HashSet<int>();
         foreach (var st in econ.Stations) stationSystems.Add(st.SystemId);
 
+        // Lane traffic aggregation: count haulers whose active contract
+        // route traverses each lane (either direction). Presentation only.
+        var laneTraffic = new Dictionary<(int, int), int>();
+        foreach (var h in econ.Haulers)
+        {
+            var route = h.ActiveContract?.Route;
+            if (route == null || route.Length < 2) continue;
+            for (int ri = 0; ri + 1 < route.Length; ri++)
+            {
+                var key = (Math.Min(route[ri], route[ri + 1]), Math.Max(route[ri], route[ri + 1]));
+                laneTraffic[key] = laneTraffic.GetValueOrDefault(key) + 1;
+            }
+        }
         // Lanes, flow pulses & blockades (frustum-culled)
         double galTime = Time.GetTicksMsec() / 1000.0;
         for (int li = 0; li < m.Lanes.Length; li++)
@@ -1198,17 +1241,20 @@ public partial class Atlas : Node2D
                 (pa.Y < minY && pb.Y < minY) || (pa.Y > maxY && pb.Y > maxY)) continue;
             bool disrupted = Pathfinding.IsLaneDisrupted(econ, l.A, l.B);
             bool fromPlayer = l.A == p.CurrentSystemId || l.B == p.CurrentSystemId;
+            int traffic = laneTraffic.GetValueOrDefault((Math.Min(l.A, l.B), Math.Max(l.A, l.B)));
+            float trafficBoost = Math.Min(1f, traffic * 0.25f); // 0..1, saturates at 4+ haulers
             Color laneCol = disrupted ? coral : fromPlayer ? new Color(mint, 0.72f) : new Color("355a84", smallMap ? 0.85f : 0.48f);
-            DrawLine(pa, pb, laneCol, disrupted ? 2.5f : fromPlayer ? 1.8f : 1.1f, true);
+            DrawLine(pa, pb, laneCol, disrupted ? 2.5f : fromPlayer ? 1.8f : 1.1f + trafficBoost * 1.2f, true);
             if (!disrupted)
             {
-                // Subtle animated flow pulse along active lanes (flows-only galactic layer)
-                float speed = fromPlayer ? 0.24f : 0.11f;
+                // Flow pulse scaled by real traffic: busier lanes pulse
+                // faster, wider and brighter (flows-only galactic layer).
+                float speed = (fromPlayer ? 0.24f : 0.11f) * (1f + trafficBoost * 0.8f);
                 float tFlow = (float)((galTime * speed + li * 0.37) % 1.0);
                 Vector2 fp = pa.Lerp(pb, tFlow);
-                Vector2 fpTail = pa.Lerp(pb, Math.Max(0f, tFlow - 0.08f));
-                Color pulseCol = fromPlayer ? new Color(mint, 0.75f) : new Color(cyan, 0.32f);
-                DrawLine(fpTail, fp, pulseCol, fromPlayer ? 2.4f : 1.4f, true);
+                Vector2 fpTail = pa.Lerp(pb, Math.Max(0f, tFlow - 0.08f - trafficBoost * 0.04f));
+                Color pulseCol = fromPlayer ? new Color(mint, 0.75f) : new Color(cyan, 0.32f + trafficBoost * 0.45f);
+                DrawLine(fpTail, fp, pulseCol, (fromPlayer ? 2.4f : 1.4f) * (1f + trafficBoost * 0.6f), true);
             }
             if (disrupted)
                 DrawString(ThemeDB.FallbackFont, (pa + pb) * 0.5f + new Vector2(-24, -6), "BLOCKADE", fontSize: 10, modulate: coral);
@@ -1402,10 +1448,39 @@ public partial class Atlas : Node2D
         }
 
         // Player Ship (only drawn when viewing the player's current system)
-        if (playerIsHere)
+        if (playerIsHere && jumpTransiting && cameraLocked)
+        {
+            // Locked: camera follows the ship through the warp lane —
+            // radial streaks, ship centred, progress bar. Decoupled:
+            // camera stays at the entrance until CompleteJump whips it.
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.01f, 0.02f, 0.05f, 0.88f));
+            Vector2 centre = Size * 0.5f;
+            double tNow = Time.GetTicksMsec() / 1000.0;
+            float maxR = Math.Max(Size.X, Size.Y) * 0.62f;
+            for (int si = 0; si < 64; si++)
+            {
+                float a = (float)(si * 2.399963 + tNow * 0.12);
+                Vector2 dir = new(MathF.Cos(a), MathF.Sin(a));
+                float seedR = (float)((si * 37 % 23) * 9.0);
+                float r = (seedR + (float)tNow * 420f) % maxR;
+                float len = 14f + r * 0.22f;
+                DrawLine(centre + dir * r, centre + dir * (r + len), new Color(cyan, 0.35f + 0.45f * (r / maxR)), 1.6f, true);
+            }
+            Vector2 fwd = new(1f, 0f);
+            Vector2 right = new(0f, 1f);
+            Vector2[] hull = [centre + fwd * 30f, centre + fwd * 4f + right * 19f, centre - fwd * 21f + right * 23f, centre - fwd * 17f, centre - fwd * 21f - right * 23f, centre + fwd * 4f - right * 19f];
+            DrawColoredPolygon(hull, new Color("355070"));
+            DrawPolyline([.. hull, hull[0]], mint, 2.0f, true);
+            DrawCircle(centre + fwd * 8f, 5f, cyan);
+            float transitProgress = 1f - Math.Clamp(jumpTransitRemaining / JumpTransitSeconds, 0f, 1f);
+            DrawRect(new Rect2(centre + new Vector2(-110f, 56f), new Vector2(220f, 7f)), new Color("355a84", 0.85f));
+            DrawRect(new Rect2(centre + new Vector2(-110f, 56f), new Vector2(220f * transitProgress, 7f)), mint);
+            DrawString(ThemeDB.FallbackFont, centre + new Vector2(-80f, 44f), $"WARP TRANSIT {Math.Max(0f, jumpTransitRemaining):F1}s", fontSize: 12, modulate: mint);
+        }
+        else if (playerIsHere)
         {
             Vector2 spDraw = origin + shipPos * SysScale;
-            if (jumping)
+            if (jumping) // charging: ship stays at the gate, vulnerable
             {
                 DrawArc(spDraw, 26f, 0, MathF.Tau, 32, coral, 2.4f, true);
                 DrawString(ThemeDB.FallbackFont, spDraw + new Vector2(-52, -34), $"JUMPING — VULNERABLE {Math.Max(0f, jumpRemaining):F1}s", fontSize: 11, modulate: coral);
