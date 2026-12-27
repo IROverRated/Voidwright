@@ -32,6 +32,7 @@ public partial class Atlas : Node2D
 
     // Camera & Zoom state (starts zoomed out on the whole galaxy!)
     Vector2 pan = Vector2.Zero;
+    Vector2 sysPan = Vector2.Zero; // local system pan in world units (Right-click + drag)
     float zoom = 0.88f;
     int inspectedSystemId = -1;
     int focusedSystemId = -1;
@@ -72,6 +73,7 @@ public partial class Atlas : Node2D
         cyan = new("5cc8ff");
 
     // UI Controls
+    CelestialRenderer? celestials;
     ColorRect? leftPanel, rightPanel, newUniverseBackdrop, newUniverseCard;
     ScrollContainer? leftScroll, rightScroll;
     VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
@@ -108,8 +110,8 @@ public partial class Atlas : Node2D
     // 15,000-unit diameter at the system threshold, zoom in beyond it.
     float SysScale => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 48f, Size.Y - 110f) / (2f * (SystemRadius + 500f)) * (float)Math.Clamp(zoom / SystemZoomThreshold, 1.0, 8.0));
     // System-layer camera: whole system at the threshold, following the
-    // ship once zoomed past 2x the threshold.
-    Vector2 SystemOrigin(bool playerIsHere) => Center - (playerIsHere ? shipPos * SysScale * (float)Math.Clamp((zoom - SystemZoomThreshold) / SystemZoomThreshold, 0.0, 1.0) : Vector2.Zero);
+    // ship once zoomed past 2x the threshold, plus optional right-drag pan.
+    Vector2 SystemOrigin(bool playerIsHere) => Center + sysPan * SysScale - (playerIsHere ? shipPos * SysScale * (float)Math.Clamp((zoom - SystemZoomThreshold) / SystemZoomThreshold, 0.0, 1.0) : Vector2.Zero);
     Vector2 Pos(double x, double y) => Center + pan + new Vector2((float)x, (float)y) * ScaleFactor;
     Vector2 Pos(StarSystem s) => Pos(s.X, s.Y);
 
@@ -119,6 +121,10 @@ public partial class Atlas : Node2D
         GetWindow().MinSize = new Vector2I(980, 660);
         if (!isSmokeMode) RestoreWindowState();
         var theme = new Theme { DefaultFontSize = 11 };
+
+        // Procedural deep-space backdrop + celestial shader layer (behind UI & _Draw)
+        celestials = new CelestialRenderer();
+        AddChild(celestials);
 
         // Left HUD Sidebar
         leftPanel = new ColorRect { Color = new("101d31"), Size = new(LeftWidth, Size.Y), Theme = theme };
@@ -519,7 +525,7 @@ public partial class Atlas : Node2D
         }
     }
 
-    void ZoomToGalaxy() { zoom = 0.88f; pan = Vector2.Zero; RefreshUi(); QueueRedraw(); }
+    void ZoomToGalaxy() { zoom = 0.88f; pan = Vector2.Zero; sysPan = Vector2.Zero; RefreshUi(); QueueRedraw(); }
     void ZoomToShip()
     {
         if (campaign?.World.Economy.Player == null) return;
@@ -527,6 +533,7 @@ public partial class Atlas : Node2D
         focusedSystemId = inspectedSystemId;
         zoom = 8.0f;
         pan = Vector2.Zero;
+        sysPan = Vector2.Zero;
         RefreshUi();
         QueueRedraw();
     }
@@ -770,7 +777,44 @@ public partial class Atlas : Node2D
             if (shipPos.Length() > SystemRadius + 500f) { shipPos = shipPos.Normalized() * (SystemRadius + 500f); shipVel *= 0.4f; }
         }
         UpdateHaulerVisuals((float)delta);
+        SyncCelestials();
         QueueRedraw();
+    }
+
+    void SyncCelestials()
+    {
+        if (celestials == null || campaign?.World.Economy.Player == null) return;
+        var econ = campaign.World.Economy;
+        var p = econ.Player!;
+
+        if (InCombat)
+        {
+            celestials.UpdateBackdrop(Size, combatCamPos * 2.0f, combatZoom, true, new Color(0.14f, 0.10f, 0.24f), new Color(0.30f, 0.10f, 0.16f), 7.3f);
+            celestials.HideCelestials();
+            return;
+        }
+
+        if (InSystemLayer)
+        {
+            int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
+            bool playerIsHere = viewSysId == p.CurrentSystemId;
+            var sys = econ.Map.Systems[viewSysId];
+            Vector2 origin = SystemOrigin(playerIsHere);
+            Color sc = StarColor(sys.Stars[0].Type);
+            Color primaryTint = new(sc.R * 0.30f, sc.G * 0.28f, sc.B * 0.34f);
+            Color secondaryTint = new(0.18f + (sys.Id % 5) * 0.03f, 0.10f, 0.26f + (sys.Id % 3) * 0.04f);
+            // Pass ship position in world units (not screen-scaled) so zooming never jumps the distant starfield
+            Vector2 camOff = (playerIsHere ? shipPos : Vector2.Zero) - sysPan;
+            celestials.UpdateBackdrop(Size, camOff, zoom, true, primaryTint, secondaryTint, (sys.Id % 97) * 0.17f);
+            celestials.UpdateSystemCelestials(sys, origin, SysScale, Time.GetTicksMsec() / 1000.0, StarColor);
+        }
+        else
+        {
+            // Pass camera center in galaxy world units so zooming keeps the nebula/starfield anchored
+            Vector2 galWorldOff = -pan / Math.Max(0.001f, ScaleFactor);
+            celestials.UpdateBackdrop(Size, galWorldOff, zoom, false, new Color(0.08f, 0.20f, 0.40f), new Color(0.24f, 0.11f, 0.34f), (campaign.World.Seed % 97) * 0.13f);
+            celestials.HideCelestials();
+        }
     }
 
     // Phase machine tied to the hauler's real contract:
@@ -897,16 +941,27 @@ public partial class Atlas : Node2D
                     if (LocalBeaconPos(econ, p.CurrentSystemId, nb).DistanceTo(shipPos) <= JumpRadius) { TryJump(nb); return; }
             }
         }
-        else if (e is InputEventMouseMotion m && !InSystemLayer)
+        else if (e is InputEventMouseMotion m)
         {
-            if (m.ButtonMask.HasFlag(MouseButtonMask.Right))
-                pan += m.Relative;
-            else if (m.Position.X >= LeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
+            if (InSystemLayer)
             {
-                var nearest = econ.Map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(m.Position));
-                hoveredSystemId = nearest != null && Pos(nearest).DistanceTo(m.Position) < 22f ? nearest.Id : -1;
+                if (m.ButtonMask.HasFlag(MouseButtonMask.Right) && m.Position.X >= LeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
+                {
+                    sysPan += m.Relative / Math.Max(0.0001f, SysScale);
+                    QueueRedraw();
+                }
             }
-            else hoveredSystemId = -1;
+            else
+            {
+                if (m.ButtonMask.HasFlag(MouseButtonMask.Right))
+                    pan += m.Relative;
+                else if (m.Position.X >= LeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
+                {
+                    var nearest = econ.Map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(m.Position));
+                    hoveredSystemId = nearest != null && Pos(nearest).DistanceTo(m.Position) < 22f ? nearest.Id : -1;
+                }
+                else hoveredSystemId = -1;
+            }
         }
         else if (e is InputEventMouseButton b && b.Pressed)
         {
@@ -1128,17 +1183,29 @@ public partial class Atlas : Node2D
         var stationSystems = new HashSet<int>();
         foreach (var st in econ.Stations) stationSystems.Add(st.SystemId);
 
-        // Lanes & blockades (frustum-culled)
-        foreach (var l in m.Lanes)
+        // Lanes, flow pulses & blockades (frustum-culled)
+        double galTime = Time.GetTicksMsec() / 1000.0;
+        for (int li = 0; li < m.Lanes.Length; li++)
         {
+            var l = m.Lanes[li];
             var pa = Pos(m.Systems[l.A]);
             var pb = Pos(m.Systems[l.B]);
             if ((pa.X < minX && pb.X < minX) || (pa.X > maxX && pb.X > maxX) ||
                 (pa.Y < minY && pb.Y < minY) || (pa.Y > maxY && pb.Y > maxY)) continue;
             bool disrupted = Pathfinding.IsLaneDisrupted(econ, l.A, l.B);
             bool fromPlayer = l.A == p.CurrentSystemId || l.B == p.CurrentSystemId;
-            Color laneCol = disrupted ? coral : fromPlayer ? new Color(mint, 0.65f) : new Color("2f4b6e", smallMap ? 0.85f : 0.45f);
+            Color laneCol = disrupted ? coral : fromPlayer ? new Color(mint, 0.72f) : new Color("355a84", smallMap ? 0.85f : 0.48f);
             DrawLine(pa, pb, laneCol, disrupted ? 2.5f : fromPlayer ? 1.8f : 1.1f, true);
+            if (!disrupted)
+            {
+                // Subtle animated flow pulse along active lanes (flows-only galactic layer)
+                float speed = fromPlayer ? 0.24f : 0.11f;
+                float tFlow = (float)((galTime * speed + li * 0.37) % 1.0);
+                Vector2 fp = pa.Lerp(pb, tFlow);
+                Vector2 fpTail = pa.Lerp(pb, Math.Max(0f, tFlow - 0.08f));
+                Color pulseCol = fromPlayer ? new Color(mint, 0.75f) : new Color(cyan, 0.32f);
+                DrawLine(fpTail, fp, pulseCol, fromPlayer ? 2.4f : 1.4f, true);
+            }
             if (disrupted)
                 DrawString(ThemeDB.FallbackFont, (pa + pb) * 0.5f + new Vector2(-24, -6), "BLOCKADE", fontSize: 10, modulate: coral);
         }
@@ -1151,7 +1218,12 @@ public partial class Atlas : Node2D
             if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
             Color sc = StarColor(s.Stars[0].Type);
             bool isKey = s.Id == p.CurrentSystemId || s.Id == hoveredSystemId || s.Id == inspectedSystemId || stationSystems.Contains(s.Id);
-            DrawCircle(sp, isKey ? Math.Max(4.2f, starR) : starR, sc);
+            float r = isKey ? Math.Max(4.2f, starR) : starR;
+            // Soft multi-layer star corona glow
+            DrawCircle(sp, r * 3.1f, new Color(sc, isKey ? 0.14f : 0.09f));
+            DrawCircle(sp, r * 1.8f, new Color(sc, isKey ? 0.28f : 0.18f));
+            DrawCircle(sp, r, sc);
+            DrawCircle(sp, r * 0.48f, new Color(1f, 1f, 1f, 0.85f));
             if (s.Id == hoveredSystemId)
                 DrawArc(sp, 11f, 0, MathF.Tau, 20, pale, 1.5f, true);
 
@@ -1211,63 +1283,30 @@ public partial class Atlas : Node2D
         var sys = econ.Map.Systems[viewSysId];
         Vector2 origin = SystemOrigin(playerIsHere);
 
-        // Parallax starfield
-        foreach (var bg in LocalBgStars)
-        {
-            Vector2 sp = origin + bg - shipPos * SysScale * 0.12f;
-            if (sp.X > LeftWidth && sp.X < Size.X - ActiveRightWidth)
-                DrawCircle(sp, 1.1f, new Color(pale, 0.25f));
-        }
-
-        // Habitable Zone + Real Orbital Planets, Belts & Moons!
+        // Real Orbital Planets, Belts & Moons!
+        // (Deep-space parallax backdrop, central stars, and lit planets are rendered by CelestialRenderer shaders.)
         double totalLum = Math.Max(0.001, sys.Stars.Sum(st => st.LuminositySolar));
-        double hzIn = 0.72 * Math.Sqrt(totalLum), hzOut = 1.45 * Math.Sqrt(totalLum);
+        double hzOut = 1.45 * Math.Sqrt(totalLum);
         var bodies = sys.Bodies ?? [];
         double maxAu = bodies.Length > 0 ? Math.Max(bodies[^1].OrbitAu, hzOut * 1.2) : Math.Max(2.0, hzOut * 1.4);
         // AU -> world units: inner planets 500-1800, belt 2000-3500.
         float MapAu(double au) => 500f + 3100f * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
         double elapsed = Time.GetTicksMsec() / 1000.0;
 
-        if (sys.Stars[0].Type != "BH")
-        {
-            float rIn = MapAu(hzIn), rOut = MapAu(hzOut);
-            DrawArc(origin, (rIn + rOut) * 0.5f * SysScale, 0, MathF.Tau, 64, new Color("4be38a", 0.09f), Math.Max(4f, (rOut - rIn) * SysScale), true);
-        }
-
         foreach (var b in bodies)
         {
+            if (b.Kind == "belt") continue; // Rendered as instanced 3D-lit asteroids by CelestialRenderer
             float r = MapAu(b.OrbitAu);
-            if (b.Kind == "belt")
-            {
-                DrawArc(origin, r * SysScale, 0, MathF.Tau, 64, new Color("8da0b8", 0.22f), 4f, true);
-                continue;
-            }
-            DrawArc(origin, r * SysScale, 0, MathF.Tau, 64, new Color("253c59", 0.45f), 1f, true);
+            DrawArc(origin, r * SysScale, 0, MathF.Tau, 64, new Color("253c59", 0.35f), 1f, true);
             // Kepler-ish orbit: inner bodies visibly move, outer ones crawl.
             float ang = (float)(sys.Id * 1.7 + b.Index * 2.399963 + elapsed * 0.03 / Math.Pow(Math.Max(0.1, b.OrbitAu), 1.5));
             Vector2 bp = origin + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * r * SysScale;
-            Color bc = b.Kind switch
-            {
-                "molten" => new("ff7347"), "rocky" => new("c4a882"), "temperate" => new("5be0a0"),
-                "gas" => new("e8b878"), "ice" => new("9be0ff"), "rogue" => new("a28cff"), _ => pale
-            };
-            float br = b.Kind == "gas" ? 90f : b.Kind == "temperate" ? 60f : 45f;
-            DrawCircle(bp, br * SysScale, bc);
+            float br = b.Kind == "gas" ? 95f : b.Kind == "temperate" ? 64f : 48f;
             for (int mi = 0; mi < Math.Min(b.Moons, 4); mi++)
             {
                 float ma = ang + 0.7f + mi * 1.5f;
-                DrawCircle(bp + new Vector2(MathF.Cos(ma), MathF.Sin(ma)) * (br + 45f) * SysScale, Math.Max(1.2f, 12f * SysScale), pale);
+                DrawCircle(bp + new Vector2(MathF.Cos(ma), MathF.Sin(ma)) * (br + 48f) * SysScale, Math.Max(1.2f, 12f * SysScale), pale);
             }
-        }
-
-        // Central star(s) — world units, inside the 500-unit exclusion zone.
-        for (int i = 0; i < sys.Stars.Length; i++)
-        {
-            Vector2 off = i == 0 ? Vector2.Zero : new Vector2(i == 1 ? 180f : -150f, i == 1 ? -120f : 140f);
-            float sr = i == 0 ? 320f : 140f;
-            Color sc = StarColor(sys.Stars[i].Type);
-            DrawCircle(origin + off * SysScale, sr * 1.9f * SysScale, new Color(sc, 0.14f));
-            DrawCircle(origin + off * SysScale, sr * SysScale, sc);
         }
 
         // Stations & Docking Rings
