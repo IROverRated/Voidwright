@@ -14,6 +14,8 @@ public sealed partial class CelestialRenderer : Node2D
 
     ColorRect? backdrop;
     ShaderMaterial? backdropMat;
+    ColorRect? warpOverlay;
+    ShaderMaterial? warpMat;
     MultiMeshInstance2D? asteroidMesh;
     MultiMesh? asteroidMultiMesh;
     readonly List<(ColorRect Rect, ShaderMaterial Mat)> starPool = new();
@@ -27,6 +29,7 @@ public sealed partial class CelestialRenderer : Node2D
         var starShader = GD.Load<Shader>("res://shaders/star.gdshader");
         var planetShader = GD.Load<Shader>("res://shaders/planet.gdshader");
         var asteroidShader = GD.Load<Shader>("res://shaders/asteroid.gdshader");
+        var warpShader = GD.Load<Shader>("res://shaders/warp_lane.gdshader");
 
         backdropMat = bgShader != null ? new ShaderMaterial { Shader = bgShader } : null;
         backdrop = new ColorRect
@@ -84,6 +87,39 @@ public sealed partial class CelestialRenderer : Node2D
             ZIndex = 12 // effective +2, with planets
         };
         AddChild(asteroidMesh);
+
+        // Full-viewport warp-lane transit overlay (shown only during jumpTransiting && cameraLocked)
+        warpMat = warpShader != null ? new ShaderMaterial { Shader = warpShader } : null;
+        warpOverlay = new ColorRect
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Material = warpMat,
+            Visible = false,
+            ZIndex = 9
+        };
+        AddChild(warpOverlay);
+    }
+
+    public void UpdateWarpTransit(Vector2 viewportSize, Vector2 centerPx, float progress, Color originStarCol, Color destStarCol)
+    {
+        if (warpOverlay == null) return;
+        warpOverlay.Position = Vector2.Zero;
+        warpOverlay.Size = viewportSize;
+        warpOverlay.Visible = true;
+        if (warpMat == null) return;
+
+        Vector2 centerUv = new(
+            viewportSize.X > 1f ? centerPx.X / viewportSize.X : 0.5f,
+            viewportSize.Y > 1f ? centerPx.Y / viewportSize.Y : 0.5f);
+        warpMat.SetShaderParameter("progress", Math.Clamp(progress, 0f, 1f));
+        warpMat.SetShaderParameter("center_uv", centerUv);
+        warpMat.SetShaderParameter("origin_color", new Vector3(originStarCol.R, originStarCol.G, originStarCol.B));
+        warpMat.SetShaderParameter("dest_color", new Vector3(destStarCol.R, destStarCol.G, destStarCol.B));
+    }
+
+    public void HideWarpTransit()
+    {
+        if (warpOverlay != null) warpOverlay.Visible = false;
     }
 
     public void UpdateBackdrop(Vector2 viewportSize, Vector2 cameraOffset, float zoom, bool inSystem, Color primaryTint, Color secondaryTint, float seedOffset)
@@ -143,6 +179,7 @@ public sealed partial class CelestialRenderer : Node2D
         foreach (var (rect, _) in starPool) rect.Visible = false;
         foreach (var (rect, _) in planetPool) rect.Visible = false;
         if (asteroidMesh != null) asteroidMesh.Visible = false;
+        if (warpOverlay != null) warpOverlay.Visible = false;
     }
 
     public void UpdateSystemCelestials(

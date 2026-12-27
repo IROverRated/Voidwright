@@ -833,7 +833,20 @@ public partial class Atlas : Node2D
             // Pass ship position in world units (not screen-scaled) so zooming never jumps the distant starfield
             Vector2 camOff = (playerIsHere ? shipPos : Vector2.Zero) - sysPan;
             celestials.UpdateBackdrop(Size, camOff, zoom, true, primaryTint, secondaryTint, (sys.Id % 97) * 0.17f);
-            celestials.UpdateSystemCelestials(sys, origin, SysScale, Time.GetTicksMsec() / 1000.0, StarColor);
+            if (playerIsHere && jumpTransiting && cameraLocked)
+            {
+                celestials.HideCelestials();
+                float transitProgress = 1f - Math.Clamp(jumpTransitRemaining / JumpTransitSeconds, 0f, 1f);
+                Color destCol = (jumpTargetSys >= 0 && jumpTargetSys < econ.Map.Systems.Length)
+                    ? StarColor(econ.Map.Systems[jumpTargetSys].Stars[0].Type)
+                    : mint;
+                celestials.UpdateWarpTransit(Size, Center, transitProgress, sc, destCol);
+            }
+            else
+            {
+                celestials.HideWarpTransit();
+                celestials.UpdateSystemCelestials(sys, origin, SysScale, Time.GetTicksMsec() / 1000.0, StarColor);
+            }
         }
         else
         {
@@ -1343,6 +1356,40 @@ public partial class Atlas : Node2D
         var sys = econ.Map.Systems[viewSysId];
         Vector2 origin = SystemOrigin(playerIsHere);
 
+        // Locked-camera warp-lane transit: warp_lane.gdshader renders the tunnel behind us;
+        // draw only the centred ship hull, warp engine glow, and transit HUD on top.
+        if (playerIsHere && jumpTransiting && cameraLocked)
+        {
+            Vector2 centre = Center;
+            double tNow = Time.GetTicksMsec() / 1000.0;
+            float transitProgress = 1f - Math.Clamp(jumpTransitRemaining / JumpTransitSeconds, 0f, 1f);
+            float flicker = 0.85f + 0.15f * MathF.Sin((float)tNow * 38f);
+            Vector2 fwd = new(1f, 0f);
+            Vector2 right = new(0f, 1f);
+
+            // Radiant warp engine glow + twin thruster plume
+            DrawCircle(centre - fwd * 22f, 26f * flicker, new Color(cyan, 0.22f));
+            DrawCircle(centre - fwd * 20f, 13f * flicker, new Color(mint, 0.45f));
+            DrawPolygon([centre - fwd * 18f + right * 8f, centre - fwd * 18f - right * 8f, centre - fwd * (56f + 16f * flicker)], [new Color(cyan, 0.72f)]);
+            DrawPolygon([centre - fwd * 18f + right * 4f, centre - fwd * 18f - right * 4f, centre - fwd * (38f + 10f * flicker)], [new Color(1f, 1f, 1f, 0.88f)]);
+
+            // Recognisable player hull (~2x scale)
+            Vector2[] hull = [centre + fwd * 30f, centre + fwd * 4f + right * 19f, centre - fwd * 21f + right * 23f, centre - fwd * 17f, centre - fwd * 21f - right * 23f, centre + fwd * 4f - right * 19f];
+            DrawColoredPolygon(hull, new Color("355070"));
+            DrawPolyline([.. hull, hull[0]], mint, 2.2f, true);
+            DrawCircle(centre + fwd * 8f, 5f, cyan);
+
+            // Transit progress bar + destination label
+            string destName = (jumpTargetSys >= 0 && jumpTargetSys < econ.Map.Systems.Length && !string.IsNullOrEmpty(econ.Map.Systems[jumpTargetSys].Name))
+                ? econ.Map.Systems[jumpTargetSys].Name
+                : $"VW-{jumpTargetSys:D5}";
+            DrawRect(new Rect2(centre + new Vector2(-120f, 56f), new Vector2(240f, 8f)), new Color(0.05f, 0.10f, 0.18f, 0.88f));
+            DrawRect(new Rect2(centre + new Vector2(-120f, 56f), new Vector2(240f * transitProgress, 8f)), mint);
+            DrawRect(new Rect2(centre + new Vector2(-120f, 56f), new Vector2(240f, 8f)), UiTheme.BorderAccent, filled: false, width: 1f);
+            DrawHudPill(centre + new Vector2(-120f, 70f), $"WARP TRANSIT -> {destName.ToUpperInvariant()}  ({Math.Max(0f, jumpTransitRemaining):F1}s)", mint, UiTheme.BorderSubtle, 11);
+            return;
+        }
+
         // Real Orbital Planets, Belts & Moons!
         // (Deep-space parallax backdrop, central stars, and lit planets are rendered by CelestialRenderer shaders.)
         double totalLum = Math.Max(0.001, sys.Stars.Sum(st => st.LuminositySolar));
@@ -1447,37 +1494,8 @@ public partial class Atlas : Node2D
             if (zoom >= 15f) DrawString(ThemeDB.FallbackFont, fp + new Vector2(14, 4), fl.Policy == "Responding" ? "QRF!" : "PATROL", fontSize: 10, modulate: fc);
         }
 
-        // Player Ship (only drawn when viewing the player's current system)
-        if (playerIsHere && jumpTransiting && cameraLocked)
-        {
-            // Locked: camera follows the ship through the warp lane —
-            // radial streaks, ship centred, progress bar. Decoupled:
-            // camera stays at the entrance until CompleteJump whips it.
-            DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.01f, 0.02f, 0.05f, 0.88f));
-            Vector2 centre = Size * 0.5f;
-            double tNow = Time.GetTicksMsec() / 1000.0;
-            float maxR = Math.Max(Size.X, Size.Y) * 0.62f;
-            for (int si = 0; si < 64; si++)
-            {
-                float a = (float)(si * 2.399963 + tNow * 0.12);
-                Vector2 dir = new(MathF.Cos(a), MathF.Sin(a));
-                float seedR = (float)((si * 37 % 23) * 9.0);
-                float r = (seedR + (float)tNow * 420f) % maxR;
-                float len = 14f + r * 0.22f;
-                DrawLine(centre + dir * r, centre + dir * (r + len), new Color(cyan, 0.35f + 0.45f * (r / maxR)), 1.6f, true);
-            }
-            Vector2 fwd = new(1f, 0f);
-            Vector2 right = new(0f, 1f);
-            Vector2[] hull = [centre + fwd * 30f, centre + fwd * 4f + right * 19f, centre - fwd * 21f + right * 23f, centre - fwd * 17f, centre - fwd * 21f - right * 23f, centre + fwd * 4f - right * 19f];
-            DrawColoredPolygon(hull, new Color("355070"));
-            DrawPolyline([.. hull, hull[0]], mint, 2.0f, true);
-            DrawCircle(centre + fwd * 8f, 5f, cyan);
-            float transitProgress = 1f - Math.Clamp(jumpTransitRemaining / JumpTransitSeconds, 0f, 1f);
-            DrawRect(new Rect2(centre + new Vector2(-110f, 56f), new Vector2(220f, 7f)), new Color("355a84", 0.85f));
-            DrawRect(new Rect2(centre + new Vector2(-110f, 56f), new Vector2(220f * transitProgress, 7f)), mint);
-            DrawString(ThemeDB.FallbackFont, centre + new Vector2(-80f, 44f), $"WARP TRANSIT {Math.Max(0f, jumpTransitRemaining):F1}s", fontSize: 12, modulate: mint);
-        }
-        else if (playerIsHere)
+        // Player Ship (only drawn when viewing the player's current system; locked transit returns early above)
+        if (playerIsHere && !(jumpTransiting && cameraLocked))
         {
             Vector2 spDraw = origin + shipPos * SysScale;
             if (jumping) // charging: ship stays at the gate, vulnerable
