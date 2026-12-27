@@ -940,4 +940,76 @@ Test("P6 large 150-system barred galaxy campaign initializes and steps cleanly w
     EconomyChecks.Reconcile(camp.World.Economy);
 });
 
+// Production-cycle (OVERNIGHT-production-cycle.md) tests
+Test("PC-A reserve depletes, pauses extraction cleanly, regrows capped and never negative",()=>{
+    var r=new ReserveState{SystemId=0,Commodity=Commodity.Ore,Remaining=5,Max=10,RegrowPerTick=2};
+    Assert(r.Draw(3)==3 && r.Remaining==2);
+    Assert(r.Draw(99)==2 && r.Remaining==0);
+    Assert(r.Draw(1)==0 && r.Remaining==0);
+    r.Regrow(); Assert(r.Remaining==2);
+    r.Remaining=9; r.Regrow(); Assert(r.Remaining==10,"Regrow must cap at Max");
+    var w=Scenarios.MinimalCycle(42);
+    var res=Reserves.GetOrCreate(w,0,Commodity.Ore); res.Remaining=4; res.Max=4; res.RegrowPerTick=0;
+    Simulator.Run(w,3,verifyEveryTick:true);
+    Assert(res.Remaining==0,"Extraction should draw the reserve");
+    Simulator.Run(w,6,verifyEveryTick:true);
+    Assert(w.Stations[0].Production[0].Status=="Paused: Reserve depleted",$"Expected reserve pause, got {w.Stations[0].Production[0].Status}");
+    Assert(w.Inventory.Extracted[Commodity.Ore]<=4+40,"Extracted must count only drawn output (plus founding stock is separate)");
+});
+Test("PC-A rich belt out-produces poor belt and replay is deterministic",()=>{
+    EconomyWorld Make(int remaining){ var w=Scenarios.MinimalCycle(42); var r=Reserves.GetOrCreate(w,0,Commodity.Ore); r.Remaining=remaining; r.Max=200; r.RegrowPerTick=0; return w; }
+    var rich=Make(200); var poor=Make(20);
+    Simulator.Run(rich,3,verifyEveryTick:true); Simulator.Run(poor,3,verifyEveryTick:true);
+    Assert(rich.Stations[0].GetStock(Commodity.Ore)>poor.Stations[0].GetStock(Commodity.Ore),"Rich belt should out-produce poor belt");
+    var w1=Scenarios.Create("frontier",seed:42,systems:15); var w2=Scenarios.Create("frontier",seed:42,systems:15);
+    Simulator.Run(w1,100,verifyEveryTick:true); Simulator.Run(w2,100,verifyEveryTick:true);
+    Assert(w1.Reserves.Select(r=>(r.SystemId,r.Commodity,r.Remaining)).SequenceEqual(w2.Reserves.Select(r=>(r.SystemId,r.Commodity,r.Remaining))),"Reserve trace must be deterministic");
+});
+Test("PC-B recipe registry creates fresh instances and rejects unknown names",()=>{
+    var a=Recipes.Create("Industrial Smelting"); var b=Recipes.Create("Industrial Smelting");
+    Assert(!ReferenceEquals(a,b) && !ReferenceEquals(a.Inputs,b.Inputs));
+    a.ProgressTicks=99; Assert(b.ProgressTicks==0);
+    Assert(Recipes.All.All(r=>r.Outputs.Length>0));
+    Assert(Recipes.All.Where(r=>r.Kind==RecipeKind.Extraction).All(r=>r.SourceCommodity.HasValue));
+    Reject<ArgumentException>(()=>Recipes.Create("No Such Recipe"));
+});
+Test("PC-B prices move monotonically with fill inside the catalog band",()=>{
+    int prevSell=int.MaxValue; for(int stock=0;stock<=100;stock+=10){ int p=Pricing.SellPrice(Commodity.Metal,stock,100); Assert(p<=prevSell,"Sell price must fall as fill rises"); Assert(p>=CommodityCatalog.SellMinPrice(Commodity.Metal) && p<=CommodityCatalog.SellMaxPrice(Commodity.Metal),"Sell price outside band"); prevSell=p; }
+    int prevBuy=int.MaxValue; for(int stock=0;stock<=100;stock+=10){ int p=Pricing.BuyPrice(Commodity.Metal,stock,100,false); Assert(p<=prevBuy,"Buy price must fall as fill rises"); Assert(p>=CommodityCatalog.BuyMinPrice(Commodity.Metal) && p<=CommodityCatalog.BuyMaxPrice(Commodity.Metal),"Buy price outside band"); prevBuy=p; }
+    Assert(Pricing.BuyPrice(Commodity.Metal,0,100,true)>=Pricing.BuyPrice(Commodity.Metal,0,100,false));
+});
+Test("PC-C miner loads only from own-system reserve and delivers only to refining station",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var firm=w.Firms[0];
+    w.Miners.Add(new Miner{Id=0,Name="EX-Test",OwnerFirmId=firm.Id,CurrentSystemId=1,CargoCapacity=20,Fuel=50,FuelCapacity=60,Speed=30});
+    w.Inventory.Founding[Commodity.Fuel]+=50;
+    var res=Reserves.GetOrCreate(w,1,Commodity.Ore); res.Remaining=100; res.Max=100; res.RegrowPerTick=0;
+    for(int t=0;t<60 && w.Miners[0].DeliveriesCompleted==0;t++){ Simulator.Step(w); EconomyChecks.Reconcile(w); }
+    Assert(w.Miners[0].DeliveriesCompleted>0,"Miner should complete a delivery");
+    Assert(res.Remaining<100,"Miner load must draw the reserve");
+    Assert(w.Inventory.Extracted[Commodity.Ore]>0);
+});
+Test("PC-C miner stays idle when only another system has a reserve",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Miners.Add(new Miner{Id=0,Name="EX-Idle",OwnerFirmId=w.Firms[0].Id,CurrentSystemId=1,CargoCapacity=20,Fuel=50,FuelCapacity=60,Speed=30});
+    w.Inventory.Founding[Commodity.Fuel]+=50;
+    var own=Reserves.GetOrCreate(w,1,Commodity.Ore); own.Remaining=0; own.RegrowPerTick=0;
+    Reserves.GetOrCreate(w,0,Commodity.Ore).Remaining=100;
+    Simulator.Run(w,10,verifyEveryTick:true);
+    Assert(w.Miners[0].DeliveriesCompleted==0 && w.Miners[0].IdleTicks>0,"Miner must not mine another system's belt");
+});
+Test("PC-D refinery and factory produce, missing input pauses, haulers deliver",()=>{
+    var w=Scenarios.Create("frontier",seed:42,systems:15);
+    Simulator.Run(w,250,verifyEveryTick:true);
+    var refinery=w.Stations.First(s=>s.Role=="refinery");
+    var factory=w.Stations.First(s=>s.Role=="factory");
+    Assert(refinery.Production.Sum(r=>r.CyclesCompleted)>0,"Refinery should complete cycles");
+    Assert(factory.Production.Sum(r=>r.CyclesCompleted)>0,"Factory should complete cycles");
+    Assert(w.TotalDeliveries>0,"Haulers should deliver between sub-stations");
+    var w2=Scenarios.MinimalCycle(42);
+    w2.Stations[1].Stock[Commodity.Ore]=0; w2.Inventory.Founding[Commodity.Ore]-=12; // deliberate setup, keep ledger honest
+    Simulator.Step(w2); EconomyChecks.Reconcile(w2);
+    Assert(w2.Stations[1].Production[0].Status.StartsWith("Missing"),"Missing input must pause cleanly");
+});
+
 Console.WriteLine($"{passed} tests passed");

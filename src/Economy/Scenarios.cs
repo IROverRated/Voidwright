@@ -57,14 +57,7 @@ public static class Scenarios
         var mine = AddStation(world, "Iron Ridge Mine", systemId: 0, ownerFirmId: miningFirm.Id, role: "mine");
         SetCap(mine, Commodity.Ore, 120);
         SeedStock(world, mine, Commodity.Ore, 40);
-        mine.Production.Add(new ProductionRule
-        {
-            Name = "Ore Extraction",
-            Inputs = [],
-            Outputs = [new(Commodity.Ore, 4)],
-            TicksPerCycle = 3,
-            OperatingWage = 6
-        });
+        mine.Production.Add(Recipes.Create("Ore Extraction"));
 
         var refinery = AddStation(world, "Foundry Prime Refinery", systemId: 1, ownerFirmId: refiningFirm.Id, role: "refinery");
         SetCap(refinery, Commodity.Ore, 120);
@@ -73,22 +66,8 @@ public static class Scenarios
         SeedStock(world, refinery, Commodity.Ore, 12);
         SeedStock(world, refinery, Commodity.Metal, 6);
         SeedStock(world, refinery, Commodity.Fuel, 80);
-        refinery.Production.Add(new ProductionRule
-        {
-            Name = "Ore Smelting",
-            Inputs = [new(Commodity.Ore, 2)],
-            Outputs = [new(Commodity.Metal, 1)],
-            TicksPerCycle = 3,
-            OperatingWage = 8
-        });
-        refinery.Production.Add(new ProductionRule
-        {
-            Name = "Hydrogen Cracking",
-            Inputs = [],
-            Outputs = [new(Commodity.Fuel, 3)],
-            TicksPerCycle = 4,
-            OperatingWage = 4
-        });
+        refinery.Production.Add(Recipes.Create("Ore Smelting"));
+        refinery.Production.Add(Recipes.Create("Hydrogen Cracking"));
 
         var buyer = AddStation(world, "Meridian Exchange", systemId: 2, ownerFirmId: buyerFirm.Id, role: "buyer");
         SetCap(buyer, Commodity.Metal, 80);
@@ -103,6 +82,7 @@ public static class Scenarios
 
         AddHauler(world, "MV Kestrel-1", logisticsFirm.Id, startSystemId: 1, cargoCap: 16, fuel: 50, fuelCap: 60, speed: 40);
 
+        Reserves.Derive(world);
         FinalizeInitialMoney(world);
         EconomyChecks.Reconcile(world);
         return world;
@@ -153,7 +133,6 @@ public static class Scenarios
         }
 
         var hubA = PickBest(s => topo.Centrality[s.Id] * 100 + (s.Resources?.Organics ?? 0));
-        var hubB = PickBest(s => topo.Centrality[s.Id] * 80 + (s.Resources?.Metals ?? 0));
         var mineSys1 = PickBest(s => s.Resources?.Metals ?? s.Ore);
         var mineSys2 = PickBest(s => s.Resources?.RareMinerals ?? s.Ore);
         var fuelSys = PickBest(s => s.Resources?.Hydrogen ?? 50);
@@ -164,13 +143,7 @@ public static class Scenarios
         var mine1 = AddStation(world, $"{Label(mineSys1)} Mine", mineSys1.Id, ironCorp.Id, "mine");
         SetCap(mine1, Commodity.Ore, 180);
         SeedStock(world, mine1, Commodity.Ore, 60);
-        mine1.Production.Add(new ProductionRule
-        {
-            Name = "Deep Ore Extraction",
-            Outputs = [new(Commodity.Ore, 5)],
-            TicksPerCycle = 3,
-            OperatingWage = 7
-        });
+        mine1.Production.Add(Recipes.Create("Deep Ore Extraction"));
 
         // 2. Rare Ore Mine
         var mine2 = AddStation(world, $"{Label(mineSys2)} Rare Pit", mineSys2.Id, ironCorp.Id, "mine");
@@ -178,45 +151,27 @@ public static class Scenarios
         SetCap(mine2, Commodity.Ore, 120);
         SeedStock(world, mine2, Commodity.RareOre, 36);
         SeedStock(world, mine2, Commodity.Ore, 30);
-        mine2.Production.Add(new ProductionRule
-        {
-            Name = "Rare Mineral Mining",
-            Outputs = [new(Commodity.RareOre, 3), new(Commodity.Ore, 2)],
-            TicksPerCycle = 4,
-            OperatingWage = 9
-        });
+        mine2.Production.Add(Recipes.Create("Rare Mineral Mining"));
 
         // 3. Fuel Depot
         var depot = AddStation(world, $"{Label(fuelSys)} Fuel Works", fuelSys.Id, fuelCorp.Id, "fuel_depot");
         SetCap(depot, Commodity.Fuel, 240);
         SeedStock(world, depot, Commodity.Fuel, 120);
-        depot.Production.Add(new ProductionRule
-        {
-            Name = "Hydrogen Refining",
-            Outputs = [new(Commodity.Fuel, 6)],
-            TicksPerCycle = 3,
-            OperatingWage = 6
-        });
+        depot.Production.Add(Recipes.Create("Hydrogen Refining"));
 
-        // 4. Refinery (Ore + Fuel -> Metal)
-        var refinery = AddStation(world, $"{Label(forgeSys)} Refinery", forgeSys.Id, forgeCorp.Id, "refinery");
+        // 4. Refinery (Ore + Fuel -> Metal), co-located with the iron mine
+        // so the local mine -> refinery loop is visible before haulers move.
+        var refinery = AddStation(world, $"{Label(mineSys1)} Refinery", mineSys1.Id, forgeCorp.Id, "refinery");
         SetCap(refinery, Commodity.Ore, 160);
         SetCap(refinery, Commodity.Fuel, 120);
         SetCap(refinery, Commodity.Metal, 140);
         SeedStock(world, refinery, Commodity.Ore, 24);
         SeedStock(world, refinery, Commodity.Fuel, 40);
         SeedStock(world, refinery, Commodity.Metal, 18);
-        refinery.Production.Add(new ProductionRule
-        {
-            Name = "Industrial Smelting",
-            Inputs = [new(Commodity.Ore, 2), new(Commodity.Fuel, 1)],
-            Outputs = [new(Commodity.Metal, 2)],
-            TicksPerCycle = 4,
-            OperatingWage = 10
-        });
+        refinery.Production.Add(Recipes.Create("Industrial Smelting"));
 
-        // 5. Component & Electronics Factory
-        var factory = AddStation(world, $"{Label(hubB)} Fabricator", hubB.Id, techCorp.Id, "factory");
+        // 5. Component & Electronics Factory, in the refinery's system.
+        var factory = AddStation(world, $"{Label(mineSys1)} Fabricator", mineSys1.Id, techCorp.Id, "factory");
         SetCap(factory, Commodity.Metal, 120);
         SetCap(factory, Commodity.RareOre, 100);
         SetCap(factory, Commodity.Fuel, 100);
@@ -227,34 +182,14 @@ public static class Scenarios
         SeedStock(world, factory, Commodity.Fuel, 30);
         SeedStock(world, factory, Commodity.HullParts, 10);
         SeedStock(world, factory, Commodity.Electronics, 10);
-        factory.Production.Add(new ProductionRule
-        {
-            Name = "Hull Assembly",
-            Inputs = [new(Commodity.Metal, 2), new(Commodity.Fuel, 1)],
-            Outputs = [new(Commodity.HullParts, 1)],
-            TicksPerCycle = 5,
-            OperatingWage = 12
-        });
-        factory.Production.Add(new ProductionRule
-        {
-            Name = "Electronics Fab",
-            Inputs = [new(Commodity.RareOre, 1), new(Commodity.Metal, 1)],
-            Outputs = [new(Commodity.Electronics, 1)],
-            TicksPerCycle = 5,
-            OperatingWage = 14
-        });
+        factory.Production.Add(Recipes.Create("Hull Assembly"));
+        factory.Production.Add(Recipes.Create("Electronics Fab"));
 
         // 6. Agri Habitat (Supplies)
         var agri = AddStation(world, $"{Label(agriSys)} Habitat", agriSys.Id, fuelCorp.Id, "mine");
         SetCap(agri, Commodity.Supplies, 160);
         SeedStock(world, agri, Commodity.Supplies, 50);
-        agri.Production.Add(new ProductionRule
-        {
-            Name = "Hydroponics Harvest",
-            Outputs = [new(Commodity.Supplies, 4)],
-            TicksPerCycle = 4,
-            OperatingWage = 6
-        });
+        agri.Production.Add(Recipes.Create("Hydroponics Harvest"));
 
         // 7. Primary Civic Shipyard / Market Buyer
         var buyer = AddStation(world, $"{Label(hubA)} Exchange", hubA.Id, civic.Id, "buyer");
@@ -287,9 +222,9 @@ public static class Scenarios
         int targetStations = Math.Max(7, (int)Math.Ceiling(map.Systems.Length / 6.0));
         var satelliteRoles = new (string role, Func<StarSystem, double> score, Action<Station> setup)[]
         {
-            ("mine", s => s.Resources?.Metals ?? s.Ore, st => { SetCap(st, Commodity.Ore, 160); SeedStock(world, st, Commodity.Ore, 40); st.Production.Add(new ProductionRule { Name = "Ore Extraction", Outputs = [new(Commodity.Ore, 4)], TicksPerCycle = 3, OperatingWage = 7 }); }),
-            ("fuel_depot", s => s.Resources?.Hydrogen ?? 50, st => { SetCap(st, Commodity.Fuel, 220); SeedStock(world, st, Commodity.Fuel, 90); st.Production.Add(new ProductionRule { Name = "Hydrogen Refining", Outputs = [new(Commodity.Fuel, 5)], TicksPerCycle = 3, OperatingWage = 6 }); }),
-            ("mine", s => s.Resources?.Organics ?? 40, st => { SetCap(st, Commodity.Supplies, 150); SeedStock(world, st, Commodity.Supplies, 40); st.Production.Add(new ProductionRule { Name = "Hydroponics Harvest", Outputs = [new(Commodity.Supplies, 4)], TicksPerCycle = 4, OperatingWage = 6 }); }),
+            ("mine", s => s.Resources?.Metals ?? s.Ore, st => { SetCap(st, Commodity.Ore, 160); SeedStock(world, st, Commodity.Ore, 40); st.Production.Add(Recipes.Create("Ore Extraction")); }),
+            ("fuel_depot", s => s.Resources?.Hydrogen ?? 50, st => { SetCap(st, Commodity.Fuel, 220); SeedStock(world, st, Commodity.Fuel, 90); st.Production.Add(Recipes.Create("Hydrogen Refining")); }),
+            ("mine", s => s.Resources?.Organics ?? 40, st => { SetCap(st, Commodity.Supplies, 150); SeedStock(world, st, Commodity.Supplies, 40); st.Production.Add(Recipes.Create("Hydroponics Harvest")); }),
             ("buyer", s => topo.Centrality[s.Id] * 60, st => { SetCap(st, Commodity.Metal, 90); SetCap(st, Commodity.Fuel, 120); SetCap(st, Commodity.Supplies, 90); SeedStock(world, st, Commodity.Metal, 12); SeedStock(world, st, Commodity.Fuel, 50); SeedStock(world, st, Commodity.Supplies, 15); st.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 40, ConsumePerCycle = 2, TicksPerCycle = 6 }); st.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 60, ConsumePerCycle = 2, TicksPerCycle = 7 }); }),
         };
         int satIdx = 0;
@@ -315,6 +250,10 @@ public static class Scenarios
             AddHauler(world, $"{owner.Name.Split(' ')[0]}-{hi + 1}", owner.Id, stationSystems[hi % stationSystems.Length], cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
         }
 
+        // Miner for the co-located mine -> refinery loop in mineSys1.
+        AddMiner(world, "EX-1 Prospector", ironCorp.Id, mineSys1.Id, cargoCap: 20, fuel: 50, fuelCap: 60, speed: 30);
+
+        Reserves.Derive(world);
         FinalizeInitialMoney(world);
         EconomyChecks.Reconcile(world);
         return world;
@@ -361,6 +300,25 @@ public static class Scenarios
         world.Inventory.Founding[Commodity.Fuel] += fuel;
         world.Haulers.Add(h);
         return h;
+    }
+
+    static Miner AddMiner(EconomyWorld world, string name, int ownerFirmId, int startSystemId,
+        int cargoCap, int fuel, int fuelCap, double speed)
+    {
+        var m = new Miner
+        {
+            Id = world.Miners.Count,
+            Name = name,
+            OwnerFirmId = ownerFirmId,
+            CurrentSystemId = startSystemId,
+            CargoCapacity = cargoCap,
+            Fuel = fuel,
+            FuelCapacity = fuelCap,
+            Speed = speed
+        };
+        world.Inventory.Founding[Commodity.Fuel] += fuel;
+        world.Miners.Add(m);
+        return m;
     }
 
     static void FinalizeInitialMoney(EconomyWorld world)

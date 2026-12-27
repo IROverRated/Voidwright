@@ -7,8 +7,8 @@ public static class Pricing
         int basePrice = CommodityCatalog.BasePrice(commodity);
         if (capacity <= 0) return basePrice;
         double fill = Math.Clamp((double)stock / capacity, 0.0, 1.0);
-        // Full storage discounts to 0.70x; scarce storage rises to 1.45x.
-        double mult = 1.45 - 0.75 * fill;
+        // Full storage discounts to SellMinMultiplier; scarce storage rises to SellMaxMultiplier.
+        double mult = CommodityCatalog.SellMaxMultiplier - (CommodityCatalog.SellMaxMultiplier - CommodityCatalog.SellMinMultiplier) * fill;
         return Math.Max(1, (int)Math.Round(basePrice * mult));
     }
 
@@ -17,9 +17,10 @@ public static class Pricing
         int basePrice = CommodityCatalog.BasePrice(commodity);
         if (target <= 0) return basePrice;
         double fill = Math.Clamp((double)stock / target, 0.0, 1.0);
-        // Abundant stock pays 0.85x; empty/shortage spikes to 2.10x (2.40x when actively starved).
-        double mult = 2.10 - 1.25 * fill;
-        if (starved) mult += 0.30;
+        // Abundant stock pays BuyMinMultiplier; empty spikes to BuyMaxMultiplier
+        // (BuyStarvedMaxMultiplier when actively starved).
+        double mult = CommodityCatalog.BuyMaxMultiplier - (CommodityCatalog.BuyMaxMultiplier - CommodityCatalog.BuyMinMultiplier) * fill;
+        if (starved) mult = CommodityCatalog.BuyStarvedMaxMultiplier - (CommodityCatalog.BuyStarvedMaxMultiplier - CommodityCatalog.BuyMinMultiplier) * fill;
         return Math.Max(1, (int)Math.Round(basePrice * mult));
     }
 

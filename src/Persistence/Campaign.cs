@@ -369,6 +369,8 @@ public static class CampaignEngine
         econ.Firms.AddRange(oldEcon.Firms);
         econ.Stations.AddRange(oldEcon.Stations);
         econ.Haulers.AddRange(oldEcon.Haulers);
+        econ.Miners.AddRange(oldEcon.Miners);
+        econ.Reserves.AddRange(oldEcon.Reserves);
         econ.Disruptions.AddRange(oldEcon.Disruptions);
         econ.MoneyLedger.AddRange(oldEcon.MoneyLedger);
         econ.Events.AddRange(oldEcon.Events);

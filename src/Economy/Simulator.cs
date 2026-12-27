@@ -115,6 +115,9 @@ public static class Simulator
     {
         world.Tick++;
 
+        // 0. Reserves regrow slowly (finite but never permanently dry).
+        Reserves.RegrowAll(world);
+
         // 1. Station extraction and recipe production
         StepProduction(world);
 
@@ -126,6 +129,9 @@ public static class Simulator
 
         // 4. Hauler refueling, dispatch, movement, loading & delivery
         StepHaulers(world);
+
+        // 4b. Miners: intra-system belt -> refining station loops
+        StepMiners(world);
 
         // 5. Update insolvency status
         foreach (var f in world.Firms)
@@ -163,8 +169,9 @@ public static class Simulator
             var buyQuotes = world.Stations.SelectMany(st => st.Quotes).Where(q => !q.IsSell && q.Commodity == c).ToArray();
             if (buyQuotes.Length > 0)
                 prices[c.ToString()] = Math.Round(buyQuotes.Average(q => q.UnitPrice), 2);
-            int total = world.Stations.Sum(st => st.GetStock(c)) + world.Haulers.Sum(h => h.CargoKind == c ? h.CargoQty : 0);
-            if (c == Commodity.Fuel) total += world.Haulers.Sum(h => h.Fuel);
+            int total = world.Stations.Sum(st => st.GetStock(c)) + world.Haulers.Sum(h => h.CargoKind == c ? h.CargoQty : 0)
+                + world.Miners.Sum(m => m.CargoKind == c ? m.CargoQty : 0);
+            if (c == Commodity.Fuel) total += world.Haulers.Sum(h => h.Fuel) + world.Miners.Sum(m => m.Fuel);
             if (total > 0 || buyQuotes.Length > 0) stocks[c.ToString()] = total;
         }
         return new EconomyCheckpoint(world.Tick, world.TotalDeliveries, shortageStations, activeDisruptions, idle, stranded, prices, stocks);
@@ -191,6 +198,20 @@ public static class Simulator
                     rule.OutputFullTicks++;
                     rule.Status = "Paused: Output storage full";
                     continue;
+                }
+
+                // Extraction draws finite reserves: pause cleanly at zero
+                // instead of conjuring output from nothing.
+                if (rule.IsExtraction)
+                {
+                    bool depleted = rule.Outputs.Any(o =>
+                        Reserves.GetOrCreate(world, st.SystemId, o.Commodity).Remaining <= 0);
+                    if (depleted)
+                    {
+                        rule.StarvedTicks++;
+                        rule.Status = "Paused: Reserve depleted";
+                        continue;
+                    }
                 }
 
                 // Verify inputs available (cannot consume stock reserved for outbound pickup)
@@ -221,18 +242,36 @@ public static class Simulator
                 if (wage > 0)
                     TryTransfer(world, st.OwnerFirmId, EconomyWorld.LaborPoolAccountId, wage, $"{st.Name} operating wages", isWage: true);
 
-                // Consume inputs and emit outputs
-                bool isExtraction = rule.Inputs.Length == 0;
+                // Consume inputs and emit outputs. Extraction draws each
+                // output from its reserve, scaled by the scarcest reserve
+                // fraction, and counts only actually-drawn output.
                 foreach (var inp in rule.Inputs)
                 {
                     st.Stock[inp.Commodity] = st.GetStock(inp.Commodity) - inp.Quantity;
                     world.Inventory.ConsumedByRecipe[inp.Commodity] += inp.Quantity;
                 }
-                foreach (var o in rule.Outputs)
+                if (rule.IsExtraction)
                 {
-                    st.Stock[o.Commodity] = st.GetStock(o.Commodity) + o.Quantity;
-                    if (isExtraction) world.Inventory.Extracted[o.Commodity] += o.Quantity;
-                    else world.Inventory.Produced[o.Commodity] += o.Quantity;
+                    double minFraction = rule.Outputs.Min(o =>
+                        Reserves.GetOrCreate(world, st.SystemId, o.Commodity).Fraction);
+                    double scale = 0.25 + 0.75 * minFraction;
+                    foreach (var o in rule.Outputs)
+                    {
+                        var reserve = Reserves.GetOrCreate(world, st.SystemId, o.Commodity);
+                        int wanted = Math.Max(1, (int)Math.Round(o.Quantity * scale));
+                        int drawn = reserve.Draw(wanted);
+                        if (drawn <= 0) continue;
+                        st.Stock[o.Commodity] = st.GetStock(o.Commodity) + drawn;
+                        world.Inventory.Extracted[o.Commodity] += drawn;
+                    }
+                }
+                else
+                {
+                    foreach (var o in rule.Outputs)
+                    {
+                        st.Stock[o.Commodity] = st.GetStock(o.Commodity) + o.Quantity;
+                        world.Inventory.Produced[o.Commodity] += o.Quantity;
+                    }
                 }
                 rule.CyclesCompleted++;
             }
@@ -282,6 +321,106 @@ public static class Simulator
                 }
             }
         }
+    }
+
+    // Intra-system miner loop: station -> belt -> station, no lane travel.
+    // Loading draws the (system, commodity) reserve through the same path
+    // as station extraction; unloading adds to station stock directly and
+    // is counted in the Extracted ledger at load time, so Reconcile holds.
+    const double MinerLegLength = 30.0;
+
+    static void StepMiners(EconomyWorld world)
+    {
+        foreach (var m in world.Miners)
+        {
+            long opCost = Math.Min(m.WagePerTick + m.MaintenancePerTick, AvailableCash(world, m.OwnerFirmId));
+            if (opCost > 0)
+                TryTransfer(world, m.OwnerFirmId, EconomyWorld.LaborPoolAccountId, opCost, $"{m.Name} crew wages & upkeep", isWage: true);
+
+            switch (m.State)
+            {
+                case MinerState.Idle:
+                    if (m.CargoQty > 0) { m.State = MinerState.ToStation; m.LegProgress = 0; }
+                    else if (TryDispatchMiner(world, m)) { /* dispatched */ }
+                    else { m.IdleTicks++; if (m.StatusReason != "Idle: no belt reserve with a refining buyer in this system.") m.RecordDecision(world.Tick, "Idle: no belt reserve with a refining buyer in this system."); }
+                    break;
+                case MinerState.ToBelt:
+                {
+                    var (s, np, nf) = ShipTravel.AdvanceLeg(world, MinerLegLength, m.LegProgress, m.Speed, m.Fuel);
+                    m.LegProgress = np; m.Fuel = nf;
+                    if (s == ShipTravel.LegStatus.Blocked) { m.BlockedTicks++; m.RecordDecision(world.Tick, "Holding: insufficient fuel for belt leg."); }
+                    else if (s == ShipTravel.LegStatus.Arrived) { m.State = MinerState.Loading; m.LegProgress = 0; }
+                    break;
+                }
+                case MinerState.Loading:
+                    MinerLoad(world, m);
+                    break;
+                case MinerState.ToStation:
+                {
+                    var (s, np, nf) = ShipTravel.AdvanceLeg(world, MinerLegLength, m.LegProgress, m.Speed, m.Fuel);
+                    m.LegProgress = np; m.Fuel = nf;
+                    if (s == ShipTravel.LegStatus.Blocked) { m.BlockedTicks++; m.RecordDecision(world.Tick, "Holding: insufficient fuel for station leg."); }
+                    else if (s == ShipTravel.LegStatus.Arrived) { m.State = MinerState.Unloading; m.LegProgress = 0; }
+                    break;
+                }
+                case MinerState.Unloading:
+                    MinerUnload(world, m);
+                    break;
+            }
+        }
+    }
+
+    static bool TryDispatchMiner(EconomyWorld world, Miner m)
+    {
+        // Only commodities a station in this system refines (a production
+        // rule consuming it) and whose reserve is non-empty are eligible.
+        Commodity? best = null; int bestRemaining = 0;
+        foreach (var c in CommodityCatalog.All)
+        {
+            var reserve = world.GetReserve(m.CurrentSystemId, c);
+            if (reserve == null || reserve.Remaining <= 0) continue;
+            bool refinedHere = world.Stations.Any(st => st.SystemId == m.CurrentSystemId &&
+                st.Production.Any(r => r.Inputs.Any(i => i.Commodity == c)));
+            if (refinedHere && reserve.Remaining > bestRemaining) { best = c; bestRemaining = reserve.Remaining; }
+        }
+        if (best == null) return false;
+        m.CargoKind = best; m.CargoQty = 0; m.State = MinerState.ToBelt; m.LegProgress = 0;
+        m.RecordDecision(world.Tick, $"Heading to belt for {best} in system {m.CurrentSystemId}.");
+        return true;
+    }
+
+    static void MinerLoad(EconomyWorld world, Miner m)
+    {
+        if (m.CargoKind is not Commodity c) { m.State = MinerState.Idle; return; }
+        var reserve = world.GetReserve(m.CurrentSystemId, c);
+        if (reserve == null || reserve.Remaining <= 0)
+        {
+            m.CargoKind = null; m.State = MinerState.Idle; m.BlockedTicks++;
+            m.RecordDecision(world.Tick, "Belt reserve depleted before loading; returning idle.");
+            return;
+        }
+        int qty = Math.Min(m.CargoCapacity, reserve.Draw(m.CargoCapacity));
+        if (qty <= 0) { m.CargoKind = null; m.State = MinerState.Idle; return; }
+        m.CargoQty = qty;
+        world.Inventory.Extracted[c] += qty;
+        m.State = MinerState.ToStation; m.LegProgress = 0;
+        m.RecordDecision(world.Tick, $"Loaded {qty} {c} from belt reserve.");
+    }
+
+    static void MinerUnload(EconomyWorld world, Miner m)
+    {
+        if (m.CargoKind is not Commodity c || m.CargoQty <= 0) { m.State = MinerState.Idle; return; }
+        var dest = world.Stations.Where(st => st.SystemId == m.CurrentSystemId &&
+                st.Production.Any(r => r.Inputs.Any(i => i.Commodity == c)) && st.AvailableSpace(c) > 0)
+            .OrderBy(st => st.Id).FirstOrDefault();
+        if (dest == null) { m.BlockedTicks++; m.RecordDecision(world.Tick, "No refining station with space in this system; holding cargo."); return; }
+        int delivered = Math.Min(m.CargoQty, dest.AvailableSpace(c));
+        dest.Stock[c] = dest.GetStock(c) + delivered;
+        m.CargoQty -= delivered; m.UnitsDelivered += delivered; m.DeliveriesCompleted++;
+        if (m.CargoQty <= 0) { m.CargoKind = null; m.State = MinerState.Idle; }
+        else m.State = MinerState.ToStation;
+        m.LegProgress = 0;
+        m.RecordDecision(world.Tick, $"Delivered {delivered} {c} to {dest.Name}.");
     }
 
     static void StepHaulers(EconomyWorld world)
@@ -713,48 +852,13 @@ public static class Simulator
         h.RecordDecision(world.Tick, reason);
     }
 
-    enum MoveStatus { Moving, Arrived, Blocked }
+    public enum MoveStatus { Moving, Arrived, Blocked }
 
     static MoveStatus AdvanceAlongRoute(EconomyWorld world, Hauler h, TradeContract c)
     {
-        if (c.Route.Length == 0 || c.RouteStep >= c.Route.Length - 1) return MoveStatus.Arrived;
-
-        double remainingSpeed = h.Speed;
-        while (remainingSpeed > 1e-6 && c.RouteStep < c.Route.Length - 1)
-        {
-            int fromSys = c.Route[c.RouteStep];
-            int toSys = c.Route[c.RouteStep + 1];
-            if (Pathfinding.IsLaneDisrupted(world, fromSys, toSys)) return MoveStatus.Blocked;
-
-            double legLen = Math.Max(1.0, Pathfinding.Distance(world.Map, fromSys, toSys));
-            // Never start (or continue) a leg the remaining fuel cannot complete:
-            // hold instead of burning the tank dry mid-leg and arriving anyway.
-            int remainingBurn = (int)Math.Floor(legLen * world.FuelUnitsPerDistance)
-                - (int)Math.Floor(c.LegProgress * world.FuelUnitsPerDistance);
-            if (h.Fuel < remainingBurn) return MoveStatus.Blocked;
-            double need = legLen - c.LegProgress;
-            double stepDist = Math.Min(remainingSpeed, need);
-
-            int burn = (int)Math.Floor((c.LegProgress + stepDist) * world.FuelUnitsPerDistance)
-                     - (int)Math.Floor(c.LegProgress * world.FuelUnitsPerDistance);
-            if (burn > 0)
-            {
-                int actualBurn = Math.Min(burn, h.Fuel);
-                h.Fuel -= actualBurn;
-                world.Inventory.ConsumedByDemand[Commodity.Fuel] += actualBurn;
-            }
-
-            c.LegProgress += stepDist;
-            remainingSpeed -= stepDist;
-
-            if (c.LegProgress + 1e-6 >= legLen)
-            {
-                c.RouteStep++;
-                c.LegProgress = 0;
-                h.CurrentSystemId = toSys;
-            }
-        }
-        return c.RouteStep >= c.Route.Length - 1 ? MoveStatus.Arrived : MoveStatus.Moving;
+        var (status, fuel, sys) = ShipTravel.AdvanceAlongRoute(world, h.CurrentSystemId, h.Speed, h.Fuel, c);
+        h.Fuel = fuel; h.CurrentSystemId = sys;
+        return status;
     }
 
     static int EstimateFuel(EconomyWorld world, double distance) =>
