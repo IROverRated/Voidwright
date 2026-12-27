@@ -17,10 +17,12 @@ public static class AutonomyEngine
         "Thorne", "Kerr", "Reyes", "Ashford", "Mori", "Solis", "Orlov", "Brenner"
     ];
 
-    public static AutonomyWorld Create(int seed = 42, int hardCap = 18, int systems = 15, string scenario = "frontier")
+    public static AutonomyWorld Create(int seed = 42, int hardCap = 18, int systems = 15, string scenario = "frontier", string shape = "spiral", Settings? galaxySettings = null)
     {
         if (hardCap < 4) throw new ArgumentException("HardCap must be at least 4.");
-        var econ = Scenarios.Create(scenario, seed, systems);
+        var econ = galaxySettings != null
+            ? Scenarios.FrontierEconomy(Generator.Create(galaxySettings))
+            : Scenarios.Create(scenario, seed, systems, shape);
         var world = new AutonomyWorld
         {
             Seed = seed,

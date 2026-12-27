@@ -885,4 +885,14 @@ Test("P7 rejects unaffordable enterprise purchases cleanly",()=>{
     PersistenceChecks.Validate(camp.World);
 });
 
+Test("P6 large 150-system barred galaxy campaign initializes and steps cleanly with conservation",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:150,hardCap:18,shape:"barred");
+    Assert(camp.World.Economy.Map.Systems.Length==150,$"Expected 150 systems, got {camp.World.Economy.Map.Systems.Length}");
+    Assert(camp.World.Economy.Map.Settings.Shape=="barred");
+    Assert(camp.World.Economy.Map.Settings.Radius>450,"Radius should scale up for larger galaxies");
+    for(int i=0;i<15;i++) CampaignEngine.Step(camp);
+    PersistenceChecks.Validate(camp.World);
+    EconomyChecks.Reconcile(camp.World.Economy);
+});
+
 Console.WriteLine($"{passed} tests passed");

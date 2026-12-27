@@ -4,19 +4,27 @@ public static class Scenarios
 {
     public static readonly string[] Names = ["minimal", "frontier"];
 
-    public static EconomyWorld Create(string name, int seed = 42, int systems = 15) => name switch
+    public static EconomyWorld Create(string name, int seed = 42, int systems = 15, string shape = "spiral") => name switch
     {
         "minimal" => MinimalCycle(seed),
-        "frontier" => FrontierEconomy(Generator.Create(new Settings(
-            Seed: seed,
-            Systems: Math.Clamp(systems, 6, 200),
-            Shape: "spiral",
-            Spacing: 20,
-            Radius: 450,
-            Routing: "delaunay",
-            ExtraLinks: 0.35))),
+        "frontier" => FrontierEconomy(Generator.Create(BuildFrontierSettings(seed, systems, shape))),
         _ => throw new ArgumentException($"Unknown economy scenario '{name}'. Choose {string.Join(", ", Names)}.")
     };
+
+    public static Settings BuildFrontierSettings(int seed, int systems, string shape = "spiral")
+    {
+        int clamped = Math.Clamp(systems, 6, 500);
+        double radius = clamped <= 30 ? 450 : Math.Min(1100, Math.Round(360 + Math.Sqrt(clamped) * 36));
+        double spacing = clamped <= 60 ? 20 : 14;
+        return new Settings(
+            Seed: seed,
+            Systems: clamped,
+            Shape: shape,
+            Spacing: spacing,
+            Radius: radius,
+            Routing: "delaunay",
+            ExtraLinks: 0.35);
+    }
 
     // Exact P2 baseline: Ore, a Mine, a Hauler, a Refinery (2 Ore -> 1 Metal), a Fuel Depot and a Buyer.
     public static EconomyWorld MinimalCycle(int seed = 42)

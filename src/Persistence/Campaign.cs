@@ -56,10 +56,10 @@ public static class CampaignEngine
         ("Corporate Heir", 4400, "Displaced scion with seed capital and a modest stake in a sector firm.")
     ];
 
-    public static CampaignState StartNew(int seed = 42, int systems = 15, int hardCap = 18)
+    public static CampaignState StartNew(int seed = 42, int systems = 15, int hardCap = 18, string shape = "spiral", Settings? galaxySettings = null)
     {
-        var world = AutonomyEngine.Create(seed, hardCap, systems, "frontier");
-        var arch = Archetypes[Math.Abs(seed) % Archetypes.Length];
+        var world = AutonomyEngine.Create(seed, hardCap, systems, "frontier", shape, galaxySettings);
+        var arch = Archetypes[(int)((uint)seed % (uint)Archetypes.Length)];
 
         // Ensure a slot inside HardCap for the player's living Character (never exceed HardCap)
         if (world.ActiveCharacters.Count >= world.HardCap)
