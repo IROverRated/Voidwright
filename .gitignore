@@ -13,3 +13,6 @@ obj/
 *.zip
 TestResults/
 *.tmp
+
+# Handover docs passed directly to other models
+docs/HANDOVER-*.md
