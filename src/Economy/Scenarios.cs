@@ -280,6 +280,41 @@ public static class Scenarios
         AddHauler(world, "VH-1 Titan", freightB.Id, mineSys1.Id, cargoCap: 22, fuel: 75, fuelCap: 95, speed: 18);
         AddHauler(world, "VH-2 Nomad", freightB.Id, fuelSys.Id, cargoCap: 16, fuel: 80, fuelCap: 100, speed: 24);
 
+        // Satellite stations: ~1 per 6 systems beyond the 7-station core
+        // chain, so the galaxy is a living economy, not a ghost town.
+        // Deterministic: unused pool systems ranked by resource score,
+        // roles rotate.
+        int targetStations = Math.Max(7, (int)Math.Ceiling(map.Systems.Length / 6.0));
+        var satelliteRoles = new (string role, Func<StarSystem, double> score, Action<Station> setup)[]
+        {
+            ("mine", s => s.Resources?.Metals ?? s.Ore, st => { SetCap(st, Commodity.Ore, 160); SeedStock(world, st, Commodity.Ore, 40); st.Production.Add(new ProductionRule { Name = "Ore Extraction", Outputs = [new(Commodity.Ore, 4)], TicksPerCycle = 3, OperatingWage = 7 }); }),
+            ("fuel_depot", s => s.Resources?.Hydrogen ?? 50, st => { SetCap(st, Commodity.Fuel, 220); SeedStock(world, st, Commodity.Fuel, 90); st.Production.Add(new ProductionRule { Name = "Hydrogen Refining", Outputs = [new(Commodity.Fuel, 5)], TicksPerCycle = 3, OperatingWage = 6 }); }),
+            ("mine", s => s.Resources?.Organics ?? 40, st => { SetCap(st, Commodity.Supplies, 150); SeedStock(world, st, Commodity.Supplies, 40); st.Production.Add(new ProductionRule { Name = "Hydroponics Harvest", Outputs = [new(Commodity.Supplies, 4)], TicksPerCycle = 4, OperatingWage = 6 }); }),
+            ("buyer", s => topo.Centrality[s.Id] * 60, st => { SetCap(st, Commodity.Metal, 90); SetCap(st, Commodity.Fuel, 120); SetCap(st, Commodity.Supplies, 90); SeedStock(world, st, Commodity.Metal, 12); SeedStock(world, st, Commodity.Fuel, 50); SeedStock(world, st, Commodity.Supplies, 15); st.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 40, ConsumePerCycle = 2, TicksPerCycle = 6 }); st.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 60, ConsumePerCycle = 2, TicksPerCycle = 7 }); }),
+        };
+        int satIdx = 0;
+        while (world.Stations.Count < targetStations)
+        {
+            var (role, score, setup) = satelliteRoles[satIdx % satelliteRoles.Length];
+            var sys = pool.Where(s => !used.Contains(s.Id)).OrderByDescending(score).ThenBy(s => s.Id).FirstOrDefault();
+            if (sys == null) break;
+            used.Add(sys.Id);
+            var owner = role == "buyer" ? civic : role == "fuel_depot" ? fuelCorp : ironCorp;
+            var st = AddStation(world, $"{Label(sys)} {role switch { "mine" => "Outpost", "fuel_depot" => "Fuel Works", "buyer" => "Exchange", _ => "Station" }}", sys.Id, owner.Id, role);
+            setup(st);
+            satIdx++;
+        }
+
+        // Extra haulers: ~1 per 10 systems (the galaxy is the simulation;
+        // a handful of haulers cannot keep it moving).
+        int targetHaulers = Math.Clamp(map.Systems.Length / 10, 4, 60);
+        var stationSystems = world.Stations.Select(st => st.SystemId).ToArray();
+        for (int hi = world.Haulers.Count; hi < targetHaulers; hi++)
+        {
+            var owner = hi % 2 == 0 ? freightA : freightB;
+            AddHauler(world, $"{owner.Name.Split(' ')[0]}-{hi + 1}", owner.Id, stationSystems[hi % stationSystems.Length], cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
+        }
+
         FinalizeInitialMoney(world);
         EconomyChecks.Reconcile(world);
         return world;

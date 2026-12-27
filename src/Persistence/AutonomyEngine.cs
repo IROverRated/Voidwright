@@ -324,7 +324,7 @@ public static class AutonomyEngine
             if (firm.Kind == "civic" || firm.Kind == "player") continue;
             long avail = Simulator.AvailableCash(econ, firm.Id);
             // If firm has strong surplus (>22,000 cr) and owns haulers (or is logistics), invest in a new hauler!
-            if (firm.Kind == "logistics" && avail >= 22000 && econ.Haulers.Count(h => h.OwnerFirmId == firm.Id) < 4)
+            if (firm.Kind == "logistics" && avail >= 22000 && econ.Haulers.Count(h => h.OwnerFirmId == firm.Id) < 8)
             {
                 var ceo = world.FirmCeoByFirmId.TryGetValue(firm.Id, out int cid)
                     ? world.ActiveCharacters.FirstOrDefault(c => c.Id == cid)

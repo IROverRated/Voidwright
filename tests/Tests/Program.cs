@@ -65,6 +65,13 @@ Test("reject gates too close in one system",()=>{
     var bad=a.Gates!.Select(g=>g.SystemId==first.SystemId&&g.Id!=first.Id?g with{AngleRad=first.AngleRad+0.1}:g).ToArray();
     Reject<InvalidDataException>(()=>Checks.Validate(a with{Gates=bad}));
 });
+Test("frontier station/hauler density scales with galaxy size",()=>{
+    var w150=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:150)));
+    Assert(w150.Stations.Count>=25, $"150 systems should have >=25 stations, got {w150.Stations.Count}");
+    Assert(w150.Haulers.Count>=15, $"150 systems should have >=15 haulers, got {w150.Haulers.Count}");
+    var w15=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:15)));
+    Assert(w15.Stations.Count==7 && w15.Haulers.Count==4, "small galaxies keep the 7-station/4-hauler core");
+});
 Test("stars, names and body geometry independent of shape",()=>{
     var ell=Generator.Create(s with{Shape="ellipse"});
     Assert(a.Systems.Select(x=>(x.Name,x.Planets,x.Stars.Length,x.Stars[0])).SequenceEqual(
