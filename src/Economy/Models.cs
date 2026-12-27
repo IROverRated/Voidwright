@@ -20,6 +20,13 @@ public sealed class ProductionRule
     public CommodityAmount[] Outputs { get; init; } = [];
     public int TicksPerCycle { get; init; } = 5;
     public int OperatingWage { get; init; } = 8;
+    // Extraction descriptor: when set (or when Inputs is empty), each output
+    // is drawn from the finite reserve keyed by (station system, output
+    // commodity) instead of being conjured. SourceCommodity is the primary
+    // reserve commodity for reporting; per-output draws use each output's
+    // own commodity so multi-output extraction (RareOre + Ore) draws both.
+    public Commodity? SourceCommodity { get; init; }
+    public bool IsExtraction => Inputs.Length == 0;
     public int ProgressTicks { get; set; }
     public int CyclesCompleted { get; set; }
     public int StarvedTicks { get; set; }
@@ -135,6 +142,47 @@ public sealed class Hauler
     }
 }
 
+public enum MinerState
+{
+    Idle,
+    ToBelt,
+    Loading,
+    ToStation,
+    Unloading
+}
+
+public sealed class Miner
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public int OwnerFirmId { get; init; }
+    public int CurrentSystemId { get; set; }
+    public int CargoCapacity { get; init; } = 20;
+    public Commodity? CargoKind { get; set; }
+    public int CargoQty { get; set; }
+    public int Fuel { get; set; } = 40;
+    public int FuelCapacity { get; init; } = 60;
+    public double Speed { get; init; } = 30.0;
+    public int WagePerTick { get; init; } = 2;
+    public int MaintenancePerTick { get; init; } = 1;
+    public MinerState State { get; set; } = MinerState.Idle;
+    public int TargetStationId { get; set; } = -1;
+    public double LegProgress { get; set; }
+    public int DeliveriesCompleted { get; set; }
+    public int UnitsDelivered { get; set; }
+    public int IdleTicks { get; set; }
+    public int BlockedTicks { get; set; }
+    public string StatusReason { get; set; } = "Ready for dispatch.";
+    public List<string> DecisionHistory { get; } = new();
+
+    public void RecordDecision(int tick, string entry)
+    {
+        StatusReason = entry;
+        DecisionHistory.Add($"[t={tick}] {entry}");
+        if (DecisionHistory.Count > 24) DecisionHistory.RemoveAt(0);
+    }
+}
+
 public sealed record LedgerEntry(int Tick, int FromAccountId, int ToAccountId, long Amount, string Reason);
 
 public sealed record SimEvent(int Tick, string Kind, string Detail);
@@ -196,6 +244,11 @@ public sealed class EconomyWorld
     public List<Firm> Firms { get; } = new();
     public List<Station> Stations { get; } = new();
     public List<Hauler> Haulers { get; } = new();
+    public List<Miner> Miners { get; } = new();
+    public List<ReserveState> Reserves { get; } = new();
+
+    public ReserveState? GetReserve(int systemId, Commodity commodity) =>
+        Reserves.FirstOrDefault(r => r.SystemId == systemId && r.Commodity == commodity);
     public PlayerShip? Player { get; set; }
     public List<RouteDisruption> Disruptions { get; } = new();
     public CommodityLedger Inventory { get; } = new();

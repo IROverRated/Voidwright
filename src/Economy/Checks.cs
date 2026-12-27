@@ -77,6 +77,11 @@ public static class EconomyChecks
                 if (h.CargoKind == com) onHand += h.CargoQty;
                 if (com == Commodity.Fuel) onHand += h.Fuel;
             }
+            foreach (var m in world.Miners)
+            {
+                if (m.CargoKind == com) onHand += m.CargoQty;
+                if (com == Commodity.Fuel) onHand += m.Fuel;
+            }
             if (world.Player != null)
             {
                 int pQty = world.Player.GetCargo(com);

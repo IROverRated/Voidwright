@@ -67,6 +67,8 @@ public static class WorldSave
         reloadedEcon.Firms.AddRange(envelope.World.Economy.Firms);
         reloadedEcon.Stations.AddRange(envelope.World.Economy.Stations);
         reloadedEcon.Haulers.AddRange(envelope.World.Economy.Haulers);
+        reloadedEcon.Miners.AddRange(envelope.World.Economy.Miners);
+        reloadedEcon.Reserves.AddRange(envelope.World.Economy.Reserves);
         reloadedEcon.Disruptions.AddRange(envelope.World.Economy.Disruptions);
         reloadedEcon.MoneyLedger.AddRange(envelope.World.Economy.MoneyLedger);
         reloadedEcon.Events.AddRange(envelope.World.Economy.Events);
