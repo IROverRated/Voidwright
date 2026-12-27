@@ -25,6 +25,17 @@ Test("v1 known coordinates",()=>Assert(a.Systems[0].X==-786.963809 && a.Systems[
 Test("JSON round trip",()=>Checks.Validate(JsonSerializer.Deserialize<Map>(JsonSerializer.Serialize(a))!));
 Test("identical replay",()=>Assert(JsonSerializer.Serialize(a)==JsonSerializer.Serialize(Generator.Create(s))));
 Test("seed changes layout",()=>Assert(a.Systems[0].X!=Generator.Create(s with{Seed=43}).Systems[0].X));
+Test("gates: two per lane, reciprocal pairing, de-collided",()=>{
+    Assert(a.Gates!=null && a.Gates.Length==2*a.Lanes.Length);
+    foreach(var g in a.Gates!){
+        var pair=a.Gates!.First(x=>x.Id==g.PairedGateId);
+        Assert(pair.PairedGateId==g.Id && pair.SystemId!=g.SystemId);
+    }
+    foreach(var grp in a.Gates!.GroupBy(g=>g.SystemId)){
+        var angs=grp.Select(g=>g.AngleRad).OrderBy(x=>x).ToArray();
+        for(int i=1;i<angs.Length;i++) Assert(angs[i]-angs[i-1]>=0.35-1e-6);
+    }
+});
 
 // Stream independence checks
 Test("stars, names and body geometry independent of shape",()=>{

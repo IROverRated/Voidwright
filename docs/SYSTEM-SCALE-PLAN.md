@@ -40,6 +40,12 @@ active system (freighters/patrols/pirates on gate loops), lane traffic
 aggregation for flow-ribbon thickness/colour, planet/belt rendering in
 world units, jump-duration tuning against play, generator changes.
 
+Status (owner decisions): jump-duration tuning DONE — keep
+`JumpDurationSeconds = 3.0f` / `JumpTransitSeconds = 4.0f` as-is.
+Pirates SUPERSEDED pending a dedicated Pirate faction effort.
+Lane traffic aggregation DONE (hauler route counts per lane).
+Generator changes: next, under review.
+
 ## Phase 2 — real ships, in-system only (implemented, viewer only)
 
 The economy already simulates real haulers; the viewer just rendered
@@ -56,9 +62,9 @@ dest station, commodity, quantity, escrow, reservations), owner firm,
   escort / responding fleets with `CurrentSystemId`, `HomeSystemId`,
   `Policy`. Rendered as a patrol group orbiting station <-> gate in
   their current system.
-- **Pirates: deferred.** No pirate model exists yet; inventing one
-  purely for visuals would be decorative. Pirates arrive with a real
-  model (raiding contracts / blockade interaction), not before.
+- **Pirates: SUPERSEDED (owner decision).** No pirate model exists yet;
+  inventing one purely for visuals would be decorative. Pirates arrive
+  only with a proper Pirate faction effort, not before.
 - Galaxy/sector zoom stays flows-only (Phase 1). No new sim state,
   no generator change, no save-format change.
 

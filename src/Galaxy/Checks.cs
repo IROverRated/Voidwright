@@ -103,6 +103,37 @@ public static class Checks
             graph[e.B].Add(e.A);
             previous=e;
         }
+        if (map.Gates != null)
+        {
+            if (map.Gates.Length != 2 * map.Lanes.Length)
+                throw new InvalidDataException("Gate count must be two per lane.");
+            var byId = new Dictionary<int, Gate>();
+            foreach (var g in map.Gates)
+            {
+                if (g == null || g.Id < 0 || g.Id >= map.Gates.Length || byId.ContainsKey(g.Id)
+                    || g.SystemId < 0 || g.SystemId >= n || g.LaneA < 0 || g.LaneB >= n || g.LaneA >= g.LaneB
+                    || !(g.AngleRad >= 0 && g.AngleRad < Math.Tau)
+                    || !map.Lanes.Any(l => l.A == g.LaneA && l.B == g.LaneB)
+                    || (g.SystemId != g.LaneA && g.SystemId != g.LaneB))
+                    throw new InvalidDataException($"Invalid gate {g?.Id}.");
+                byId[g.Id] = g;
+            }
+            foreach (var g in map.Gates)
+            {
+                if (!byId.TryGetValue(g.PairedGateId, out var pair) || pair.PairedGateId != g.Id
+                    || pair.SystemId == g.SystemId || pair.LaneA != g.LaneA || pair.LaneB != g.LaneB)
+                    throw new InvalidDataException($"Gate {g.Id} pairing is not reciprocal.");
+            }
+            foreach (var group in map.Gates.GroupBy(g => g.SystemId))
+            {
+                var angles = group.Select(g => g.AngleRad).OrderBy(a => a).ToArray();
+                for (int i = 1; i < angles.Length; i++)
+                    if (angles[i] - angles[i - 1] < 0.35 - Tolerance)
+                        throw new InvalidDataException($"Gates in system {group.Key} are too close.");
+                if (angles.Length > 1 && angles[0] + Math.Tau - angles[^1] < 0.35 - Tolerance)
+                    throw new InvalidDataException($"Gates in system {group.Key} wrap too close.");
+            }
+        }
         if (!s.AllowDisconnected)
         {
             var seen=new HashSet<int>{0};

@@ -618,6 +618,10 @@ public partial class Atlas : Node2D
 
     Vector2 LocalBeaconPos(EconomyWorld w, int fromSys, int toSys)
     {
+        // Prefer baked-in gate data; legacy maps (Gates == null) derive it.
+        var gate = w.Map.Gates?.FirstOrDefault(g => g.SystemId == fromSys
+            && ((g.LaneA == fromSys && g.LaneB == toSys) || (g.LaneA == toSys && g.LaneB == fromSys)));
+        if (gate != null) return new Vector2(MathF.Cos((float)gate.AngleRad), MathF.Sin((float)gate.AngleRad)) * SystemRadius;
         var a = w.Map.Systems[fromSys];
         var b = w.Map.Systems[toSys];
         var dir = new Vector2((float)(b.X - a.X), (float)(b.Y - a.Y));

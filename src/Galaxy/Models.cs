@@ -95,8 +95,15 @@ public sealed record Lane(int A,int B,string Kind="lane")
     public static readonly string[] Kinds = ["lane","gate","local","jump"];
 }
 
+// One physical gate per lane endpoint. PairedGateId links the two ends of
+// a lane. AngleRad is the rim bearing from the system centre, de-collided
+// so no two gates in a system sit closer than 0.35 rad. Gates are data
+// (not render-time derivation) so future gate state — blockades, upgrades,
+// ambush points — has an identity to attach to. Null on legacy maps.
+public sealed record Gate(int Id, int SystemId, int LaneA, int LaneB, double AngleRad, int PairedGateId);
+
 public sealed record Map(int Version, Settings Settings, StarSystem[] Systems, Lane[] Lanes,
-    Region[] Clusters, Region[] Voids)
+    Region[] Clusters, Region[] Voids, Gate[]? Gates=null)
 {
     public const int CurrentVersion=3;
 }

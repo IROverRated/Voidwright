@@ -15,6 +15,58 @@ public static partial class Generator
         }
     }
 
+    // Two gates per lane (one per endpoint), bearing toward the neighbour,
+    // de-collided per system to >= 0.35 rad separation. Deterministic:
+    // same lanes + positions always yield the same gates.
+    static Gate[] BuildGates(List<StarSystem> stars, Lane[] lanes)
+    {
+        var perSystem = new Dictionary<int, List<(Lane lane, double angle)>>();
+        foreach (var lane in lanes)
+        {
+            foreach (int end in new[] { lane.A, lane.B })
+            {
+                var from = stars[end];
+                var to = stars[end == lane.A ? lane.B : lane.A];
+                double angle = Math.Atan2(to.Y - from.Y, to.X - from.X);
+                if (angle < 0) angle += Math.Tau;
+                if (!perSystem.TryGetValue(end, out var list)) perSystem[end] = list = [];
+                list.Add((lane, angle));
+            }
+        }
+        // Assign ids in (system, angle) order, then link each lane's two ends.
+        var pending = new List<(int sysId, Lane lane, double angle)>();
+        foreach (var (sysId, list) in perSystem.OrderBy(kv => kv.Key))
+        {
+            var sorted = list.OrderBy(x => x.angle).ToList();
+            if (sorted.Count > 1)
+            {
+                // Rotate so the largest gap sits at the wrap: then only
+                // linear forward pushes are needed, never a negative angle.
+                int best = 0; double bestGap = -1;
+                for (int i = 0; i < sorted.Count; i++)
+                {
+                    double gap = (sorted[(i + 1) % sorted.Count].angle - sorted[i].angle + Math.Tau) % Math.Tau;
+                    if (gap > bestGap) { bestGap = gap; best = i; }
+                }
+                sorted = sorted.Skip(best + 1).Select(x => (x.lane, x.angle + Math.Tau)).Concat(sorted.Take(best + 1)).ToList();
+                for (int i = 1; i < sorted.Count; i++)
+                    if (sorted[i].angle - sorted[i - 1].angle < 0.35)
+                        sorted[i] = (sorted[i].lane, sorted[i - 1].angle + 0.35);
+            }
+            pending.AddRange(sorted.Select(x => (sysId, x.lane, x.angle)));
+        }
+        var idByEnd = new Dictionary<(int sysId, int other), int>();
+        var gates = new List<Gate>();
+        for (int i = 0; i < pending.Count; i++)
+        {
+            var (sysId, lane, angle) = pending[i];
+            int other = sysId == lane.A ? lane.B : lane.A;
+            idByEnd[(sysId, other)] = i;
+            gates.Add(new Gate(i, sysId, lane.A, lane.B, ((angle % Math.Tau) + Math.Tau) % Math.Tau, -1));
+        }
+        return gates.Select(g => g with { PairedGateId = idByEnd[(g.SystemId == g.LaneA ? g.LaneB : g.LaneA, g.SystemId)] }).ToArray();
+    }
+
     public static Map Create(Settings s)
     {
         s.Validate();
@@ -83,6 +135,7 @@ public static partial class Generator
             if(!grid.TryGetValue(key,out var list)) grid[key]=list=new();
             list.Add(system);
         }
-        return new(Map.CurrentVersion,s,stars.ToArray(),BuildLanes(stars,s),clusters,voids);
+        var lanes = BuildLanes(stars, s);
+        return new(Map.CurrentVersion, s, stars.ToArray(), lanes, clusters, voids, BuildGates(stars, lanes));
     }
 }
