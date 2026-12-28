@@ -1,0 +1,29 @@
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:00.86
+{
+  "Module": "economy",
+  "Scenario": "frontier",
+  "Seed": 42,
+  "Systems": 200,
+  "Ticks": 300,
+  "Runtime": "10.0.16",
+  "CPU": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "Runs": 3,
+  "Warmup": 3,
+  "MedianMs": 859.72,
+  "P95Ms": 867.096,
+  "MedianTicksPerSecond": 349,
+  "MeanAllocatedBytes": 1516614962,
+  "HaulerCap": 200,
+  "TargetHaulers": 200,
+  "Deliveries": 150,
+  "SamplesMs": [
+    859.7195,
+    855.6623,
+    867.0956
+  ]
+}

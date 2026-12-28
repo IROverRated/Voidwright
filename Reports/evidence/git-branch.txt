@@ -1,0 +1,3 @@
+  main                       16d3220 [origin/main] viewer: Auto Pilot with cross-system destinations and clickable PoI info
+  task/production-cycle      9645f1e Economy: production-cycle baseline — finite reserves, recipe registry, miners
+* task/shipyard-economy-loop 8162041 Phase 4: headless playtest tuning (2 iterations)

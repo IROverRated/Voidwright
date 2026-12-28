@@ -1,0 +1,4 @@
+8162041 Phase 4: headless playtest tuning (2 iterations)
+4470935 Phase 3: headless shipyard telemetry in EconomyReporting
+1e1366e Phase 2: close production-to-shipyard loop
+f94ec39 Phase 1: fix >80-ship delivery collapse

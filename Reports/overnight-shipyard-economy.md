@@ -52,12 +52,18 @@ haulers only, shipyard buy demands added): backlog 2–5.
 
 | Seed | Built | Destroyed | Active haulers | Deliveries | Ore | Metal | HullParts | Electronics | Money/Inv conserved |
 |---|---|---|---|---|---|---|---|---|---|
-| 42 | 2 | 4 | 10 | 172 | 20,425 | 5,674 | 475 | 1,049 | true / true |
-| 101 | 2 | 7 | 7 | 173 | 15,953 | 4,920 | 1,470 | 503 | true / true |
-| 777 | 6 | 10 | 8 | 208 | 16,165 | 4,836 | 941 | 1,152 | true / true |
+| 42 | 2 | 4 | 10 | 162 | 20,553 | 5,740 | 504 | 1,064 | true / true |
+| 101 | 6 | 6 | 12 | 212 | 16,057 | 4,926 | 1,478 | 566 | true / true |
+| 777 | 11 | 11 | 12 | 274 | 15,780 | 4,660 | 958 | 1,232 | true / true |
+
+Final numbers use dispatch batch cap 24 (raised from 16 after review:
+500/400 deliveries 22 → 42 at +12% median time vs baseline;
+200/200 deliveries 140 → 150). Captured runs are in
+`Reports/evidence/` (benchmarks, 3-seed JSON, determinism check,
+test/smoke output, git log/branch/diff).
 
 Failure-mode checks: no bankrupt firms on any seed; LaborPool
-163–801cr (no runaway pooling); deliveries 172–208 (no collapse);
+13–88cr (no runaway pooling); deliveries 162–274 (no collapse);
 shipyard demand backlog small and draining. Full chain live on all
 seeds: Ore → Metal → HullParts/Electronics → ships built → ships
 lost → replacements.

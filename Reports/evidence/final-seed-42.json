@@ -1,0 +1,4948 @@
+{
+  "Scenario": "frontier",
+  "Seed": 42,
+  "Systems": 100,
+  "Tick": 2000,
+  "ElapsedMs": 2198.022,
+  "TicksPerSecond": 909.9,
+  "Conservation": {
+    "MoneyConserved": true,
+    "InventoryConserved": true,
+    "InitialTotalCredits": 182000,
+    "FinalTotalCredits": 182000,
+    "LaborPoolCredits": 88,
+    "TotalDeliveries": 162,
+    "CancelledContracts": 0,
+    "InterceptedShipments": 0
+  },
+  "Shipyard": {
+    "ShipsBuilt": 2,
+    "ShipsDestroyed": 4,
+    "ActiveHaulers": 10,
+    "ActiveMiners": 94,
+    "ShipyardCycles": 2,
+    "ShipyardDemand": 2,
+    "AttritionRate": 0.0002
+  },
+  "Totals": {
+    "OreExtracted": 20553,
+    "MetalSmelted": 5740,
+    "HullPartsProduced": 504,
+    "ElectronicsProduced": 1064,
+    "TotalDeliveries": 162
+  },
+  "Commodities": [
+    {
+      "Commodity": "Ore",
+      "Founding": 4016,
+      "Extracted": 20553,
+      "Produced": 0,
+      "ConsumedByRecipe": 5740,
+      "ConsumedByDemand": 0,
+      "DestroyedInTransit": 0,
+      "FinalOnHand": 18624,
+      "MinBuyPrice": 8,
+      "MeanBuyPrice": 12.98,
+      "PeakBuyPrice": 24
+    },
+    {
+      "Commodity": "Metal",
+      "Founding": 1766,
+      "Extracted": 980,
+      "Produced": 5740,
+      "ConsumedByRecipe": 2076,
+      "ConsumedByDemand": 747,
+      "DestroyedInTransit": 0,
+      "FinalOnHand": 5641,
+      "MinBuyPrice": 29,
+      "MeanBuyPrice": 76.83,
+      "PeakBuyPrice": 82
+    },
+    {
+      "Commodity": "Fuel",
+      "Founding": 11355,
+      "Extracted": 8213,
+      "Produced": 0,
+      "ConsumedByRecipe": 3374,
+      "ConsumedByDemand": 1473,
+      "DestroyedInTransit": 256,
+      "FinalOnHand": 9638,
+      "MinBuyPrice": 14,
+      "MeanBuyPrice": 34.4,
+      "PeakBuyPrice": 38
+    },
+    {
+      "Commodity": "RareOre",
+      "Founding": 864,
+      "Extracted": 4386,
+      "Produced": 0,
+      "ConsumedByRecipe": 1064,
+      "ConsumedByDemand": 0,
+      "DestroyedInTransit": 0,
+      "FinalOnHand": 3970,
+      "MinBuyPrice": 20,
+      "MeanBuyPrice": 48.46,
+      "PeakBuyPrice": 58
+    },
+    {
+      "Commodity": "Electronics",
+      "Founding": 198,
+      "Extracted": 0,
+      "Produced": 1064,
+      "ConsumedByRecipe": 2,
+      "ConsumedByDemand": 339,
+      "DestroyedInTransit": 0,
+      "FinalOnHand": 921,
+      "MinBuyPrice": 75,
+      "MeanBuyPrice": 93.51,
+      "PeakBuyPrice": 211
+    },
+    {
+      "Commodity": "HullParts",
+      "Founding": 258,
+      "Extracted": 0,
+      "Produced": 504,
+      "ConsumedByRecipe": 4,
+      "ConsumedByDemand": 259,
+      "DestroyedInTransit": 0,
+      "FinalOnHand": 499,
+      "MinBuyPrice": 66,
+      "MeanBuyPrice": 122.1,
+      "PeakBuyPrice": 187
+    },
+    {
+      "Commodity": "Supplies",
+      "Founding": 198,
+      "Extracted": 344,
+      "Produced": 0,
+      "ConsumedByRecipe": 0,
+      "ConsumedByDemand": 64,
+      "DestroyedInTransit": 0,
+      "FinalOnHand": 478,
+      "MinBuyPrice": 30,
+      "MeanBuyPrice": 42.74,
+      "PeakBuyPrice": 43
+    }
+  ],
+  "Firms": [
+    {
+      "Id": 0,
+      "Name": "Aegis Extraction",
+      "Kind": "mining",
+      "Credits": 0,
+      "WealthSharePct": 0,
+      "Revenue": 4584,
+      "Expenses": 19584,
+      "WagesPaid": 19584,
+      "Bankrupt": false
+    },
+    {
+      "Id": 1,
+      "Name": "Helios Gasworks",
+      "Kind": "mining",
+      "Credits": 0,
+      "WealthSharePct": 0,
+      "Revenue": 6830,
+      "Expenses": 21830,
+      "WagesPaid": 21830,
+      "Bankrupt": false
+    },
+    {
+      "Id": 2,
+      "Name": "Vulcan Foundries",
+      "Kind": "refining",
+      "Credits": 50191,
+      "WealthSharePct": 27.6,
+      "Revenue": 59137,
+      "Expenses": 30946,
+      "WagesPaid": 28700,
+      "Bankrupt": false
+    },
+    {
+      "Id": 3,
+      "Name": "Vector Components",
+      "Kind": "refining",
+      "Credits": 0,
+      "WealthSharePct": 0,
+      "Revenue": 55488,
+      "Expenses": 79488,
+      "WagesPaid": 9992,
+      "Bankrupt": false
+    },
+    {
+      "Id": 4,
+      "Name": "Meridian Lines",
+      "Kind": "logistics",
+      "Credits": 78023,
+      "WealthSharePct": 42.9,
+      "Revenue": 147238,
+      "Expenses": 87215,
+      "WagesPaid": 14304,
+      "Bankrupt": false
+    },
+    {
+      "Id": 5,
+      "Name": "Vanguard Haulage",
+      "Kind": "logistics",
+      "Credits": 49512,
+      "WealthSharePct": 27.2,
+      "Revenue": 89018,
+      "Expenses": 57506,
+      "WagesPaid": 9042,
+      "Bankrupt": false
+    },
+    {
+      "Id": 6,
+      "Name": "Sector Trade Directorate",
+      "Kind": "civic",
+      "Credits": 4186,
+      "WealthSharePct": 2.3,
+      "Revenue": 136988,
+      "Expenses": 177802,
+      "WagesPaid": 2078,
+      "Bankrupt": false
+    }
+  ],
+  "Stations": [
+    {
+      "Id": 0,
+      "Name": "Umbra-1 Mine",
+      "SystemId": 0,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 178
+      },
+      "Production": [
+        {
+          "Name": "Deep Ore Extraction",
+          "CyclesCompleted": 28,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1916,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 1,
+      "Name": "Mimas Hollow Rare Pit",
+      "SystemId": 5,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 110
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1840,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 2,
+      "Name": "Kepler Prime Fuel Works",
+      "SystemId": 13,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 240
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 20,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1940,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 3,
+      "Name": "Umbra-1 Refinery",
+      "SystemId": 0,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 4,
+      "Name": "Umbra-1 Fabricator",
+      "SystemId": 0,
+      "Role": "factory",
+      "Stock": {
+        "Metal": 18,
+        "HullParts": 28,
+        "Electronics": 12
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 1850,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        },
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 12,
+          "StarvedTicks": 1940,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: RareOre"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 5,
+      "Name": "Meridian-44 Habitat",
+      "SystemId": 43,
+      "Role": "mine",
+      "Stock": {
+        "Supplies": 158
+      },
+      "Production": [
+        {
+          "Name": "Hydroponics Harvest",
+          "CyclesCompleted": 27,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1892,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 6,
+      "Name": "Altair-83 Exchange",
+      "SystemId": 82,
+      "Role": "buyer",
+      "Stock": {
+        "Metal": 88,
+        "Electronics": 52
+      },
+      "Production": [],
+      "Demands": [
+        {
+          "Commodity": "Metal",
+          "TotalConsumed": 610,
+          "ShortageTicks": 28,
+          "Status": "Supplied"
+        },
+        {
+          "Commodity": "HullParts",
+          "TotalConsumed": 189,
+          "ShortageTicks": 96,
+          "Status": "Shortage: HullParts (stock 0/1)"
+        },
+        {
+          "Commodity": "Electronics",
+          "TotalConsumed": 243,
+          "ShortageTicks": 7,
+          "Status": "Supplied"
+        },
+        {
+          "Commodity": "Supplies",
+          "TotalConsumed": 36,
+          "ShortageTicks": 382,
+          "Status": "Shortage: Supplies (stock 0/2)"
+        },
+        {
+          "Commodity": "Fuel",
+          "TotalConsumed": 48,
+          "ShortageTicks": 261,
+          "Status": "Shortage: Fuel (stock 0/2)"
+        }
+      ]
+    },
+    {
+      "Id": 7,
+      "Name": "Altair-83 Shipyard",
+      "SystemId": 82,
+      "Role": "shipyard",
+      "Stock": {
+        "Electronics": 12,
+        "Metal": 73
+      },
+      "Production": [],
+      "Demands": [
+        {
+          "Commodity": "HullParts",
+          "TotalConsumed": 70,
+          "ShortageTicks": 30,
+          "Status": "Shortage: HullParts (stock 0/1)"
+        },
+        {
+          "Commodity": "Electronics",
+          "TotalConsumed": 96,
+          "ShortageTicks": 4,
+          "Status": "Supplied"
+        },
+        {
+          "Commodity": "Metal",
+          "TotalConsumed": 95,
+          "ShortageTicks": 5,
+          "Status": "Supplied"
+        },
+        {
+          "Commodity": "Fuel",
+          "TotalConsumed": 8,
+          "ShortageTicks": 92,
+          "Status": "Shortage: Fuel (stock 0/1)"
+        }
+      ]
+    },
+    {
+      "Id": 8,
+      "Name": "Vega Prime Mine",
+      "SystemId": 1,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 49,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1853,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 9,
+      "Name": "Vega Prime Refinery",
+      "SystemId": 1,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 120,
+        "Fuel": 120,
+        "Metal": 140
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1756,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 10,
+      "Name": "Mira-3 Mine",
+      "SystemId": 2,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 11,
+      "Name": "Mira-3 Refinery",
+      "SystemId": 2,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 76
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 12,
+      "Name": "Fornax Drift Mine",
+      "SystemId": 3,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 13,
+      "Name": "Fornax Drift Refinery",
+      "SystemId": 3,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 135
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 120,
+          "StarvedTicks": 1307,
+          "OutputFullTicks": 213,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 14,
+      "Name": "Boreas Prime Mine",
+      "SystemId": 4,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 159
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 54,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1838,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 15,
+      "Name": "Boreas Prime Refinery",
+      "SystemId": 4,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 120,
+        "Fuel": 120,
+        "Metal": 140
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1756,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 16,
+      "Name": "Arcturus Gate Mine",
+      "SystemId": 6,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 17,
+      "Name": "Arcturus Gate Refinery",
+      "SystemId": 6,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 18,
+      "Name": "Calypso-8 Mine",
+      "SystemId": 7,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 19,
+      "Name": "Calypso-8 Refinery",
+      "SystemId": 7,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 20,
+      "Name": "Mimas-9 Mine",
+      "SystemId": 8,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 21,
+      "Name": "Mimas-9 Refinery",
+      "SystemId": 8,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 22,
+      "Name": "Canopus Reach Mine",
+      "SystemId": 9,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1898,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 23,
+      "Name": "Canopus Reach Refinery",
+      "SystemId": 9,
+      "Role": "refinery",
+      "Stock": {
+        "Fuel": 120,
+        "Metal": 58
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 29,
+          "StarvedTicks": 1884,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Ore"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 24,
+      "Name": "Rigel Watch Fuel Works",
+      "SystemId": 10,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 217
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 39,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1883,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 25,
+      "Name": "Rigel Watch Fabricator",
+      "SystemId": 10,
+      "Role": "factory",
+      "Stock": {
+        "Metal": 1,
+        "Fuel": 100,
+        "HullParts": 25
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 107,
+          "StarvedTicks": 1465,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 26,
+      "Name": "Aurelia III Rare Pit",
+      "SystemId": 11,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 134,
+        "Ore": 120
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 45,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1820,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 27,
+      "Name": "Aurelia III Fabricator",
+      "SystemId": 11,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 28,
+      "Name": "Xanthe-13 Rare Pit",
+      "SystemId": 12,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 116
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 43,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1828,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 29,
+      "Name": "Xanthe-13 Fabricator",
+      "SystemId": 12,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 31
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 35,
+          "StarvedTicks": 1825,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 30,
+      "Name": "Hyperion Reach Rare Pit",
+      "SystemId": 14,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 113
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 45,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1820,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 31,
+      "Name": "Hyperion Reach Fabricator",
+      "SystemId": 14,
+      "Role": "factory",
+      "Stock": {
+        "Metal": 16,
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 100
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 162,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1190,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 32,
+      "Name": "Indus VII Mine",
+      "SystemId": 15,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 33,
+      "Name": "Indus VII Refinery",
+      "SystemId": 15,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 34,
+      "Name": "Solstice-17 Mine",
+      "SystemId": 16,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 35,
+      "Name": "Solstice-17 Refinery",
+      "SystemId": 16,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 36,
+      "Name": "Canopus IX Rare Pit",
+      "SystemId": 17,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 123,
+        "Ore": 120
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 45,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1820,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 37,
+      "Name": "Canopus IX Fabricator",
+      "SystemId": 17,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Electronics": 67
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 72,
+          "StarvedTicks": 1640,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 38,
+      "Name": "Boreas-19 Mine",
+      "SystemId": 18,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 49,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1853,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 39,
+      "Name": "Boreas-19 Refinery",
+      "SystemId": 18,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 40,
+      "Name": "Arcturus-20 Mine",
+      "SystemId": 19,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 41,
+      "Name": "Arcturus-20 Refinery",
+      "SystemId": 19,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 42,
+      "Name": "Canopus Hollow Mine",
+      "SystemId": 20,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 43,
+      "Name": "Canopus Hollow Refinery",
+      "SystemId": 20,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 44,
+      "Name": "Volans Basin Rare Pit",
+      "SystemId": 21,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 98
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1864,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 45,
+      "Name": "Volans Basin Fabricator",
+      "SystemId": 21,
+      "Role": "factory",
+      "Stock": {
+        "Metal": 13,
+        "RareOre": 100,
+        "Electronics": 100
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 155,
+          "StarvedTicks": 906,
+          "OutputFullTicks": 319,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 46,
+      "Name": "Umbra V Mine",
+      "SystemId": 22,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 47,
+      "Name": "Umbra V Refinery",
+      "SystemId": 22,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Fuel": 19,
+        "Metal": 140
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1756,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 48,
+      "Name": "Vega-24 Mine",
+      "SystemId": 23,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 49,
+      "Name": "Vega-24 Refinery",
+      "SystemId": 23,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 50,
+      "Name": "Xanthe-25 Mine",
+      "SystemId": 24,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 31,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1907,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 51,
+      "Name": "Xanthe-25 Refinery",
+      "SystemId": 24,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Fuel": 99,
+        "Metal": 140
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1756,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 52,
+      "Name": "Galatea Hold Rare Pit",
+      "SystemId": 25,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 140,
+        "Ore": 110
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1840,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 53,
+      "Name": "Galatea Hold Fabricator",
+      "SystemId": 25,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Electronics": 41
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 96,
+          "StarvedTicks": 1249,
+          "OutputFullTicks": 271,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 54,
+      "Name": "Tethys Drift Mine",
+      "SystemId": 26,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 55,
+      "Name": "Tethys Drift Refinery",
+      "SystemId": 26,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 56,
+      "Name": "Ymir-28 Fuel Works",
+      "SystemId": 27,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 219
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 39,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1883,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 57,
+      "Name": "Ymir-28 Fabricator",
+      "SystemId": 27,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 37
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 27,
+          "StarvedTicks": 1865,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 58,
+      "Name": "Calypso Reach Fuel Works",
+      "SystemId": 28,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 59,
+      "Name": "Calypso Reach Fabricator",
+      "SystemId": 28,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 32
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 55,
+          "StarvedTicks": 1725,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 60,
+      "Name": "Zosma-30 Mine",
+      "SystemId": 29,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 61,
+      "Name": "Zosma-30 Refinery",
+      "SystemId": 29,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 62,
+      "Name": "Fomalhaut Hold Fuel Works",
+      "SystemId": 30,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 218
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 54,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1838,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 63,
+      "Name": "Fomalhaut Hold Fabricator",
+      "SystemId": 30,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 11
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 53,
+          "StarvedTicks": 1735,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 64,
+      "Name": "Ymir Haven Mine",
+      "SystemId": 31,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 41,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1877,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 65,
+      "Name": "Ymir Haven Refinery",
+      "SystemId": 31,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Fuel": 12,
+        "Metal": 139
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 108,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1568,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 66,
+      "Name": "Talos-33 Mine",
+      "SystemId": 32,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 67,
+      "Name": "Talos-33 Refinery",
+      "SystemId": 32,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 68,
+      "Name": "Xanthe VII Fuel Works",
+      "SystemId": 33,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 219
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 33,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1901,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 69,
+      "Name": "Xanthe VII Fabricator",
+      "SystemId": 33,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 70,
+      "Name": "Spica-35 Mine",
+      "SystemId": 34,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 51,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1847,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 71,
+      "Name": "Spica-35 Refinery",
+      "SystemId": 34,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 72,
+      "Name": "Delphinus Crown Rare Pit",
+      "SystemId": 35,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 98
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1864,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 73,
+      "Name": "Delphinus Crown Fabricator",
+      "SystemId": 35,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 74,
+      "Name": "Orion Hold Fuel Works",
+      "SystemId": 36,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 28,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1916,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 75,
+      "Name": "Orion Hold Fabricator",
+      "SystemId": 36,
+      "Role": "factory",
+      "Stock": {
+        "Metal": 120,
+        "HullParts": 34
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 70,
+          "StarvedTicks": 1650,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 76,
+      "Name": "Vesper II Mine",
+      "SystemId": 37,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 54,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1838,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 77,
+      "Name": "Vesper II Refinery",
+      "SystemId": 37,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 78,
+      "Name": "Lacus Prime Mine",
+      "SystemId": 38,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 79,
+      "Name": "Lacus Prime Refinery",
+      "SystemId": 38,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 80,
+      "Name": "Altair Hollow Mine",
+      "SystemId": 39,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 81,
+      "Name": "Altair Hollow Refinery",
+      "SystemId": 39,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Fuel": 19,
+        "Metal": 140
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1756,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 82,
+      "Name": "Pallas-41 Mine",
+      "SystemId": 40,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1898,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 83,
+      "Name": "Pallas-41 Refinery",
+      "SystemId": 40,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 82
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 84,
+      "Name": "Tauri-42 Fuel Works",
+      "SystemId": 41,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 219
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 25,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1925,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 85,
+      "Name": "Tauri-42 Fabricator",
+      "SystemId": 41,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 86,
+      "Name": "Perseus-43 Fuel Works",
+      "SystemId": 42,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 87,
+      "Name": "Perseus-43 Fabricator",
+      "SystemId": 42,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 88,
+      "Name": "Galatea-45 Mine",
+      "SystemId": 44,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 89,
+      "Name": "Galatea-45 Refinery",
+      "SystemId": 44,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 90,
+      "Name": "Hyperion-46 Mine",
+      "SystemId": 45,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 51,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1847,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 91,
+      "Name": "Hyperion-46 Refinery",
+      "SystemId": 45,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 92,
+      "Name": "Mimas-47 Fuel Works",
+      "SystemId": 46,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 218
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 28,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1916,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 93,
+      "Name": "Mimas-47 Fabricator",
+      "SystemId": 46,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 94,
+      "Name": "Carina-48 Rare Pit",
+      "SystemId": 47,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 139,
+        "Ore": 110
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 42,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1832,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 95,
+      "Name": "Carina-48 Fabricator",
+      "SystemId": 47,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 98
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 178,
+          "StarvedTicks": 861,
+          "OutputFullTicks": 249,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 96,
+      "Name": "Quasar Prime Rare Pit",
+      "SystemId": 48,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 140,
+        "Ore": 114
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 42,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1832,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 97,
+      "Name": "Quasar Prime Fabricator",
+      "SystemId": 48,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 98,
+      "Name": "Mimas V Mine",
+      "SystemId": 49,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 99,
+      "Name": "Mimas V Refinery",
+      "SystemId": 49,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 100,
+      "Name": "Lacus VI Rare Pit",
+      "SystemId": 50,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 136,
+        "Ore": 120
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 45,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1820,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 101,
+      "Name": "Lacus VI Fabricator",
+      "SystemId": 50,
+      "Role": "factory",
+      "Stock": {
+        "Metal": 120,
+        "Fuel": 30,
+        "Electronics": 99
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 135,
+          "StarvedTicks": 1325,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: RareOre"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 102,
+      "Name": "Hadar VII Habitat",
+      "SystemId": 51,
+      "Role": "mine",
+      "Stock": {
+        "Supplies": 158
+      },
+      "Production": [
+        {
+          "Name": "Hydroponics Harvest",
+          "CyclesCompleted": 27,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1892,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 103,
+      "Name": "Hadar VII Exchange",
+      "SystemId": 51,
+      "Role": "buyer",
+      "Stock": {
+        "Supplies": 1
+      },
+      "Production": [],
+      "Demands": [
+        {
+          "Commodity": "Metal",
+          "TotalConsumed": 12,
+          "ShortageTicks": 327,
+          "Status": "Shortage: Metal (stock 0/2)"
+        },
+        {
+          "Commodity": "Fuel",
+          "TotalConsumed": 50,
+          "ShortageTicks": 260,
+          "Status": "Shortage: Fuel (stock 0/2)"
+        },
+        {
+          "Commodity": "Supplies",
+          "TotalConsumed": 14,
+          "ShortageTicks": 393,
+          "Status": "Shortage: Supplies (stock 1/2)"
+        }
+      ]
+    },
+    {
+      "Id": 104,
+      "Name": "Helios Spire Fuel Works",
+      "SystemId": 52,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 105,
+      "Name": "Helios Spire Fabricator",
+      "SystemId": 52,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 106,
+      "Name": "Fornax IX Rare Pit",
+      "SystemId": 53,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 98
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1864,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 107,
+      "Name": "Fornax IX Fabricator",
+      "SystemId": 53,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 18
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 108,
+      "Name": "Spica-55 Fuel Works",
+      "SystemId": 54,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 109,
+      "Name": "Spica-55 Fabricator",
+      "SystemId": 54,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 110,
+      "Name": "Vega II Mine",
+      "SystemId": 55,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 111,
+      "Name": "Vega II Refinery",
+      "SystemId": 55,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 112,
+      "Name": "Xanthe Gate Mine",
+      "SystemId": 56,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 113,
+      "Name": "Xanthe Gate Refinery",
+      "SystemId": 56,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 114,
+      "Name": "Spica IV Fuel Works",
+      "SystemId": 57,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 219
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 25,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1925,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 115,
+      "Name": "Spica IV Fabricator",
+      "SystemId": 57,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 116,
+      "Name": "Spica Deep Mine",
+      "SystemId": 58,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1817,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 117,
+      "Name": "Spica Deep Refinery",
+      "SystemId": 58,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 57,
+        "Fuel": 117,
+        "Metal": 138
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 86,
+          "StarvedTicks": 1,
+          "OutputFullTicks": 1655,
+          "Status": "Active"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 118,
+      "Name": "Draco-60 Mine",
+      "SystemId": 59,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 47,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1859,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 119,
+      "Name": "Draco-60 Refinery",
+      "SystemId": 59,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Fuel": 119,
+        "Metal": 140
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1756,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 120,
+      "Name": "Fenris-61 Mine",
+      "SystemId": 60,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 121,
+      "Name": "Fenris-61 Refinery",
+      "SystemId": 60,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 122,
+      "Name": "Galatea Prime Mine",
+      "SystemId": 61,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 123,
+      "Name": "Galatea Prime Refinery",
+      "SystemId": 61,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 124,
+      "Name": "Vega Deep Rare Pit",
+      "SystemId": 62,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 98
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1864,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 125,
+      "Name": "Vega Deep Fabricator",
+      "SystemId": 62,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 126,
+      "Name": "Sable-64 Mine",
+      "SystemId": 63,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 65,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1805,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 127,
+      "Name": "Sable-64 Refinery",
+      "SystemId": 63,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Fuel": 6,
+        "Metal": 102
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 217,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1130,
+          "Status": "Active"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 128,
+      "Name": "Galatea II Mine",
+      "SystemId": 64,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 129,
+      "Name": "Galatea II Refinery",
+      "SystemId": 64,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 130,
+      "Name": "Eridani-66 Rare Pit",
+      "SystemId": 65,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 110
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1840,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 131,
+      "Name": "Eridani-66 Fabricator",
+      "SystemId": 65,
+      "Role": "factory",
+      "Stock": {
+        "Metal": 120,
+        "Electronics": 67
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 57,
+          "StarvedTicks": 1715,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: RareOre"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 132,
+      "Name": "Fomalhaut Gate Mine",
+      "SystemId": 66,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 36,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1892,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 133,
+      "Name": "Fomalhaut Gate Refinery",
+      "SystemId": 66,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 134,
+      "Name": "Warden V Mine",
+      "SystemId": 67,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 66,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1802,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 135,
+      "Name": "Warden V Refinery",
+      "SystemId": 67,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 35
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 224,
+          "StarvedTicks": 870,
+          "OutputFullTicks": 234,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 136,
+      "Name": "Icarus-69 Rare Pit",
+      "SystemId": 68,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 140,
+        "Ore": 114
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 42,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1832,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 137,
+      "Name": "Icarus-69 Fabricator",
+      "SystemId": 68,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 138,
+      "Name": "Xanthe-70 Mine",
+      "SystemId": 69,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 139,
+      "Name": "Xanthe-70 Refinery",
+      "SystemId": 69,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 140,
+      "Name": "Carina VIII Mine",
+      "SystemId": 70,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 141,
+      "Name": "Carina VIII Refinery",
+      "SystemId": 70,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 44
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 142,
+      "Name": "Cygni Mark Mine",
+      "SystemId": 71,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 143,
+      "Name": "Cygni Mark Refinery",
+      "SystemId": 71,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 64
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 144,
+      "Name": "Rhea-73 Mine",
+      "SystemId": 72,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 46,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1862,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 145,
+      "Name": "Rhea-73 Refinery",
+      "SystemId": 72,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Fuel": 111,
+        "Metal": 139
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 69,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1724,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 146,
+      "Name": "Vega-74 Mine",
+      "SystemId": 73,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1898,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 147,
+      "Name": "Vega-74 Refinery",
+      "SystemId": 73,
+      "Role": "refinery",
+      "Stock": {
+        "Fuel": 120,
+        "Metal": 60
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 1880,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Ore"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 148,
+      "Name": "Icarus Deep Mine",
+      "SystemId": 74,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 149,
+      "Name": "Icarus Deep Refinery",
+      "SystemId": 74,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 150,
+      "Name": "Pallas Watch Fuel Works",
+      "SystemId": 75,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 28,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1916,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 151,
+      "Name": "Pallas Watch Fabricator",
+      "SystemId": 75,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 152,
+      "Name": "Oakhaven Hold Mine",
+      "SystemId": 76,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 153,
+      "Name": "Oakhaven Hold Refinery",
+      "SystemId": 76,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 154,
+      "Name": "Perseus Cross Rare Pit",
+      "SystemId": 77,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 98
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1864,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 155,
+      "Name": "Perseus Cross Fabricator",
+      "SystemId": 77,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 156,
+      "Name": "Calypso VII Mine",
+      "SystemId": 78,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 157,
+      "Name": "Calypso VII Refinery",
+      "SystemId": 78,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 93
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 158,
+      "Name": "Aurelia VIII Mine",
+      "SystemId": 79,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 46,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1862,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 159,
+      "Name": "Aurelia VIII Refinery",
+      "SystemId": 79,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 142,
+        "Fuel": 120,
+        "Metal": 140
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 61,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1756,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 160,
+      "Name": "Hadar Verge Fuel Works",
+      "SystemId": 80,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 161,
+      "Name": "Hadar Verge Fabricator",
+      "SystemId": 80,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 162,
+      "Name": "Galatea Reach Fuel Works",
+      "SystemId": 81,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 163,
+      "Name": "Galatea Reach Fabricator",
+      "SystemId": 81,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 164,
+      "Name": "Procyon III Fuel Works",
+      "SystemId": 83,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 165,
+      "Name": "Procyon III Fabricator",
+      "SystemId": 83,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 166,
+      "Name": "Bellatrix Spire Fuel Works",
+      "SystemId": 84,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 220
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 36,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1892,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 167,
+      "Name": "Bellatrix Spire Fabricator",
+      "SystemId": 84,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 9
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 168,
+      "Name": "Umbra-86 Rare Pit",
+      "SystemId": 85,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 98
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1864,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 169,
+      "Name": "Umbra-86 Fabricator",
+      "SystemId": 85,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 170,
+      "Name": "Mimas Prime Mine",
+      "SystemId": 86,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 42,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1874,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 171,
+      "Name": "Mimas Prime Refinery",
+      "SystemId": 86,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 172,
+      "Name": "Talos VII Mine",
+      "SystemId": 87,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 160
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 30,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1910,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 173,
+      "Name": "Talos VII Refinery",
+      "SystemId": 87,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 98
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 174,
+      "Name": "Thuban-89 Mine",
+      "SystemId": 88,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 51,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1847,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 175,
+      "Name": "Thuban-89 Refinery",
+      "SystemId": 88,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 3
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 176,
+      "Name": "Umbra-90 Fuel Works",
+      "SystemId": 89,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 219
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 25,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1925,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 177,
+      "Name": "Umbra-90 Fabricator",
+      "SystemId": 89,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 178,
+      "Name": "Bellatrix Cross Fuel Works",
+      "SystemId": 90,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 179,
+      "Name": "Bellatrix Cross Fabricator",
+      "SystemId": 90,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 180,
+      "Name": "Helios-92 Mine",
+      "SystemId": 91,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 157
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1880,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 181,
+      "Name": "Helios-92 Refinery",
+      "SystemId": 91,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 182,
+      "Name": "Vega III Fuel Works",
+      "SystemId": 92,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 183,
+      "Name": "Vega III Fabricator",
+      "SystemId": 92,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 184,
+      "Name": "Icarus Verge Rare Pit",
+      "SystemId": 93,
+      "Role": "mine",
+      "Stock": {
+        "RareOre": 138,
+        "Ore": 98
+      },
+      "Production": [
+        {
+          "Name": "Rare Mineral Mining",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1864,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 185,
+      "Name": "Icarus Verge Fabricator",
+      "SystemId": 93,
+      "Role": "factory",
+      "Stock": {
+        "RareOre": 100,
+        "Fuel": 30,
+        "Electronics": 28
+      },
+      "Production": [
+        {
+          "Name": "Electronics Fab",
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 186,
+      "Name": "Draco-95 Fuel Works",
+      "SystemId": 94,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 187,
+      "Name": "Draco-95 Fabricator",
+      "SystemId": 94,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 188,
+      "Name": "Xanthe-96 Habitat",
+      "SystemId": 95,
+      "Role": "mine",
+      "Stock": {
+        "Supplies": 160
+      },
+      "Production": [
+        {
+          "Name": "Hydroponics Harvest",
+          "CyclesCompleted": 32,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1872,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 189,
+      "Name": "Xanthe-96 Exchange",
+      "SystemId": 95,
+      "Role": "buyer",
+      "Stock": {
+        "Supplies": 1
+      },
+      "Production": [],
+      "Demands": [
+        {
+          "Commodity": "Metal",
+          "TotalConsumed": 30,
+          "ShortageTicks": 318,
+          "Status": "Shortage: Metal (stock 0/2)"
+        },
+        {
+          "Commodity": "Fuel",
+          "TotalConsumed": 50,
+          "ShortageTicks": 260,
+          "Status": "Shortage: Fuel (stock 0/2)"
+        },
+        {
+          "Commodity": "Supplies",
+          "TotalConsumed": 14,
+          "ShortageTicks": 393,
+          "Status": "Shortage: Supplies (stock 1/2)"
+        }
+      ]
+    },
+    {
+      "Id": 190,
+      "Name": "Tauri-97 Fuel Works",
+      "SystemId": 96,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 191,
+      "Name": "Tauri-97 Fabricator",
+      "SystemId": 96,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 192,
+      "Name": "Gorgon-98 Fuel Works",
+      "SystemId": 97,
+      "Role": "fuel_depot",
+      "Stock": {
+        "Fuel": 216
+      },
+      "Production": [
+        {
+          "Name": "Hydrogen Refining",
+          "CyclesCompleted": 21,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1937,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 193,
+      "Name": "Gorgon-98 Fabricator",
+      "SystemId": 97,
+      "Role": "factory",
+      "Stock": {
+        "Fuel": 100,
+        "HullParts": 19
+      },
+      "Production": [
+        {
+          "Name": "Hull Assembly",
+          "CyclesCompleted": 9,
+          "StarvedTicks": 1955,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Metal"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 194,
+      "Name": "Rigel Basin Mine",
+      "SystemId": 98,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 37,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1889,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 195,
+      "Name": "Rigel Basin Refinery",
+      "SystemId": 98,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 80
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 196,
+      "Name": "Lyra I Mine",
+      "SystemId": 99,
+      "Role": "mine",
+      "Stock": {
+        "Ore": 158
+      },
+      "Production": [
+        {
+          "Name": "Ore Extraction",
+          "CyclesCompleted": 34,
+          "StarvedTicks": 0,
+          "OutputFullTicks": 1898,
+          "Status": "Paused: Output storage full"
+        }
+      ],
+      "Demands": []
+    },
+    {
+      "Id": 197,
+      "Name": "Lyra I Refinery",
+      "SystemId": 99,
+      "Role": "refinery",
+      "Stock": {
+        "Ore": 160,
+        "Metal": 58
+      },
+      "Production": [
+        {
+          "Name": "Industrial Smelting",
+          "CyclesCompleted": 40,
+          "StarvedTicks": 1840,
+          "OutputFullTicks": 0,
+          "Status": "Missing input: Fuel"
+        }
+      ],
+      "Demands": []
+    }
+  ],
+  "Haulers": [
+    {
+      "Id": 0,
+      "Name": "ML-1 Aurora",
+      "State": "HeadingToPickup",
+      "CurrentSystemId": 16,
+      "Fuel": 81,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 19,
+      "UnitsDelivered": 306,
+      "IdleTicks": 976,
+      "BlockedTicks": 5,
+      "StatusReason": "Accepted contract 18 Electronics: Volans Basin Fabricator -\u003E Altair-83 Shipyard (margin \u002B495 cr)",
+      "LastOrderSummary": "18 Electronics: Volans Basin Fabricator -\u003E Altair-83 Shipyard (margin \u002B495 cr)",
+      "RecentDecisions": [
+        "[t=1920] Accepted contract 18 Metal: Spica Deep Refinery -\u003E Altair-83 Exchange (margin \u002B702 cr)",
+        "[t=1939] Loaded 18 Metal at Spica Deep Refinery; en route to Altair-83 Exchange.",
+        "[t=1970] Delivered 18 Metal to Altair-83 Exchange for 1476 cr.",
+        "[t=1971] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1980] Accepted contract 18 Electronics: Volans Basin Fabricator -\u003E Altair-83 Shipyard (margin \u002B495 cr)"
+      ]
+    },
+    {
+      "Id": 1,
+      "Name": "ML-2 Borealis",
+      "State": "HeadingToPickup",
+      "CurrentSystemId": 16,
+      "Fuel": 59,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 17,
+      "UnitsDelivered": 301,
+      "IdleTicks": 1102,
+      "BlockedTicks": 3,
+      "StatusReason": "Accepted contract 17 Electronics: Volans Basin Fabricator -\u003E Altair-83 Shipyard (margin \u002B444 cr)",
+      "LastOrderSummary": "17 Electronics: Volans Basin Fabricator -\u003E Altair-83 Shipyard (margin \u002B444 cr)",
+      "RecentDecisions": [
+        "[t=1920] Accepted contract 18 Metal: Sable-64 Refinery -\u003E Altair-83 Exchange (margin \u002B733 cr)",
+        "[t=1942] Loaded 18 Metal at Sable-64 Refinery; en route to Altair-83 Exchange.",
+        "[t=1964] Delivered 18 Metal to Altair-83 Exchange for 1476 cr.",
+        "[t=1965] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1980] Accepted contract 17 Electronics: Volans Basin Fabricator -\u003E Altair-83 Shipyard (margin \u002B444 cr)"
+      ]
+    },
+    {
+      "Id": 3,
+      "Name": "VH-2 Nomad",
+      "State": "Idle",
+      "CurrentSystemId": 82,
+      "Fuel": 94,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 19,
+      "UnitsDelivered": 274,
+      "IdleTicks": 1143,
+      "BlockedTicks": 3,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "16 Metal: Spica Deep Refinery -\u003E Altair-83 Exchange (margin \u002B610 cr)",
+      "RecentDecisions": [
+        "[t=1850] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1920] Accepted contract 16 Metal: Spica Deep Refinery -\u003E Altair-83 Exchange (margin \u002B610 cr)",
+        "[t=1936] Loaded 16 Metal at Spica Deep Refinery; en route to Altair-83 Exchange.",
+        "[t=1962] Delivered 16 Metal to Altair-83 Exchange for 1312 cr.",
+        "[t=1963] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    },
+    {
+      "Id": 4,
+      "Name": "Meridian-5",
+      "State": "Idle",
+      "CurrentSystemId": 82,
+      "Fuel": 70,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 17,
+      "UnitsDelivered": 296,
+      "IdleTicks": 1052,
+      "BlockedTicks": 2,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "18 Metal: Sable-64 Refinery -\u003E Altair-83 Exchange (margin \u002B733 cr)",
+      "RecentDecisions": [
+        "[t=1862] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1920] Accepted contract 18 Metal: Sable-64 Refinery -\u003E Altair-83 Exchange (margin \u002B733 cr)",
+        "[t=1942] Loaded 18 Metal at Sable-64 Refinery; en route to Altair-83 Exchange.",
+        "[t=1964] Delivered 18 Metal to Altair-83 Exchange for 1476 cr.",
+        "[t=1965] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    },
+    {
+      "Id": 6,
+      "Name": "Meridian-7",
+      "State": "Idle",
+      "CurrentSystemId": 9,
+      "Fuel": 90,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 18,
+      "UnitsDelivered": 304,
+      "IdleTicks": 1247,
+      "BlockedTicks": 3,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "18 Metal: Sable-64 Refinery -\u003E Altair-83 Exchange (margin \u002B733 cr)",
+      "RecentDecisions": [
+        "[t=1942] Loaded 18 Metal at Sable-64 Refinery; en route to Altair-83 Exchange.",
+        "[t=1964] Delivered 18 Metal to Altair-83 Exchange for 1476 cr.",
+        "[t=1965] Insufficient fuel (41) for Metal run Aurelia VIII Refinery -\u003E Xanthe-13 Fabricator (needs 42).",
+        "[t=1965] Low fuel (41/90); heading to Canopus Reach Refinery to refuel.",
+        "[t=1978] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    },
+    {
+      "Id": 7,
+      "Name": "Vanguard-8",
+      "State": "Idle",
+      "CurrentSystemId": 82,
+      "Fuel": 60,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 16,
+      "UnitsDelivered": 238,
+      "IdleTicks": 1192,
+      "BlockedTicks": 3,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "12 Metal: Sable-64 Refinery -\u003E Altair-83 Exchange (margin \u002B385 cr)",
+      "RecentDecisions": [
+        "[t=1641] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1920] Accepted contract 12 Metal: Sable-64 Refinery -\u003E Altair-83 Exchange (margin \u002B385 cr)",
+        "[t=1942] Loaded 12 Metal at Sable-64 Refinery; en route to Altair-83 Exchange.",
+        "[t=1964] Delivered 12 Metal to Altair-83 Exchange for 984 cr.",
+        "[t=1965] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    },
+    {
+      "Id": 9,
+      "Name": "Vanguard-10",
+      "State": "Idle",
+      "CurrentSystemId": 21,
+      "Fuel": 57,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 12,
+      "UnitsDelivered": 210,
+      "IdleTicks": 1402,
+      "BlockedTicks": 2,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "18 Metal: Sable-64 Refinery -\u003E Volans Basin Fabricator (margin \u002B727 cr)",
+      "RecentDecisions": [
+        "[t=1295] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1814] Accepted contract 18 Metal: Sable-64 Refinery -\u003E Volans Basin Fabricator (margin \u002B727 cr)",
+        "[t=1836] Loaded 18 Metal at Sable-64 Refinery; en route to Volans Basin Fabricator.",
+        "[t=1860] Delivered 18 Metal to Volans Basin Fabricator for 1476 cr.",
+        "[t=1861] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    },
+    {
+      "Id": 10,
+      "Name": "Meridian-11",
+      "State": "Idle",
+      "CurrentSystemId": 21,
+      "Fuel": 61,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 10,
+      "UnitsDelivered": 161,
+      "IdleTicks": 1351,
+      "BlockedTicks": 1,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "9 Metal: Sable-64 Refinery -\u003E Volans Basin Fabricator (margin \u002B205 cr)",
+      "RecentDecisions": [
+        "[t=1332] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1814] Accepted contract 9 Metal: Sable-64 Refinery -\u003E Volans Basin Fabricator (margin \u002B205 cr)",
+        "[t=1836] Loaded 9 Metal at Sable-64 Refinery; en route to Volans Basin Fabricator.",
+        "[t=1860] Delivered 9 Metal to Volans Basin Fabricator for 738 cr.",
+        "[t=1861] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    },
+    {
+      "Id": 12,
+      "Name": "SY-12",
+      "State": "Idle",
+      "CurrentSystemId": 50,
+      "Fuel": 73,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 6,
+      "UnitsDelivered": 94,
+      "IdleTicks": 1478,
+      "BlockedTicks": 1,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "13 RareOre: Canopus IX Rare Pit -\u003E Lacus VI Fabricator (margin \u002B396 cr)",
+      "RecentDecisions": [
+        "[t=1363] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1825] Accepted contract 13 RareOre: Canopus IX Rare Pit -\u003E Lacus VI Fabricator (margin \u002B396 cr)",
+        "[t=1832] Loaded 13 RareOre at Canopus IX Rare Pit; en route to Lacus VI Fabricator.",
+        "[t=1843] Delivered 13 RareOre to Lacus VI Fabricator for 754 cr.",
+        "[t=1844] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    },
+    {
+      "Id": 13,
+      "Name": "SY-13",
+      "State": "Idle",
+      "CurrentSystemId": 50,
+      "Fuel": 69,
+      "Cargo": "Empty",
+      "DeliveriesCompleted": 2,
+      "UnitsDelivered": 20,
+      "IdleTicks": 1521,
+      "BlockedTicks": 2,
+      "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
+      "LastOrderSummary": "7 RareOre: Lacus VI Rare Pit -\u003E Lacus VI Fabricator (margin \u002B281 cr)",
+      "RecentDecisions": [
+        "[t=957] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1287] Accepted contract 7 RareOre: Lacus VI Rare Pit -\u003E Lacus VI Fabricator (margin \u002B281 cr)",
+        "[t=1287] Loaded 7 RareOre at Lacus VI Rare Pit; en route to Lacus VI Fabricator.",
+        "[t=1287] Delivered 7 RareOre to Lacus VI Fabricator for 406 cr.",
+        "[t=1288] Idle: No profitable trade route after fuel, wages and upkeep."
+      ]
+    }
+  ],
+  "Events": [
+    {
+      "Tick": 142,
+      "Kind": "ShipDestroyed",
+      "Detail": "VH-1 Titan destroyed (Raider attrition)."
+    },
+    {
+      "Tick": 143,
+      "Kind": "ShipBuilt",
+      "Detail": "Altair-83 Shipyard launched SY-12 (hauler)."
+    },
+    {
+      "Tick": 174,
+      "Kind": "ShipDestroyed",
+      "Detail": "Vanguard-6 destroyed (Raider attrition)."
+    },
+    {
+      "Tick": 423,
+      "Kind": "ShipBuilt",
+      "Detail": "Altair-83 Shipyard launched SY-13 (hauler)."
+    },
+    {
+      "Tick": 1783,
+      "Kind": "ShipDestroyed",
+      "Detail": "Vanguard-12 destroyed (Raider attrition)."
+    },
+    {
+      "Tick": 1913,
+      "Kind": "ShipDestroyed",
+      "Detail": "Meridian-9 destroyed (Raider attrition)."
+    }
+  ],
+  "Checkpoints": [
+    {
+      "Tick": 100,
+      "Deliveries": 34,
+      "ActiveShortageStations": 39,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 1,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 8.46,
+        "Metal": 72.07,
+        "Fuel": 25.03,
+        "RareOre": 35.2,
+        "Electronics": 116,
+        "HullParts": 102.5,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 17651,
+        "Metal": 4225,
+        "Fuel": 15821,
+        "RareOre": 3559,
+        "Electronics": 499,
+        "HullParts": 495,
+        "Supplies": 452
+      }
+    },
+    {
+      "Tick": 200,
+      "Deliveries": 44,
+      "ActiveShortageStations": 78,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 1,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 11.73,
+        "Metal": 72.77,
+        "Fuel": 32.69,
+        "RareOre": 34.6,
+        "Electronics": 143,
+        "HullParts": 128.5,
+        "Supplies": 41.33
+      },
+      "TotalStock": {
+        "Ore": 18221,
+        "Metal": 5904,
+        "Fuel": 15131,
+        "RareOre": 4191,
+        "Electronics": 547,
+        "HullParts": 568,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 300,
+      "Deliveries": 50,
+      "ActiveShortageStations": 80,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 0,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 12.89,
+        "Metal": 75.18,
+        "Fuel": 34.77,
+        "RareOre": 40,
+        "Electronics": 93,
+        "HullParts": 117.5,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18551,
+        "Metal": 6078,
+        "Fuel": 14882,
+        "RareOre": 4188,
+        "Electronics": 616,
+        "HullParts": 620,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 400,
+      "Deliveries": 75,
+      "ActiveShortageStations": 79,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 0,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 13.5,
+        "Metal": 73.47,
+        "Fuel": 34.94,
+        "RareOre": 35.67,
+        "Electronics": 117,
+        "HullParts": 115,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18641,
+        "Metal": 6047,
+        "Fuel": 14871,
+        "RareOre": 4189,
+        "Electronics": 695,
+        "HullParts": 635,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 500,
+      "Deliveries": 86,
+      "ActiveShortageStations": 79,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 5,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 13.5,
+        "Metal": 73.84,
+        "Fuel": 35.11,
+        "RareOre": 34.83,
+        "Electronics": 143,
+        "HullParts": 71,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18707,
+        "Metal": 5976,
+        "Fuel": 14881,
+        "RareOre": 4199,
+        "Electronics": 802,
+        "HullParts": 621,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 600,
+      "Deliveries": 92,
+      "ActiveShortageStations": 82,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 12,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14.29,
+        "Metal": 76.67,
+        "Fuel": 35.26,
+        "RareOre": 42.8,
+        "Electronics": 75,
+        "HullParts": 66,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18719,
+        "Metal": 5894,
+        "Fuel": 14917,
+        "RareOre": 4189,
+        "Electronics": 879,
+        "HullParts": 622,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 700,
+      "Deliveries": 98,
+      "ActiveShortageStations": 85,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 12,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14.29,
+        "Metal": 77.07,
+        "Fuel": 35.43,
+        "RareOre": 48.5,
+        "Electronics": 75,
+        "HullParts": 89,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18697,
+        "Metal": 5882,
+        "Fuel": 15040,
+        "RareOre": 4198,
+        "Electronics": 893,
+        "HullParts": 609,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 800,
+      "Deliveries": 98,
+      "ActiveShortageStations": 85,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 12,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14.29,
+        "Metal": 77.43,
+        "Fuel": 35.43,
+        "RareOre": 48.5,
+        "Electronics": 97,
+        "HullParts": 111.5,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18703,
+        "Metal": 5857,
+        "Fuel": 15023,
+        "RareOre": 4198,
+        "Electronics": 895,
+        "HullParts": 590,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 900,
+      "Deliveries": 104,
+      "ActiveShortageStations": 84,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 4,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 13.5,
+        "Metal": 77.5,
+        "Fuel": 35.49,
+        "RareOre": 58,
+        "Electronics": 119,
+        "HullParts": 66,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18701,
+        "Metal": 5824,
+        "Fuel": 14895,
+        "RareOre": 4192,
+        "Electronics": 884,
+        "HullParts": 582,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1000,
+      "Deliveries": 120,
+      "ActiveShortageStations": 82,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 11,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 15.33,
+        "Metal": 76.76,
+        "Fuel": 35.33,
+        "RareOre": 54.33,
+        "Electronics": 75,
+        "HullParts": 66,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18773,
+        "Metal": 5831,
+        "Fuel": 14747,
+        "RareOre": 4177,
+        "Electronics": 910,
+        "HullParts": 580,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1100,
+      "Deliveries": 121,
+      "ActiveShortageStations": 84,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 12,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 15.33,
+        "Metal": 77.74,
+        "Fuel": 35.5,
+        "RareOre": 58,
+        "Electronics": 75,
+        "HullParts": 66,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18777,
+        "Metal": 5802,
+        "Fuel": 14753,
+        "RareOre": 4177,
+        "Electronics": 933,
+        "HullParts": 563,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1200,
+      "Deliveries": 121,
+      "ActiveShortageStations": 86,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 12,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 15.33,
+        "Metal": 78.81,
+        "Fuel": 35.63,
+        "RareOre": 58,
+        "Electronics": 89.5,
+        "HullParts": 78,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18781,
+        "Metal": 5771,
+        "Fuel": 14745,
+        "RareOre": 4189,
+        "Electronics": 923,
+        "HullParts": 544,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1300,
+      "Deliveries": 126,
+      "ActiveShortageStations": 85,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 4,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 15.33,
+        "Metal": 78.48,
+        "Fuel": 35.65,
+        "RareOre": 54.33,
+        "Electronics": 111.5,
+        "HullParts": 112.5,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18779,
+        "Metal": 5746,
+        "Fuel": 14686,
+        "RareOre": 4214,
+        "Electronics": 910,
+        "HullParts": 525,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1400,
+      "Deliveries": 135,
+      "ActiveShortageStations": 85,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 11,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 15.33,
+        "Metal": 78.14,
+        "Fuel": 35.67,
+        "RareOre": 58,
+        "Electronics": 75,
+        "HullParts": 149.5,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18773,
+        "Metal": 5719,
+        "Fuel": 14644,
+        "RareOre": 4200,
+        "Electronics": 926,
+        "HullParts": 505,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1500,
+      "Deliveries": 141,
+      "ActiveShortageStations": 86,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 11,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 13.29,
+        "Metal": 78.38,
+        "Fuel": 35.67,
+        "RareOre": 58,
+        "Electronics": 75,
+        "HullParts": 173,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18803,
+        "Metal": 5709,
+        "Fuel": 14593,
+        "RareOre": 4179,
+        "Electronics": 956,
+        "HullParts": 500,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1600,
+      "Deliveries": 142,
+      "ActiveShortageStations": 86,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 6,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14.17,
+        "Metal": 79.39,
+        "Fuel": 35.7,
+        "RareOre": 58,
+        "Electronics": 75,
+        "HullParts": 187,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18813,
+        "Metal": 5716,
+        "Fuel": 14566,
+        "RareOre": 4171,
+        "Electronics": 946,
+        "HullParts": 499,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1700,
+      "Deliveries": 148,
+      "ActiveShortageStations": 86,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 12,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14.17,
+        "Metal": 78.19,
+        "Fuel": 35.78,
+        "RareOre": 58,
+        "Electronics": 84,
+        "HullParts": 187,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18809,
+        "Metal": 5707,
+        "Fuel": 14587,
+        "RareOre": 4171,
+        "Electronics": 929,
+        "HullParts": 499,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1800,
+      "Deliveries": 148,
+      "ActiveShortageStations": 86,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 7,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14.17,
+        "Metal": 78.36,
+        "Fuel": 35.78,
+        "RareOre": 58,
+        "Electronics": 108,
+        "HullParts": 187,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18809,
+        "Metal": 5668,
+        "Fuel": 14516,
+        "RareOre": 4171,
+        "Electronics": 911,
+        "HullParts": 499,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 1900,
+      "Deliveries": 156,
+      "ActiveShortageStations": 85,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 11,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14.17,
+        "Metal": 78.67,
+        "Fuel": 35.89,
+        "RareOre": 55,
+        "Electronics": 83,
+        "HullParts": 187,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18815,
+        "Metal": 5639,
+        "Fuel": 14559,
+        "RareOre": 4185,
+        "Electronics": 920,
+        "HullParts": 499,
+        "Supplies": 478
+      }
+    },
+    {
+      "Tick": 2000,
+      "Deliveries": 162,
+      "ActiveShortageStations": 86,
+      "ActiveDisruptions": 0,
+      "IdleHaulers": 8,
+      "StrandedHaulers": 0,
+      "MeanBuyPrices": {
+        "Ore": 14,
+        "Metal": 78.07,
+        "Fuel": 35.6,
+        "RareOre": 58,
+        "Electronics": 97,
+        "HullParts": 187,
+        "Supplies": 43
+      },
+      "TotalStock": {
+        "Ore": 18829,
+        "Metal": 5663,
+        "Fuel": 14465,
+        "RareOre": 4186,
+        "Electronics": 921,
+        "HullParts": 499,
+        "Supplies": 478
+      }
+    }
+  ]
+}

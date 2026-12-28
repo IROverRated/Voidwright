@@ -1,0 +1,172 @@
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:00.83
+PASS v1 known coordinates
+PASS JSON round trip
+PASS identical replay
+PASS seed changes layout
+PASS gates: two per lane, reciprocal pairing, de-collided
+PASS reject gate with non-reciprocal pairing
+PASS reject gate count not two per lane
+PASS reject duplicate gate id
+PASS reject gate on non-existent lane
+PASS reject gate angle out of range
+PASS reject gates too close in one system
+PASS frontier station/hauler density scales with galaxy size
+PASS frontier population: every connected system has a station and a working miner loop
+PASS stars, names and body geometry independent of shape
+PASS routing mode independent of systems and resources
+PASS resource abundance tuning leaves coordinates, stars and lanes unchanged
+PASS reject disconnected map
+PASS reject duplicate lane
+PASS reject invalid endpoint
+PASS reject invalid lane kind
+PASS reject lane exceeding MaxLaneLength
+PASS reject overlapping stars
+PASS reject non-increasing orbital bands
+PASS v1 migrate Reports/example.json preserves coordinates and lanes verbatim
+PASS v2 snapshot migrates cleanly to v3
+PASS v3 snapshot save and load round trip
+PASS reject snapshot: bad version 99
+PASS reject snapshot: missing version
+PASS reject snapshot: string version
+PASS reject snapshot: incomplete v3
+PASS reject snapshot: missing v1 stars
+PASS reject malformed JSON snapshot
+PASS preset classic valid and repeatable
+PASS preset islands valid and repeatable
+PASS preset rift valid and repeatable
+PASS preset bar valid and repeatable
+PASS preset halo valid and repeatable
+PASS preset cloud valid and repeatable
+PASS preset frontier valid and repeatable
+PASS preset archipelago valid and repeatable
+PASS reject unknown preset
+PASS same cluster anchors across shapes
+PASS cluster quota and void exclusion
+PASS routing prim valid and repeatable
+PASS routing delaunay valid and repeatable
+PASS routing hybrid valid and repeatable
+PASS routing free valid and repeatable
+PASS delaunay ExtraLinks=0 forms pure spanning tree
+PASS delaunay ExtraLinks=0.5 adds loops and lowers bridges
+PASS hybrid emits both gate and local lanes
+PASS free emits jump lanes within MaxLaneLength
+PASS tight MaxLaneLength rejected when AllowDisconnected=false (prim)
+PASS tight MaxLaneLength allowed when AllowDisconnected=true (prim)
+PASS tight MaxLaneLength rejected when AllowDisconnected=false (delaunay)
+PASS tight MaxLaneLength allowed when AllowDisconnected=true (delaunay)
+PASS tight MaxLaneLength rejected when AllowDisconnected=false (hybrid)
+PASS tight MaxLaneLength allowed when AllowDisconnected=true (hybrid)
+PASS tight MaxLaneLength rejected when AllowDisconnected=false (free)
+PASS tight MaxLaneLength allowed when AllowDisconnected=true (free)
+PASS topology exact barbell graph oracle
+PASS topology exact disconnected graph oracle
+PASS 0.4 catalog diversity, orbital bodies and regional resource variance
+PASS spiral 1
+PASS ellipse 1
+PASS barred 1
+PASS ring 1
+PASS irregular 1
+PASS clustered 1
+PASS spiral 2
+PASS ellipse 2
+PASS barred 2
+PASS ring 2
+PASS irregular 2
+PASS clustered 2
+PASS spiral 3
+PASS ellipse 3
+PASS barred 3
+PASS ring 3
+PASS irregular 3
+PASS clustered 3
+PASS spiral 50
+PASS ellipse 50
+PASS barred 50
+PASS ring 50
+PASS irregular 50
+PASS clustered 50
+PASS spiral 200
+PASS ellipse 200
+PASS barred 200
+PASS ring 200
+PASS irregular 200
+PASS clustered 200
+PASS reject Settings { Seed = 42, Systems = 0, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 10001, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = NaN, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 13, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = cube, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 100, Shape = spiral, Spacing = 500, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 50, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 65, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = -1, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 1.5, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 100, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 1, VoidRadius = 2000, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = wormhole, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = -10, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 1.5, AllowDisconnected = False, ResourceAbundance = 1 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 0.05 }
+PASS reject Settings { Seed = 42, Systems = 500, Shape = spiral, Spacing = 12, Arms = 4, Radius = 1000, ArmWidth = 0.65, Curvature = 4.6, CoreFraction = 0, InterArmFraction = 0.14, Clusters = 0, ClusterFraction = 0.35, ClusterRadius = 90, Voids = 0, VoidRadius = 100, Routing = prim, MaxLaneLength = 0, ExtraLinks = 0.25, AllowDisconnected = False, ResourceAbundance = 10 }
+PASS P2 minimal full cycle ore -> refinery -> metal -> buyer reconciles every tick
+PASS P2 route disruption causes shortage and price spike, then recovers cleanly
+PASS P2 raider interception destroys physical cargo and releases escrow cleanly
+PASS P2 safe pathfinding reroutes around disrupted lane when alternate exists
+PASS P2 frontier multi-firm economy deterministic replay and multi-tier deliveries
+PASS P2 reconciliation auditor rejects monetary, stock and escrow tampering
+PASS P2 long-run 1000-tick minimal cycle stability without deadlock
+PASS P2 multi-seed frontier economy conservation sweep (20 seeds)
+PASS P2 fuel starvation strands hauler with clear diagnostic and recovers on fuel delivery
+PASS P2 hauler with empty tank holds on next leg instead of travelling on fumes
+PASS P3 complete playable voyage: jump, buy, deliver, refuel and refit with exact ledger conservation
+PASS P3 player spots urgent refinery shortage, delivers Ore for bonus and production resumes
+PASS P3 player rejects invalid jumps, undocked trades and unaffordable refits cleanly
+PASS P4 convoy ambush deterministic replay and Continuous vs Arena comparison
+PASS P4 directional front vs rear shields absorb damage on correct hemisphere
+PASS P4 escort retreat order, player ship switch and reinforcement call work mid-battle
+PASS P4 combat losses hand off destroyed cargo back to EconomyWorld with exact conservation
+PASS P4 combat handoff accounts cargo when linked hauler has not loaded yet and when unlinked
+PASS P4 45-ship and 120-ship fleet skirmish scalability and determinism
+PASS P5 hard cap never exceeded and no double-counting between active, archived and statistical
+PASS P5 remove leader at capacity: share/estate inheritance, separate board CEO, archive, delayed promotion
+PASS P5 delegated patrol fleet clears lane blockade autonomously without player
+PASS P5 versioned save and reload mid-crisis preserves exact deterministic continuation
+PASS P6 Hand of Fate deterministic start, Fog of War intel aging and live economy integration
+PASS P6 live combat encounter victory awards conserved bounty, clears blockade and logs history
+PASS P6 captain succession handoff preserves persistent galaxy and archives fallen captain
+PASS P6 full unified campaign Save and Reload preserves exact state and conservation
+PASS P7 player commissions autonomous freighter, builds modular mine and patrol with exact conservation
+PASS P7 rejects unaffordable enterprise purchases cleanly
+PASS P6 large 150-system barred galaxy campaign initializes and steps cleanly with conservation
+PASS PC-A reserve depletes, pauses extraction cleanly, regrows capped and never negative
+PASS PC-A rich belt out-produces poor belt and replay is deterministic
+PASS PC-B recipe registry creates fresh instances and rejects unknown names
+PASS PC-B prices move monotonically with fill inside the catalog band
+PASS PC-C miner loads only from own-system reserve and delivers only to refining station
+PASS PC-C miner stays idle when only another system has a reserve
+PASS PC-D refinery and factory produce, missing input pauses, haulers deliver
+PASS candidate contracts: deliveries occur on multi-seed frontier sweeps
+PASS candidate contracts: identical replay and Id-ordered leg1 routes
+PASS candidate contracts: fuel/cash checks and no over-reservation by competing haulers
+PASS candidate contracts: no sellable stock is a clean no-op
+PASS candidate contracts: save/reload preserves deterministic continuation without cache state
+PASS hauler pools: excess fleet above individual cap is pooled, not individual
+PASS hauler pools: dispatch materializes individual haulers and conserves every tick
+PASS hauler pools: save/reload preserves pool state and deterministic continuation
+PASS quote index: RefreshQuotes index matches brute-force cheapest/dearest per (commodity, system)
+PASS dispatch rotation: budget spreads beyond the first 16 haulers over ticks
+PASS hauler Id invariant: Haulers list stays in contiguous Id order through materialization and reload
+PASS lane transit log records hauler lane crossings for gate info
+PASS large fleet: 200 haulers sustain healthy deliveries with exact conservation
+PASS large fleet: 400 haulers at 500 systems do not collapse
+PASS shipyard builds only when all physical inputs and credits are available
+PASS ship loss accounts cargo and fuel, raises demand, and shipyard replaces it
+PASS shipyard does not build replacement when inputs are missing
+PASS attrition is deterministic and disabled at rate zero
+PASS shipyard and fleet state survive WorldSave round-trip deterministically
+PASS reporting includes shipyard telemetry and chain totals
+165 tests passed

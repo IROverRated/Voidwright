@@ -646,7 +646,7 @@ public static class Simulator
                 }
                 // Dispatch office processes a bounded batch per tick; the
                 // rest wait idle rather than re-scanning the whole market.
-                if (dispatchesThisTick < 16)
+                if (dispatchesThisTick < 24)
                 {
                     dispatchesThisTick++;
                     bool fuelBlocked = false;
@@ -681,7 +681,7 @@ public static class Simulator
         // Id-threshold passes give rotated Id order in O(N) with no
         // allocation, independent of list order.
         int haulerCount = world.Haulers.Count;
-        int startId = haulerCount == 0 ? 0 : (int)((long)world.Tick * 16 % haulerCount);
+        int startId = haulerCount == 0 ? 0 : (int)((long)world.Tick * 24 % haulerCount);
         foreach (var h in world.Haulers) if (h.Id >= startId) StepOneHauler(h);
         foreach (var h in world.Haulers) if (h.Id < startId) StepOneHauler(h);
         StepHaulerPools(world, candidates, anyLeg2Disrupted, firmCash, ref dispatchesThisTick);

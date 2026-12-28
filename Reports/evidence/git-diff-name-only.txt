@@ -1,0 +1,9 @@
+Reports/overnight-shipyard-economy.md
+src/Cli/Program.cs
+src/Economy/Checks.cs
+src/Economy/Models.cs
+src/Economy/Reporting.cs
+src/Economy/Scenarios.cs
+src/Economy/Simulator.cs
+src/Persistence/WorldSave.cs
+tests/Tests/Program.cs

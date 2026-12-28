@@ -1,0 +1,10 @@
+C:\Users\mattw\Documents\Test Runner Playground\Projects\Voidwright\Voidwright-main\src\Viewer\Atlas.cs(928,162): warning CS8602: Dereference of a possibly null reference. [C:\Users\mattw\Documents\Test Runner Playground\Projects\Voidwright\Voidwright-main\src\Viewer\Viewer.csproj]
+
+Build succeeded.
+
+C:\Users\mattw\Documents\Test Runner Playground\Projects\Voidwright\Voidwright-main\src\Viewer\Atlas.cs(928,162): warning CS8602: Dereference of a possibly null reference. [C:\Users\mattw\Documents\Test Runner Playground\Projects\Voidwright\Voidwright-main\src\Viewer\Viewer.csproj]
+    1 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.81
+Atlas OK 150 stars / 246 lanes
