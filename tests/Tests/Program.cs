@@ -1296,4 +1296,32 @@ Test("reporting includes shipyard telemetry and chain totals",()=>{
     Assert(totals.GetProperty("TotalDeliveries").GetInt32()==w.TotalDeliveries,"TotalDeliveries should match world");
     Assert(totals.GetProperty("OreExtracted").GetInt64()==w.Inventory.Extracted[Commodity.Ore],"OreExtracted should match ledger");
 });
+Test("population grows when fed and shrinks on shortage",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var fed=w.Stations.First(s=>s.Role=="buyer");
+    fed.Population=10; w.Inventory.Founding[Commodity.Supplies]+=50; w.Inventory.Founding[Commodity.Fuel]+=50; fed.Stock[Commodity.Supplies]=fed.GetStock(Commodity.Supplies)+50; fed.Stock[Commodity.Fuel]=fed.GetStock(Commodity.Fuel)+50;
+    Simulator.Run(w,20,verifyEveryTick:true);
+    Assert(fed.Population>10,$"fed station should grow, got {fed.Population}");
+    var starved=w.Stations.First(s=>s.Role=="buyer");
+    starved.Population=50; w.Inventory.Founding[Commodity.Supplies]-=starved.GetStock(Commodity.Supplies); w.Inventory.Founding[Commodity.Fuel]-=starved.GetStock(Commodity.Fuel); starved.Stock[Commodity.Supplies]=0; starved.Stock[Commodity.Fuel]=0;
+    Simulator.Run(w,20,verifyEveryTick:true);
+    Assert(starved.Population<50,$"starved station should shrink, got {starved.Population}");
+});
+Test("insolvent firm shuts down production and quotes, recovers with cash",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var refinery=w.Stations.First(s=>s.Role=="refinery");
+    var firm=w.GetFirm(refinery.OwnerFirmId);
+    w.InitialTotalCredits -= firm.Credits; firm.Credits=0;
+    foreach(var st in w.Stations.Where(s=>s.OwnerFirmId==firm.Id)) foreach(var kv in st.Stock.ToArray()) { w.Inventory.Founding[kv.Key] -= kv.Value; st.Stock.Remove(kv.Key); }
+    Simulator.Step(w); // insolvency flagged at end of step
+    Assert(firm.Bankrupt,"firm with no cash and no stock should be bankrupt");
+    int cyclesBefore=refinery.Production.Sum(p=>p.CyclesCompleted);
+    Simulator.Step(w); // production + quotes use the flagged state
+    Assert(refinery.Production.Sum(p=>p.CyclesCompleted)==cyclesBefore,"insolvent station must not produce");
+    Assert(refinery.Quotes.Count==0,"insolvent station must publish no quotes");
+    // Recovery: cash returns, insolvency clears, production resumes.
+    firm.Credits=5000; w.InitialTotalCredits+=5000;
+    Simulator.Run(w,20,verifyEveryTick:true);
+    Assert(!firm.Bankrupt,"firm with cash should recover");
+});
 Console.WriteLine($"{passed} tests passed");

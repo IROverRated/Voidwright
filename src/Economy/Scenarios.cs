@@ -342,7 +342,7 @@ public static class Scenarios
 
     static Station AddStation(EconomyWorld world, string name, int systemId, int ownerFirmId, string role)
     {
-        var st = new Station { Id = world.Stations.Count, Name = name, SystemId = systemId, OwnerFirmId = ownerFirmId, Role = role };
+        var st = new Station { Id = world.Stations.Count, Name = name, SystemId = systemId, OwnerFirmId = ownerFirmId, Role = role, Population = role is "buyer" or "exchange" ? 40 : 10 };
         world.Stations.Add(st);
         return st;
     }

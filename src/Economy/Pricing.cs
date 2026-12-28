@@ -29,6 +29,8 @@ public static class Pricing
         foreach (var st in world.Stations)
         {
             st.Quotes.Clear();
+            // Insolvent owners publish no quotes: their stations are dark.
+            if (world.GetFirm(st.OwnerFirmId).Bankrupt) continue;
 
             // Sell quotes for commodities this station extracts or produces.
             var sellable = new HashSet<Commodity>();

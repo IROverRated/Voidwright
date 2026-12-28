@@ -344,6 +344,12 @@ public static class Simulator
         {
             foreach (var rule in st.Production)
             {
+                // Insolvent owners shut down: no production, no wages.
+                if (world.GetFirm(st.OwnerFirmId).Bankrupt)
+                {
+                    rule.Status = "Paused: Owner insolvent";
+                    continue;
+                }
                 // Verify room for outputs
                 bool hasSpace = true;
                 foreach (var o in rule.Outputs)
@@ -441,22 +447,31 @@ public static class Simulator
 
     static void StepDemandAndCivicFlow(EconomyWorld world)
     {
-        // Distribute household spending from LaborPool back to civic/buyer firms (closed loop).
-        var buyerFirms = world.Stations
-            .Where(st => st.Demands.Count > 0)
-            .Select(st => st.OwnerFirmId)
-            .Distinct()
-            .OrderBy(id => id)
-            .ToArray();
-        if (buyerFirms.Length > 0 && world.LaborPoolCredits > 0)
+        // Household spending from LaborPool, weighted by station
+        // population (closed loop): populated colonies spend more.
+        var popByFirm = new Dictionary<int, int>();
+        foreach (var st in world.Stations)
+            if (st.Demands.Count > 0)
+                popByFirm[st.OwnerFirmId] = popByFirm.GetValueOrDefault(st.OwnerFirmId) + Math.Max(1, st.Population);
+        if (popByFirm.Count > 0 && world.LaborPoolCredits > 0)
         {
             long spendTotal = Math.Max(1, world.LaborPoolCredits / 8);
-            long perFirm = spendTotal / buyerFirms.Length;
-            if (perFirm > 0)
+            int totalPop = popByFirm.Values.Sum();
+            foreach (var (fid, pop) in popByFirm.OrderBy(kv => kv.Key))
             {
-                foreach (int fid in buyerFirms)
-                    TryTransfer(world, EconomyWorld.LaborPoolAccountId, fid, perFirm, "Household civic spending");
+                long share = spendTotal * pop / Math.Max(1, totalPop);
+                if (share > 0)
+                    TryTransfer(world, EconomyWorld.LaborPoolAccountId, fid, share, "Household civic spending");
             }
+        }
+        // Population dynamics: grow when Supplies and Fuel are stocked,
+        // shrink on shortage. One step per 10 ticks, capped at 100.
+        foreach (var st in world.Stations)
+        {
+            if (world.Tick % 10 != 0) break;
+            bool fed = st.GetStock(Commodity.Supplies) > 0 && st.GetStock(Commodity.Fuel) > 0;
+            if (fed) st.Population = Math.Min(100, st.Population + 1);
+            else if (st.Population > 0) st.Population--;
         }
 
         foreach (var st in world.Stations)
@@ -653,6 +668,13 @@ public static class Simulator
 
             if (h.State is HaulerState.Idle or HaulerState.Stranded)
             {
+                // Insolvent owners lay their fleet up: no dispatch.
+                if (world.GetFirm(h.OwnerFirmId).Bankrupt)
+                {
+                    h.IdleTicks++;
+                    if (h.StatusReason != "Idle: Owner insolvent.") h.RecordDecision(world.Tick, "Idle: Owner insolvent.");
+                    return;
+                }
                 // No unconditional top-up: refuelling every idle hauler to
                 // full each tick bankrupted logistics firms on tick 1
                 // (200 haulers x ~400cr >> starting capital). Refuel only

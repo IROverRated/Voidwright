@@ -86,6 +86,9 @@ public sealed class Station
     public long ReservedCash { get; set; }
     public List<ProductionRule> Production { get; } = new();
     public List<string> InstalledModules { get; } = new();
+    // Endogenous population: grows when Supplies and Fuel are stocked,
+    // shrinks on shortage. Drives civic spending weight (not mass/money).
+    public int Population { get; set; }
     public List<DemandRule> Demands { get; } = new();
     public List<MarketQuote> Quotes { get; } = new();
 
