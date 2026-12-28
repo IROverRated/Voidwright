@@ -178,28 +178,27 @@ public static class Simulator
     public const int ShipyardHaulerHullParts = 2;
     public const int ShipyardHaulerElectronics = 1;
     public const int ShipyardHaulerMetal = 2;
-    public const int ShipyardHaulerFuel = 40;
     public const long ShipyardHaulerCreditCost = 400;
 
     // Build one hauler at a shipyard station, only when every physical
     // input and the credit cost are available. Consumed parts are booked
-    // to ConsumedByRecipe (destroyed into the hull); fuel is transferred
-    // stock -> ship so mass balance holds exactly. Returns false with
-    // no state change when any input is short.
+    // to ConsumedByRecipe (destroyed into the hull). New haulers launch
+    // dry (Fuel=0): Fuel deliveries to the yard were ~zero (marginal
+    // margins lose to other buyers), so requiring 40 Fuel starved the
+    // loop. Dry launches use the existing refuel-trip path instead.
+    // Returns false with no state change when any input is short.
     public static bool TryBuildHauler(EconomyWorld world, Station shipyard)
     {
         if (shipyard.Role != "shipyard") return false;
         if (shipyard.AvailableToSell(Commodity.HullParts) < ShipyardHaulerHullParts) return false;
         if (shipyard.AvailableToSell(Commodity.Electronics) < ShipyardHaulerElectronics) return false;
         if (shipyard.AvailableToSell(Commodity.Metal) < ShipyardHaulerMetal) return false;
-        if (shipyard.AvailableToSell(Commodity.Fuel) < ShipyardHaulerFuel) return false;
         if (AvailableCash(world, shipyard.OwnerFirmId) < ShipyardHaulerCreditCost) return false;
         if (!TryTransfer(world, shipyard.OwnerFirmId, EconomyWorld.LaborPoolAccountId, ShipyardHaulerCreditCost, $"{shipyard.Name} ship construction", isWage: true)) return false;
 
         shipyard.Stock[Commodity.HullParts] = shipyard.GetStock(Commodity.HullParts) - ShipyardHaulerHullParts;
         shipyard.Stock[Commodity.Electronics] = shipyard.GetStock(Commodity.Electronics) - ShipyardHaulerElectronics;
         shipyard.Stock[Commodity.Metal] = shipyard.GetStock(Commodity.Metal) - ShipyardHaulerMetal;
-        shipyard.Stock[Commodity.Fuel] = shipyard.GetStock(Commodity.Fuel) - ShipyardHaulerFuel;
         world.Inventory.ConsumedByRecipe[Commodity.HullParts] += ShipyardHaulerHullParts;
         world.Inventory.ConsumedByRecipe[Commodity.Electronics] += ShipyardHaulerElectronics;
         world.Inventory.ConsumedByRecipe[Commodity.Metal] += ShipyardHaulerMetal;
@@ -212,7 +211,7 @@ public static class Simulator
             OwnerFirmId = shipyard.OwnerFirmId,
             CurrentSystemId = shipyard.SystemId,
             CargoCapacity = 18,
-            Fuel = ShipyardHaulerFuel,
+            Fuel = 0,
             FuelCapacity = 90,
             Speed = 20.0,
             WagePerTick = 2,
@@ -468,6 +467,16 @@ public static class Simulator
                 if (dem.ProgressTicks < dem.TicksPerCycle) continue;
                 dem.ProgressTicks = 0;
 
+                if (dem.AccumulateOnly)
+                {
+                    // Accumulate-only: never consume; report Shortage
+                    // below target so buy quotes stay starved-priced.
+                    int stock = st.GetStock(dem.Commodity);
+                    if (stock >= dem.TargetStock) dem.Status = "Supplied";
+                    else { dem.ShortageTicks++; dem.Status = $"Shortage: {dem.Commodity} (stock {stock}/{dem.TargetStock})"; }
+                    continue;
+                }
+
                 int avail = st.AvailableToSell(dem.Commodity);
                 if (avail >= dem.ConsumePerCycle)
                 {
@@ -506,9 +515,15 @@ public static class Simulator
                 }
         foreach (var m in world.Miners)
         {
-            long opCost = Math.Min(m.WagePerTick + m.MaintenancePerTick, AvailableCash(world, m.OwnerFirmId));
-            if (opCost > 0)
-                TryTransfer(world, m.OwnerFirmId, EconomyWorld.LaborPoolAccountId, opCost, $"{m.Name} crew wages & upkeep", isWage: true);
+            // Wages only while working (mirrors haulers): idle miners
+            // paying every tick bankrupted mining firms at 500-system
+            // scale before any delivery could earn revenue back.
+            if (m.State != MinerState.Idle)
+            {
+                long opCost = Math.Min(m.WagePerTick + m.MaintenancePerTick, AvailableCash(world, m.OwnerFirmId));
+                if (opCost > 0)
+                    TryTransfer(world, m.OwnerFirmId, EconomyWorld.LaborPoolAccountId, opCost, $"{m.Name} crew wages & upkeep", isWage: true);
+            }
 
             switch (m.State)
             {
@@ -737,7 +752,9 @@ public static class Simulator
     {
         int needed = h.FuelCapacity - h.Fuel;
         if (needed <= 0) return false;
-        var depot = world.Stations.FirstOrDefault(st => st.SystemId == h.CurrentSystemId && st.AvailableToSell(Commodity.Fuel) > 0);
+        // Shipyards hold construction Fuel, not depot stock: refuelling
+        // from them drained the build recipe dry.
+        var depot = world.Stations.FirstOrDefault(st => st.SystemId == h.CurrentSystemId && st.Role != "shipyard" && st.AvailableToSell(Commodity.Fuel) > 0);
         if (depot == null) return false;
 
         int price = Pricing.SellPrice(Commodity.Fuel, depot.GetStock(Commodity.Fuel), depot.GetCapacity(Commodity.Fuel));
@@ -767,7 +784,7 @@ public static class Simulator
         var depots = new List<(Station St, double Straight)>();
         foreach (var st in world.Stations)
         {
-            if (st.AvailableToSell(Commodity.Fuel) <= 0) continue;
+            if (st.Role == "shipyard" || st.AvailableToSell(Commodity.Fuel) <= 0) continue;
             depots.Add((st, Pathfinding.Distance(world.Map, h.CurrentSystemId, st.SystemId)));
         }
         depots.Sort((x, y) => x.Straight.CompareTo(y.Straight));

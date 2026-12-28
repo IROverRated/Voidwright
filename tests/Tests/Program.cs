@@ -1188,7 +1188,8 @@ Test("large fleet: 400 haulers at 500 systems do not collapse",()=>{
     var w=Scenarios.Create("frontier",42,500,individualHaulerCap:400,targetHaulers:400);
     Assert(w.Haulers.Count>=400, $"expected >=400 haulers, got {w.Haulers.Count}");
     Simulator.Run(w,300,verifyEveryTick:true);
-    Assert(w.TotalDeliveries>=10, $"400-hauler fleet should deliver >=10 in 300 ticks, got {w.TotalDeliveries}");
+    Assert(w.TotalDeliveries>=100, $"400-hauler fleet should deliver >=100 in 300 ticks, got {w.TotalDeliveries}");
+    Assert(w.Firms.All(f=>f.Credits>=0), "firm balances must never go negative");
 });
 Test("shipyard builds only when all physical inputs and credits are available",()=>{
     var w=Scenarios.Create("frontier",42,30);
@@ -1196,11 +1197,12 @@ Test("shipyard builds only when all physical inputs and credits are available",(
     int before=w.Haulers.Count;
     Assert(Simulator.TryBuildHauler(w,yard),"stocked shipyard should build");
     Assert(w.Haulers.Count==before+1 && w.ShipsBuilt==1,"built hauler should enter the fleet");
-    Assert(yard.GetStock(Commodity.HullParts)==8 && yard.GetStock(Commodity.Electronics)==9 && yard.GetStock(Commodity.Metal)==16 && yard.GetStock(Commodity.Fuel)==20,"inputs should decrease by exactly the recipe");
+    Assert(yard.GetStock(Commodity.HullParts)==8 && yard.GetStock(Commodity.Electronics)==9 && yard.GetStock(Commodity.Metal)==16 && yard.GetStock(Commodity.Fuel)==60,"inputs should decrease by exactly the recipe (Fuel untouched: dry launches)");
+    Assert(w.Haulers[^1].Fuel==0,"new hauler launches dry and refuels via the refuel-trip path");
     Assert(w.Inventory.ConsumedByRecipe[Commodity.HullParts]==2 && w.Inventory.ConsumedByRecipe[Commodity.Electronics]==1 && w.Inventory.ConsumedByRecipe[Commodity.Metal]==2,"consumed inputs should be booked");
     EconomyChecks.Reconcile(w);
     // Each missing input blocks the build with no state change.
-    foreach(var c in new[]{Commodity.HullParts,Commodity.Electronics,Commodity.Metal,Commodity.Fuel})
+    foreach(var c in new[]{Commodity.HullParts,Commodity.Electronics,Commodity.Metal})
     {
         var w2=Scenarios.Create("frontier",42,30);
         var y2=w2.Stations.First(s=>s.Role=="shipyard");

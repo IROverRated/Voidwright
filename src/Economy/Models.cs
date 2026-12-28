@@ -39,6 +39,10 @@ public sealed class DemandRule
     public Commodity Commodity { get; init; }
     public int TargetStock { get; init; } = 40;
     public int ConsumePerCycle { get; init; } = 2;
+    // Accumulate-only demands (shipyard construction inputs) never
+    // consume stock, but still report Shortage below target so buy
+    // quotes stay at the starved price that attracts deliveries.
+    public bool AccumulateOnly { get; init; }
     public int TicksPerCycle { get; init; } = 6;
     public int ProgressTicks { get; set; }
     public int TotalConsumed { get; set; }

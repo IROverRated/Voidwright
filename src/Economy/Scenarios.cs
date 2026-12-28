@@ -220,10 +220,9 @@ public static class Scenarios
         SeedStock(world, shipyard, Commodity.Metal, 18);
         SeedStock(world, shipyard, Commodity.Fuel, 60);
         // Buy demands so haulers deliver construction inputs to the yard.
-        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.HullParts, TargetStock = 20, ConsumePerCycle = 1, TicksPerCycle = 20 });
-        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Electronics, TargetStock = 20, ConsumePerCycle = 1, TicksPerCycle = 20 });
-        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 30, ConsumePerCycle = 1, TicksPerCycle = 20 });
-        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 80, ConsumePerCycle = 1, TicksPerCycle = 20 });
+        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.HullParts, TargetStock = 20, ConsumePerCycle = 1, TicksPerCycle = 20, AccumulateOnly = true });
+        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Electronics, TargetStock = 20, ConsumePerCycle = 1, TicksPerCycle = 20, AccumulateOnly = true });
+        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 30, ConsumePerCycle = 1, TicksPerCycle = 20, AccumulateOnly = true });
         // Attrition is opt-in (CLI --attrition-rate / world.AttritionRate)
         // so default runs keep exact fleet-count invariants.
 
@@ -319,6 +318,13 @@ public static class Scenarios
             AddHaulerPool(world, owner, stationSystems[hi % stationSystems.Length], cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
         }
 
+        // Working capital must scale with station count: production and
+        // miner wages scale with stations, but fixed starting capital
+        // was exhausted by ~90 ticks at 500 systems, leaving every firm
+        // at 0 credits and dispatch dead (qty=0 for all candidates).
+        int capitalScale = Math.Clamp(map.Systems.Length / 15, 1, 8);
+        if (capitalScale > 1)
+            foreach (var f in world.Firms) f.Credits *= capitalScale;
         Reserves.Derive(world);
         FinalizeInitialMoney(world);
         EconomyChecks.Reconcile(world);
