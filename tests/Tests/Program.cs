@@ -1276,4 +1276,22 @@ Test("shipyard and fleet state survive WorldSave round-trip deterministically",(
     }
     finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("reporting includes shipyard telemetry and chain totals",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    w.AttritionRate=0.05;
+    Simulator.Run(w,50,verifyEveryTick:true);
+    var report=EconomyReporting.BuildReport(w,10,true);
+    string json=JsonSerializer.Serialize(report);
+    using var doc=JsonDocument.Parse(json);
+    var root=doc.RootElement;
+    Assert(root.TryGetProperty("Shipyard",out var yard),"report should include Shipyard");
+    foreach(var f in new[]{"ShipsBuilt","ShipsDestroyed","ActiveHaulers","ActiveMiners","ShipyardCycles"})
+        Assert(yard.TryGetProperty(f,out _), $"Shipyard report missing {f}");
+    Assert(yard.GetProperty("ActiveHaulers").GetInt32()==w.Haulers.Count,"ActiveHaulers should match fleet");
+    Assert(root.TryGetProperty("Totals",out var totals),"report should include Totals");
+    foreach(var f in new[]{"OreExtracted","MetalSmelted","HullPartsProduced","ElectronicsProduced","TotalDeliveries"})
+        Assert(totals.TryGetProperty(f,out _), $"Totals report missing {f}");
+    Assert(totals.GetProperty("TotalDeliveries").GetInt32()==w.TotalDeliveries,"TotalDeliveries should match world");
+    Assert(totals.GetProperty("OreExtracted").GetInt64()==w.Inventory.Extracted[Commodity.Ore],"OreExtracted should match ledger");
+});
 Console.WriteLine($"{passed} tests passed");

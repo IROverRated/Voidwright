@@ -54,6 +54,24 @@ public static class EconomyReporting
                 world.CancelledContracts,
                 world.InterceptedShipments
             },
+            Shipyard = new
+            {
+                world.ShipsBuilt,
+                world.ShipsDestroyed,
+                ActiveHaulers = world.Haulers.Count,
+                ActiveMiners = world.Miners.Count,
+                world.ShipyardCycles,
+                world.ShipyardDemand,
+                world.AttritionRate
+            },
+            Totals = new
+            {
+                OreExtracted = world.Inventory.Extracted[Commodity.Ore],
+                MetalSmelted = world.Inventory.Produced[Commodity.Metal],
+                HullPartsProduced = world.Inventory.Produced[Commodity.HullParts],
+                ElectronicsProduced = world.Inventory.Produced[Commodity.Electronics],
+                TotalDeliveries = world.TotalDeliveries
+            },
             Commodities = commodities,
             Firms = world.Firms.Select(f => new
             {
