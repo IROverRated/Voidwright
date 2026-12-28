@@ -293,6 +293,7 @@ try
         int disruptTick = Number("disrupt-tick", 0);
         int restoreTick = Number("restore-tick", 0);
         int raidTick = Number("raid-tick", 0);
+        double attritionRate = Real("attrition-rate", -1);
         bool trace = Flag("trace", false);
         CheckRemaining();
         if (ticks is <1 or >100000)
@@ -303,6 +304,11 @@ try
             throw new ArgumentException("--restore-tick must be greater than --disrupt-tick.");
 
         var world = Scenarios.Create(scenario, seed, systems);
+        if (attritionRate >= 0)
+        {
+            if (attritionRate > 1) throw new ArgumentException("--attrition-rate must be between 0 and 1.");
+            world.AttritionRate = attritionRate;
+        }
         if (disruptTick > 0)
         {
             var lane = scenario == "minimal"

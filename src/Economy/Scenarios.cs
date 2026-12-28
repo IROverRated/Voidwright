@@ -208,6 +208,20 @@ public static class Scenarios
         buyer.Demands.Add(new DemandRule { Commodity = Commodity.Supplies, TargetStock = 50, ConsumePerCycle = 2, TicksPerCycle = 5 });
         buyer.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 70, ConsumePerCycle = 2, TicksPerCycle = 7 });
 
+        // 8. Shipyard: builds replacement haulers from physical inputs
+        // (HullParts, Electronics, Metal, Fuel) plus firm credits.
+        var shipyard = AddStation(world, $"{Label(hubA)} Shipyard", hubA.Id, civic.Id, "shipyard");
+        SetCap(shipyard, Commodity.HullParts, 100);
+        SetCap(shipyard, Commodity.Electronics, 100);
+        SetCap(shipyard, Commodity.Metal, 100);
+        SetCap(shipyard, Commodity.Fuel, 200);
+        SeedStock(world, shipyard, Commodity.HullParts, 10);
+        SeedStock(world, shipyard, Commodity.Electronics, 10);
+        SeedStock(world, shipyard, Commodity.Metal, 18);
+        SeedStock(world, shipyard, Commodity.Fuel, 60);
+        // Attrition is opt-in (CLI --attrition-rate / world.AttritionRate)
+        // so default runs keep exact fleet-count invariants.
+
         // Competing independent logistics haulers (deliberate interstellar pacing)
         AddHauler(world, "ML-1 Aurora", freightA.Id, hubA.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
         AddHauler(world, "ML-2 Borealis", freightA.Id, mineSys2.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);

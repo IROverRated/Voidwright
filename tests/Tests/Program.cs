@@ -1190,4 +1190,90 @@ Test("large fleet: 400 haulers at 500 systems do not collapse",()=>{
     Simulator.Run(w,300,verifyEveryTick:true);
     Assert(w.TotalDeliveries>=10, $"400-hauler fleet should deliver >=10 in 300 ticks, got {w.TotalDeliveries}");
 });
+Test("shipyard builds only when all physical inputs and credits are available",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var yard=w.Stations.First(s=>s.Role=="shipyard");
+    int before=w.Haulers.Count;
+    Assert(Simulator.TryBuildHauler(w,yard),"stocked shipyard should build");
+    Assert(w.Haulers.Count==before+1 && w.ShipsBuilt==1,"built hauler should enter the fleet");
+    Assert(yard.GetStock(Commodity.HullParts)==8 && yard.GetStock(Commodity.Electronics)==9 && yard.GetStock(Commodity.Metal)==16 && yard.GetStock(Commodity.Fuel)==20,"inputs should decrease by exactly the recipe");
+    Assert(w.Inventory.ConsumedByRecipe[Commodity.HullParts]==2 && w.Inventory.ConsumedByRecipe[Commodity.Electronics]==1 && w.Inventory.ConsumedByRecipe[Commodity.Metal]==2,"consumed inputs should be booked");
+    EconomyChecks.Reconcile(w);
+    // Each missing input blocks the build with no state change.
+    foreach(var c in new[]{Commodity.HullParts,Commodity.Electronics,Commodity.Metal,Commodity.Fuel})
+    {
+        var w2=Scenarios.Create("frontier",42,30);
+        var y2=w2.Stations.First(s=>s.Role=="shipyard");
+        w2.Inventory.Founding[c] -= y2.GetStock(c); y2.Stock[c]=0; // unseed, keeping the ledger exact
+        int n=w2.Haulers.Count;
+        Assert(!Simulator.TryBuildHauler(w2,y2),$"missing {c} should block the build");
+        Assert(w2.Haulers.Count==n && w2.ShipsBuilt==0,"blocked build must not add a ship");
+        EconomyChecks.Reconcile(w2);
+    }
+    // Insufficient credits block the build.
+    var w3=Scenarios.Create("frontier",42,30);
+    var y3=w3.Stations.First(s=>s.Role=="shipyard");
+    var firm=w3.GetFirm(y3.OwnerFirmId);
+    w3.InitialTotalCredits -= firm.Credits - 100; firm.Credits=100;
+    Assert(!Simulator.TryBuildHauler(w3,y3),"insufficient credits should block the build");
+    EconomyChecks.Reconcile(w3);
+});
+Test("ship loss accounts cargo and fuel, raises demand, and shipyard replaces it",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    w.AttritionRate=0;
+    var h=w.Haulers[0];
+    var src=w.Stations.First(s=>s.GetStock(Commodity.Metal)>=7);
+    src.Stock[Commodity.Metal]=src.GetStock(Commodity.Metal)-7; // load from station stock, ledger-exact
+    h.CargoKind=Commodity.Metal; h.CargoQty=7;
+    int fuelBefore=h.Fuel;
+    long destroyedBefore=w.Inventory.DestroyedInTransit[Commodity.Metal]+w.Inventory.DestroyedInTransit[Commodity.Fuel];
+    Simulator.DestroyHauler(w,h,"test loss");
+    Assert(!w.Haulers.Contains(h),"destroyed hauler should be removed");
+    Assert(w.Inventory.DestroyedInTransit[Commodity.Metal]+w.Inventory.DestroyedInTransit[Commodity.Fuel]==destroyedBefore+7+fuelBefore,"lost cargo and fuel should move to DestroyedInTransit");
+    Assert(w.ShipsDestroyed==1 && w.ShipyardDemand==1,"loss should raise replacement demand");
+    EconomyChecks.Reconcile(w);
+    int builtBefore=w.ShipsBuilt;
+    Simulator.Run(w,5,verifyEveryTick:true);
+    Assert(w.ShipsBuilt>builtBefore,"stocked shipyard should build a replacement");
+    Assert(w.ShipyardDemand==0,"demand should be consumed by the replacement");
+});
+Test("shipyard does not build replacement when inputs are missing",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    w.AttritionRate=0;
+    var yard=w.Stations.First(s=>s.Role=="shipyard");
+    w.Inventory.Founding[Commodity.HullParts] -= yard.GetStock(Commodity.HullParts); yard.Stock[Commodity.HullParts]=0;
+    Simulator.DestroyHauler(w,w.Haulers[0],"test loss");
+    int built=w.ShipsBuilt;
+    Simulator.Run(w,5,verifyEveryTick:true);
+    Assert(w.ShipsBuilt==built,"no replacement without physical inputs");
+    Assert(w.ShipyardDemand>=1,"demand should persist until inputs exist");
+});
+Test("attrition is deterministic and disabled at rate zero",()=>{
+    var a=Scenarios.Create("frontier",42,30); a.AttritionRate=0.05;
+    var b=Scenarios.Create("frontier",42,30); b.AttritionRate=0.05;
+    Simulator.Run(a,50,verifyEveryTick:true); Simulator.Run(b,50,verifyEveryTick:true);
+    Assert(a.ShipsDestroyed>0,"attrition should destroy ships at rate 0.05");
+    Assert(a.ShipsDestroyed==b.ShipsDestroyed && a.Haulers.Count==b.Haulers.Count,"same seed and rate must destroy the same ships");
+    var c=Scenarios.Create("frontier",42,30); c.AttritionRate=0;
+    Simulator.Run(c,50,verifyEveryTick:true);
+    Assert(c.ShipsDestroyed==0,"rate zero must destroy nothing");
+});
+Test("shipyard and fleet state survive WorldSave round-trip deterministically",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:30);
+    AutonomyEngine.Run(aw,20,verifyEveryTick:true);
+    aw.Economy.ShipyardDemand=1;
+    string path=TempFile();
+    try
+    {
+        WorldSave.Save(aw,path);
+        var reloaded=WorldSave.Load(path);
+        Assert(reloaded.Economy.ShipyardDemand==1,"shipyard demand should survive save/load");
+        Assert(reloaded.Economy.Haulers.Count==aw.Economy.Haulers.Count,"fleet should survive save/load");
+        AutonomyEngine.Run(aw,10,verifyEveryTick:true);
+        AutonomyEngine.Run(reloaded,10,verifyEveryTick:true);
+        Assert(reloaded.Economy.TotalDeliveries==aw.Economy.TotalDeliveries,"post-load deliveries should match uninterrupted run");
+        Assert(reloaded.Economy.Haulers.Count==aw.Economy.Haulers.Count,"post-load fleet should match uninterrupted run");
+    }
+    finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

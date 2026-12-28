@@ -61,6 +61,11 @@ public static class WorldSave
             TotalDeliveries = envelope.World.Economy.TotalDeliveries,
             CancelledContracts = envelope.World.Economy.CancelledContracts,
             InterceptedShipments = envelope.World.Economy.InterceptedShipments,
+            ShipyardDemand = envelope.World.Economy.ShipyardDemand,
+            ShipsBuilt = envelope.World.Economy.ShipsBuilt,
+            ShipsDestroyed = envelope.World.Economy.ShipsDestroyed,
+            ShipyardCycles = envelope.World.Economy.ShipyardCycles,
+            AttritionRate = envelope.World.Economy.AttritionRate,
             FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks
         };

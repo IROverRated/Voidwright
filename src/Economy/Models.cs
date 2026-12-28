@@ -316,6 +316,15 @@ public sealed class EconomyWorld
     public int TotalDeliveries { get; set; }
     public int CancelledContracts { get; set; }
     public int InterceptedShipments { get; set; }
+    // Shipyard loop: replacement demand raised by ship losses, fulfilled
+    // by shipyard stations building haulers from physical inputs.
+    public int ShipyardDemand { get; set; }
+    public int ShipsBuilt { get; set; }
+    public int ShipsDestroyed { get; set; }
+    public int ShipyardCycles { get; set; }
+    // Per-ship per-tick attrition probability (deterministic hash draw
+    // over seed/tick/ship id; no RNG state, so save/load is exact).
+    public double AttritionRate { get; set; }
     public double FuelUnitsPerDistance { get; init; } = 0.015;
     public int QuoteMaxAgeTicks { get; init; } = 12;
 

@@ -162,6 +162,8 @@ public static class Simulator
         Pricing.RefreshQuotes(world);
         StepHaulers(world);
         StepMiners(world);
+        StepShipyards(world);
+        StepAttrition(world);
 
         // 5. Update insolvency status
         foreach (var f in world.Firms)
@@ -170,6 +172,133 @@ public static class Simulator
                 || world.Haulers.Any(h => h.OwnerFirmId == f.Id && h.CargoQty > 0);
             f.Bankrupt = f.Credits == 0 && !hasCargoOrStock;
         }
+    }
+
+    // Shipyard construction recipe (physical inputs + firm credits).
+    public const int ShipyardHaulerHullParts = 2;
+    public const int ShipyardHaulerElectronics = 1;
+    public const int ShipyardHaulerMetal = 2;
+    public const int ShipyardHaulerFuel = 40;
+    public const long ShipyardHaulerCreditCost = 400;
+
+    // Build one hauler at a shipyard station, only when every physical
+    // input and the credit cost are available. Consumed parts are booked
+    // to ConsumedByRecipe (destroyed into the hull); fuel is transferred
+    // stock -> ship so mass balance holds exactly. Returns false with
+    // no state change when any input is short.
+    public static bool TryBuildHauler(EconomyWorld world, Station shipyard)
+    {
+        if (shipyard.Role != "shipyard") return false;
+        if (shipyard.AvailableToSell(Commodity.HullParts) < ShipyardHaulerHullParts) return false;
+        if (shipyard.AvailableToSell(Commodity.Electronics) < ShipyardHaulerElectronics) return false;
+        if (shipyard.AvailableToSell(Commodity.Metal) < ShipyardHaulerMetal) return false;
+        if (shipyard.AvailableToSell(Commodity.Fuel) < ShipyardHaulerFuel) return false;
+        if (AvailableCash(world, shipyard.OwnerFirmId) < ShipyardHaulerCreditCost) return false;
+        if (!TryTransfer(world, shipyard.OwnerFirmId, EconomyWorld.LaborPoolAccountId, ShipyardHaulerCreditCost, $"{shipyard.Name} ship construction", isWage: true)) return false;
+
+        shipyard.Stock[Commodity.HullParts] = shipyard.GetStock(Commodity.HullParts) - ShipyardHaulerHullParts;
+        shipyard.Stock[Commodity.Electronics] = shipyard.GetStock(Commodity.Electronics) - ShipyardHaulerElectronics;
+        shipyard.Stock[Commodity.Metal] = shipyard.GetStock(Commodity.Metal) - ShipyardHaulerMetal;
+        shipyard.Stock[Commodity.Fuel] = shipyard.GetStock(Commodity.Fuel) - ShipyardHaulerFuel;
+        world.Inventory.ConsumedByRecipe[Commodity.HullParts] += ShipyardHaulerHullParts;
+        world.Inventory.ConsumedByRecipe[Commodity.Electronics] += ShipyardHaulerElectronics;
+        world.Inventory.ConsumedByRecipe[Commodity.Metal] += ShipyardHaulerMetal;
+
+        int nextId = world.Haulers.Count == 0 ? 0 : world.Haulers.Max(h => h.Id) + 1;
+        var h = new Hauler
+        {
+            Id = nextId,
+            Name = $"SY-{nextId}",
+            OwnerFirmId = shipyard.OwnerFirmId,
+            CurrentSystemId = shipyard.SystemId,
+            CargoCapacity = 18,
+            Fuel = ShipyardHaulerFuel,
+            FuelCapacity = 90,
+            Speed = 20.0,
+            WagePerTick = 2,
+            MaintenancePerTick = 1
+        };
+        world.Haulers.Add(h);
+        world.ShipsBuilt++;
+        world.Events.Add(new SimEvent(world.Tick, "ShipBuilt", $"{shipyard.Name} launched {h.Name} (hauler)."));
+        return true;
+    }
+
+    static void StepShipyards(EconomyWorld world)
+    {
+        if (world.ShipyardDemand <= 0) return;
+        foreach (var st in world.Stations.OrderBy(s => s.Id))
+        {
+            if (world.ShipyardDemand <= 0) break;
+            if (st.Role != "shipyard") continue;
+            if (TryBuildHauler(world, st))
+            {
+                world.ShipyardDemand--;
+                world.ShipyardCycles++;
+            }
+        }
+    }
+
+    static bool AttritionHit(int seed, int tick, int shipId, double rate)
+    {
+        uint h = (uint)(seed * 374761393 + tick * 668265263 + shipId * 974634211);
+        h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+        return (h / (double)uint.MaxValue) < rate;
+    }
+
+    static void StepAttrition(EconomyWorld world)
+    {
+        if (world.AttritionRate <= 0) return;
+        foreach (var h in world.Haulers.ToArray())
+            if (AttritionHit(world.Seed, world.Tick, h.Id, world.AttritionRate))
+                DestroyHauler(world, h, "Raider attrition");
+        foreach (var m in world.Miners.ToArray())
+            if (AttritionHit(world.Seed, world.Tick, m.Id + 100000, world.AttritionRate))
+                DestroyMiner(world, m, "Raider attrition");
+    }
+
+    // Destroy a hauler: cargo and fuel go to DestroyedInTransit, contract
+    // reservations are released exactly, replacement demand is raised.
+    public static void DestroyHauler(EconomyWorld world, Hauler h, string reason)
+    {
+        var c = h.ActiveContract;
+        if (c != null)
+        {
+            var dst = world.GetStation(c.DestStationId);
+            if (c.PickedUp)
+            {
+                dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - c.Quantity);
+                dst.ReservedCash = Math.Max(0, dst.ReservedCash - c.DestReservedCash);
+            }
+            else
+            {
+                var src = world.GetStation(c.SourceStationId);
+                RemovePendingPickup(world, h.OwnerFirmId, (long)c.Quantity * c.BuyUnitPrice);
+                src.ReservedOut[c.Commodity] = Math.Max(0, src.GetReservedOut(c.Commodity) - c.Quantity);
+                dst.ReservedIn[c.Commodity] = Math.Max(0, dst.GetReservedIn(c.Commodity) - c.Quantity);
+                dst.ReservedCash = Math.Max(0, dst.ReservedCash - c.DestReservedCash);
+            }
+        }
+        if (h.CargoKind is Commodity kind && h.CargoQty > 0)
+            world.Inventory.DestroyedInTransit[kind] += h.CargoQty;
+        if (h.Fuel > 0)
+            world.Inventory.DestroyedInTransit[Commodity.Fuel] += h.Fuel;
+        world.Haulers.Remove(h);
+        world.ShipsDestroyed++;
+        world.ShipyardDemand++;
+        world.Events.Add(new SimEvent(world.Tick, "ShipDestroyed", $"{h.Name} destroyed ({reason})."));
+    }
+
+    public static void DestroyMiner(EconomyWorld world, Miner m, string reason)
+    {
+        if (m.CargoKind is Commodity kind && m.CargoQty > 0)
+            world.Inventory.DestroyedInTransit[kind] += m.CargoQty;
+        if (m.Fuel > 0)
+            world.Inventory.DestroyedInTransit[Commodity.Fuel] += m.Fuel;
+        world.Miners.Remove(m);
+        world.ShipsDestroyed++;
+        world.ShipyardDemand++;
+        world.Events.Add(new SimEvent(world.Tick, "ShipDestroyed", $"{m.Name} destroyed ({reason})."));
     }
 
     public static void Run(EconomyWorld world, int ticks, bool verifyEveryTick = true, int checkpointInterval = 0)
