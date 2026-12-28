@@ -136,7 +136,6 @@ public static class Scenarios
         var mineSys1 = PickBest(s => s.Resources?.Metals ?? s.Ore);
         var mineSys2 = PickBest(s => s.Resources?.RareMinerals ?? s.Ore);
         var fuelSys = PickBest(s => s.Resources?.Hydrogen ?? 50);
-        var forgeSys = PickBest(s => topo.Centrality[s.Id] * 60 + (s.Resources?.Metals ?? 40));
         var agriSys = PickBest(s => s.Resources?.Organics ?? 40);
 
         // 1. Iron Mine
@@ -211,47 +210,84 @@ public static class Scenarios
 
         // Competing independent logistics haulers (deliberate interstellar pacing)
         AddHauler(world, "ML-1 Aurora", freightA.Id, hubA.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
-        AddHauler(world, "ML-2 Borealis", freightA.Id, forgeSys.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
+        AddHauler(world, "ML-2 Borealis", freightA.Id, mineSys2.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
         AddHauler(world, "VH-1 Titan", freightB.Id, mineSys1.Id, cargoCap: 22, fuel: 75, fuelCap: 95, speed: 18);
         AddHauler(world, "VH-2 Nomad", freightB.Id, fuelSys.Id, cargoCap: 16, fuel: 80, fuelCap: 100, speed: 24);
 
-        // Satellite stations: ~1 per 6 systems beyond the 7-station core
-        // chain, so the galaxy is a living economy, not a ghost town.
-        // Deterministic: unused pool systems ranked by resource score,
-        // roles rotate.
-        int targetStations = Math.Max(7, (int)Math.Ceiling(map.Systems.Length / 6.0));
-        var satelliteRoles = new (string role, Func<StarSystem, double> score, Action<Station> setup)[]
+        // Population: every system in the largest connected component gets
+        // a resource-matched cluster, so no connected system is a ghost
+        // town. Extraction is always paired with a local consumer (a
+        // refinery/factory in the same system) and its own miner, because
+        // miners only work where a station refines the belt commodity.
+        // Deterministic: unused pool systems in Id order, dominant
+        // resource decides the cluster. Systems outside the largest
+        // component stay unpopulated (no safe route in or out).
+        foreach (var sys in pool.Where(s => !used.Contains(s.Id)).OrderBy(s => s.Id))
         {
-            ("mine", s => s.Resources?.Metals ?? s.Ore, st => { SetCap(st, Commodity.Ore, 160); SeedStock(world, st, Commodity.Ore, 40); st.Production.Add(Recipes.Create("Ore Extraction")); }),
-            ("fuel_depot", s => s.Resources?.Hydrogen ?? 50, st => { SetCap(st, Commodity.Fuel, 220); SeedStock(world, st, Commodity.Fuel, 90); st.Production.Add(Recipes.Create("Hydrogen Refining")); }),
-            ("mine", s => s.Resources?.Organics ?? 40, st => { SetCap(st, Commodity.Supplies, 150); SeedStock(world, st, Commodity.Supplies, 40); st.Production.Add(Recipes.Create("Hydroponics Harvest")); }),
-            ("buyer", s => topo.Centrality[s.Id] * 60, st => { SetCap(st, Commodity.Metal, 90); SetCap(st, Commodity.Fuel, 120); SetCap(st, Commodity.Supplies, 90); SeedStock(world, st, Commodity.Metal, 12); SeedStock(world, st, Commodity.Fuel, 50); SeedStock(world, st, Commodity.Supplies, 15); st.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 40, ConsumePerCycle = 2, TicksPerCycle = 6 }); st.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 60, ConsumePerCycle = 2, TicksPerCycle = 7 }); }),
-        };
-        int satIdx = 0;
-        while (world.Stations.Count < targetStations)
-        {
-            var (role, score, setup) = satelliteRoles[satIdx % satelliteRoles.Length];
-            var sys = pool.Where(s => !used.Contains(s.Id)).OrderByDescending(score).ThenBy(s => s.Id).FirstOrDefault();
-            if (sys == null) break;
             used.Add(sys.Id);
-            var owner = role == "buyer" ? civic : role == "fuel_depot" ? fuelCorp : ironCorp;
-            var st = AddStation(world, $"{Label(sys)} {role switch { "mine" => "Outpost", "fuel_depot" => "Fuel Works", "buyer" => "Exchange", _ => "Station" }}", sys.Id, owner.Id, role);
-            setup(st);
-            satIdx++;
+            var res = sys.Resources;
+            double metals = res?.Metals ?? sys.Ore, rare = res?.RareMinerals ?? 0,
+                   hydrogen = res?.Hydrogen ?? 0, organics = res?.Organics ?? 0;
+            if (metals >= rare && metals >= hydrogen && metals >= organics)
+            {
+                var mine = AddStation(world, $"{Label(sys)} Mine", sys.Id, ironCorp.Id, "mine");
+                SetCap(mine, Commodity.Ore, 160); SeedStock(world, mine, Commodity.Ore, 40);
+                mine.Production.Add(Recipes.Create("Ore Extraction"));
+                var ref2 = AddStation(world, $"{Label(sys)} Refinery", sys.Id, forgeCorp.Id, "refinery");
+                SetCap(ref2, Commodity.Ore, 160); SetCap(ref2, Commodity.Fuel, 120); SetCap(ref2, Commodity.Metal, 140);
+                SeedStock(world, ref2, Commodity.Ore, 24); SeedStock(world, ref2, Commodity.Fuel, 40); SeedStock(world, ref2, Commodity.Metal, 18);
+                ref2.Production.Add(Recipes.Create("Industrial Smelting"));
+                AddMiner(world, $"EX-{world.Miners.Count + 1} Prospector", ironCorp.Id, sys.Id, cargoCap: 20, fuel: 50, fuelCap: 60, speed: 30);
+            }
+            else if (rare >= hydrogen && rare >= organics)
+            {
+                var pit = AddStation(world, $"{Label(sys)} Rare Pit", sys.Id, ironCorp.Id, "mine");
+                SetCap(pit, Commodity.RareOre, 140); SetCap(pit, Commodity.Ore, 120);
+                SeedStock(world, pit, Commodity.RareOre, 36); SeedStock(world, pit, Commodity.Ore, 30);
+                pit.Production.Add(Recipes.Create("Rare Mineral Mining"));
+                var fac2 = AddStation(world, $"{Label(sys)} Fabricator", sys.Id, techCorp.Id, "factory");
+                SetCap(fac2, Commodity.Metal, 120); SetCap(fac2, Commodity.RareOre, 100); SetCap(fac2, Commodity.Fuel, 100); SetCap(fac2, Commodity.Electronics, 100);
+                SeedStock(world, fac2, Commodity.Metal, 18); SeedStock(world, fac2, Commodity.RareOre, 12); SeedStock(world, fac2, Commodity.Fuel, 30); SeedStock(world, fac2, Commodity.Electronics, 10);
+                fac2.Production.Add(Recipes.Create("Electronics Fab"));
+                AddMiner(world, $"EX-{world.Miners.Count + 1} Prospector", ironCorp.Id, sys.Id, cargoCap: 20, fuel: 50, fuelCap: 60, speed: 30);
+            }
+            else if (hydrogen >= organics)
+            {
+                var dep2 = AddStation(world, $"{Label(sys)} Fuel Works", sys.Id, fuelCorp.Id, "fuel_depot");
+                SetCap(dep2, Commodity.Fuel, 220); SeedStock(world, dep2, Commodity.Fuel, 90);
+                dep2.Production.Add(Recipes.Create("Hydrogen Refining"));
+                var fac2 = AddStation(world, $"{Label(sys)} Fabricator", sys.Id, techCorp.Id, "factory");
+                SetCap(fac2, Commodity.Metal, 120); SetCap(fac2, Commodity.Fuel, 100); SetCap(fac2, Commodity.HullParts, 100);
+                SeedStock(world, fac2, Commodity.Metal, 18); SeedStock(world, fac2, Commodity.Fuel, 30); SeedStock(world, fac2, Commodity.HullParts, 10);
+                fac2.Production.Add(Recipes.Create("Hull Assembly"));
+                AddMiner(world, $"EX-{world.Miners.Count + 1} Prospector", fuelCorp.Id, sys.Id, cargoCap: 20, fuel: 50, fuelCap: 60, speed: 30);
+            }
+            else
+            {
+                var habitat = AddStation(world, $"{Label(sys)} Habitat", sys.Id, fuelCorp.Id, "mine");
+                SetCap(habitat, Commodity.Supplies, 160); SeedStock(world, habitat, Commodity.Supplies, 50);
+                habitat.Production.Add(Recipes.Create("Hydroponics Harvest"));
+                var exchange = AddStation(world, $"{Label(sys)} Exchange", sys.Id, civic.Id, "buyer");
+                SetCap(exchange, Commodity.Metal, 90); SetCap(exchange, Commodity.Fuel, 120); SetCap(exchange, Commodity.Supplies, 90);
+                SeedStock(world, exchange, Commodity.Metal, 12); SeedStock(world, exchange, Commodity.Fuel, 50); SeedStock(world, exchange, Commodity.Supplies, 15);
+                exchange.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 40, ConsumePerCycle = 2, TicksPerCycle = 6 });
+                exchange.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 60, ConsumePerCycle = 2, TicksPerCycle = 7 });
+                exchange.Demands.Add(new DemandRule { Commodity = Commodity.Supplies, TargetStock = 50, ConsumePerCycle = 2, TicksPerCycle = 5 });
+            }
         }
 
-        // Extra haulers: ~1 per 10 systems (the galaxy is the simulation;
+        // Miner for the co-located mine -> refinery loop in mineSys1.
+        AddMiner(world, "EX-0 Prospector", ironCorp.Id, mineSys1.Id, cargoCap: 20, fuel: 50, fuelCap: 60, speed: 30);
+
+        // Extra haulers: ~1 per 8 systems (the galaxy is the simulation;
         // a handful of haulers cannot keep it moving).
-        int targetHaulers = Math.Clamp(map.Systems.Length / 10, 4, 60);
+        int targetHaulers = Math.Clamp(map.Systems.Length / 8, 4, 80);
         var stationSystems = world.Stations.Select(st => st.SystemId).ToArray();
         for (int hi = world.Haulers.Count; hi < targetHaulers; hi++)
         {
             var owner = hi % 2 == 0 ? freightA : freightB;
             AddHauler(world, $"{owner.Name.Split(' ')[0]}-{hi + 1}", owner.Id, stationSystems[hi % stationSystems.Length], cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
         }
-
-        // Miner for the co-located mine -> refinery loop in mineSys1.
-        AddMiner(world, "EX-1 Prospector", ironCorp.Id, mineSys1.Id, cargoCap: 20, fuel: 50, fuelCap: 60, speed: 30);
 
         Reserves.Derive(world);
         FinalizeInitialMoney(world);

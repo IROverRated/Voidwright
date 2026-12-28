@@ -41,6 +41,7 @@ public static class Reserves
     public static void Derive(EconomyWorld world)
     {
         world.Reserves.Clear();
+        world.ReserveIndex.Clear();
         foreach (var sys in world.Map.Systems)
         {
             var sums = new Dictionary<Commodity, int>();
@@ -73,14 +74,16 @@ public static class Reserves
                 else
                     max = 200;
                 if (max <= 0) max = 1;
-                world.Reserves.Add(new ReserveState
+                var state = new ReserveState
                 {
                     SystemId = sys.Id,
                     Commodity = c,
                     Remaining = max,
                     Max = max,
                     RegrowPerTick = Math.Max(1, max / 200)
-                });
+                };
+                world.Reserves.Add(state);
+                world.ReserveIndex[(sys.Id, c)] = state;
             }
         }
     }
@@ -109,6 +112,7 @@ public static class Reserves
             RegrowPerTick = 1
         };
         world.Reserves.Add(created);
+        world.ReserveIndex[(systemId, commodity)] = created;
         return created;
     }
 

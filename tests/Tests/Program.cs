@@ -70,7 +70,20 @@ Test("frontier station/hauler density scales with galaxy size",()=>{
     Assert(w150.Stations.Count>=25, $"150 systems should have >=25 stations, got {w150.Stations.Count}");
     Assert(w150.Haulers.Count>=15, $"150 systems should have >=15 haulers, got {w150.Haulers.Count}");
     var w15=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:15)));
-    Assert(w15.Stations.Count==7 && w15.Haulers.Count==4, "small galaxies keep the 7-station/4-hauler core");
+    Assert(w15.Stations.Count>=15 && w15.Haulers.Count>=4, $"small galaxies are populated too, got {w15.Stations.Count} stations/{w15.Haulers.Count} haulers");
+});
+Test("frontier population: every connected system has a station and a working miner loop",()=>{
+    var map=Generator.Create(new Settings(Seed:42,Systems:60));
+    var w=Scenarios.FrontierEconomy(map);
+    var topo=Topology.Analyze(map);
+    int largest=topo.ComponentBySystem.GroupBy(c=>c).OrderByDescending(g=>g.Count()).First().Key;
+    foreach(var s in map.Systems.Where(s=>topo.ComponentBySystem[s.Id]==largest))
+        Assert(w.Stations.Any(st=>st.SystemId==s.Id), $"connected system {s.Id} has no station; station systems: {string.Join(',', w.Stations.Select(st=>st.SystemId).Distinct().OrderBy(x=>x))} poolLargest={largest} comp53={topo.ComponentBySystem[53]}");
+    Assert(w.Miners.Count>=10, $"expected >=10 miners, got {w.Miners.Count}");
+    foreach(var m in w.Miners)
+        Assert(w.Stations.Any(st=>st.SystemId==m.CurrentSystemId && st.Production.Any(r=>r.Inputs.Length>0)), $"miner {m.Name} has no local refining station");
+    Simulator.Run(w,200,verifyEveryTick:true);
+    Assert(w.Miners.Sum(m=>m.DeliveriesCompleted)>0, "populated miners should deliver");
 });
 Test("stars, names and body geometry independent of shape",()=>{
     var ell=Generator.Create(s with{Shape="ellipse"});
@@ -1010,6 +1023,68 @@ Test("PC-D refinery and factory produce, missing input pauses, haulers deliver",
     w2.Stations[1].Stock[Commodity.Ore]=0; w2.Inventory.Founding[Commodity.Ore]-=12; // deliberate setup, keep ledger honest
     Simulator.Step(w2); EconomyChecks.Reconcile(w2);
     Assert(w2.Stations[1].Production[0].Status.StartsWith("Missing"),"Missing input must pause cleanly");
+});
+
+Test("candidate contracts: deliveries occur on multi-seed frontier sweeps",()=>{
+    foreach(int seed in new[]{1,2,3,4,5})
+    {
+        var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:seed,Systems:30)));
+        Simulator.Run(w,200,verifyEveryTick:true);
+        Assert(w.TotalDeliveries>0,$"seed {seed}: candidate dispatch produced no deliveries");
+        Assert(Simulator.LastTickCandidateCount<=128,$"seed {seed}: candidate list exceeded cap, got {Simulator.LastTickCandidateCount}");
+    }
+});
+Test("candidate contracts: identical replay and Id-ordered leg1 routes",()=>{
+    EconomyWorld Make()=>Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:30)));
+    var w1=Make(); var w2=Make();
+    var start1=w1.Haulers.ToDictionary(h=>h.Id,h=>h.CurrentSystemId);
+    Simulator.Step(w1); Simulator.Step(w2);
+    var assign1=w1.Haulers.Where(h=>h.ActiveContract!=null).Select(h=>(h.Id,h.ActiveContract!.SourceStationId,h.ActiveContract!.DestStationId,h.ActiveContract!.Route[0])).ToArray();
+    var assign2=w2.Haulers.Where(h=>h.ActiveContract!=null).Select(h=>(h.Id,h.ActiveContract!.SourceStationId,h.ActiveContract!.DestStationId,h.ActiveContract!.Route[0])).ToArray();
+    Assert(assign1.Length>0,"expected at least one dispatch on first tick");
+    Assert(assign1.SequenceEqual(assign2),"dispatch assignment must be deterministic across replays");
+    foreach(var a in assign1) Assert(a.Item4==start1[a.Id],$"hauler {a.Id} leg1 route must start at its current system");
+    Simulator.Run(w1,150,verifyEveryTick:true); Simulator.Run(w2,150,verifyEveryTick:true);
+    Assert(JsonSerializer.Serialize(w1)==JsonSerializer.Serialize(w2),"worlds diverged after candidate-contract dispatch");
+});
+Test("candidate contracts: fuel/cash checks and no over-reservation by competing haulers",()=>{
+    var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:30)));
+    foreach(var h in w.Haulers) h.Fuel=0;
+    Simulator.Step(w);
+    Assert(w.Haulers.Where(h=>h.Fuel==0).All(h=>h.ActiveContract==null || h.ActiveContract.Quantity==0),"fuel-less hauler must not take a trade contract");
+    var w2=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:30)));
+    Simulator.Run(w2,20,verifyEveryTick:true);
+    foreach(var st in w2.Stations)
+        foreach(var c in CommodityCatalog.All)
+            Assert(st.GetReservedOut(c)<=st.GetStock(c)+st.GetReservedOut(c),"reservation accounting broken");
+    foreach(var grp in w2.Haulers.Where(h=>h.ActiveContract!=null && !h.ActiveContract.PickedUp).GroupBy(h=>(h.ActiveContract!.SourceStationId,h.ActiveContract!.Commodity)))
+    {
+        var st=w2.GetStation(grp.Key.SourceStationId);
+        Assert(grp.Sum(h=>h.ActiveContract!.Quantity)<=st.GetReservedOut(grp.Key.Commodity),"competing haulers over-reserved a source");
+    }
+});
+Test("candidate contracts: no sellable stock is a clean no-op",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    foreach(var st in w.Stations) foreach(var c in CommodityCatalog.All) st.Stock[c]=0;
+    Simulator.Step(w); // must not throw; sell quotes require AvailableToSell>0
+    Assert(w.Haulers.All(h=>h.ActiveContract==null || h.ActiveContract.Quantity==0),"no sellable stock must dispatch no trade contract");
+});
+Test("candidate contracts: save/reload preserves deterministic continuation without cache state",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(w,30,verifyEveryTick:true);
+    string path=TempFile();
+    try
+    {
+        WorldSave.Save(w,path);
+        string text=File.ReadAllText(path);
+        Assert(!text.Contains("PathCache") && !text.Contains("ReserveIndex") && !text.Contains("AdjacencyCache"),"serialized save must not contain runtime caches");
+        var reloaded=WorldSave.Load(path);
+        AutonomyEngine.Run(w,30,verifyEveryTick:true);
+        AutonomyEngine.Run(reloaded,30,verifyEveryTick:true);
+        Assert(w.Economy.TotalDeliveries==reloaded.Economy.TotalDeliveries,"deliveries diverged after reload");
+        Assert(w.Economy.LaborPoolCredits==reloaded.Economy.LaborPoolCredits,"labor pool diverged after reload");
+    }
+    finally { if(File.Exists(path)) File.Delete(path); }
 });
 
 Console.WriteLine($"{passed} tests passed");

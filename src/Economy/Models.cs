@@ -247,8 +247,9 @@ public sealed class EconomyWorld
     public List<Miner> Miners { get; } = new();
     public List<ReserveState> Reserves { get; } = new();
 
+    [JsonIgnore] public Dictionary<(int SystemId, Commodity Commodity), ReserveState> ReserveIndex { get; } = new();
     public ReserveState? GetReserve(int systemId, Commodity commodity) =>
-        Reserves.FirstOrDefault(r => r.SystemId == systemId && r.Commodity == commodity);
+        ReserveIndex.TryGetValue((systemId, commodity), out var r) ? r : null;
     public PlayerShip? Player { get; set; }
     public List<RouteDisruption> Disruptions { get; } = new();
     public CommodityLedger Inventory { get; } = new();
@@ -259,6 +260,12 @@ public sealed class EconomyWorld
     // Rolling price observations per commodity
     public Dictionary<Commodity, PriceStat> PriceStats { get; } = new();
 
+    // Per-tick path cache (disruptions are static within a Step). Cleared
+    // at the start of Simulator.Step; never serialized.
+    [JsonIgnore] public Dictionary<(int From, int To), PathResult?> PathCache { get; } = new();
+    // Lane adjacency for the current tick (disruptions static within a Step).
+    [JsonIgnore] public List<(int To, double Dist)>[]? AdjacencyCache { get; set; }
+    [JsonIgnore] public int AdjacencyTick { get; set; } = -1;
     public int TotalDeliveries { get; set; }
     public int CancelledContracts { get; set; }
     public int InterceptedShipments { get; set; }

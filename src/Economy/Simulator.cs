@@ -114,23 +114,12 @@ public static class Simulator
     public static void Step(EconomyWorld world)
     {
         world.Tick++;
-
-        // 0. Reserves regrow slowly (finite but never permanently dry).
+        world.PathCache.Clear();
         Reserves.RegrowAll(world);
-
-        // 1. Station extraction and recipe production
         StepProduction(world);
-
-        // 2. Closed-loop civic spending and buyer demand consumption
         StepDemandAndCivicFlow(world);
-
-        // 3. Refresh market quotes with current tick & scarcity pricing
         Pricing.RefreshQuotes(world);
-
-        // 4. Hauler refueling, dispatch, movement, loading & delivery
         StepHaulers(world);
-
-        // 4b. Miners: intra-system belt -> refining station loops
         StepMiners(world);
 
         // 5. Update insolvency status
@@ -331,6 +320,17 @@ public static class Simulator
 
     static void StepMiners(EconomyWorld world)
     {
+        // Commodities refined by at least one station per system, built
+        // once per tick instead of rescanned per miner per commodity.
+        var refiningBySystem = new Dictionary<int, HashSet<Commodity>>();
+        foreach (var st in world.Stations)
+            foreach (var rule in st.Production)
+                foreach (var inp in rule.Inputs)
+                {
+                    if (!refiningBySystem.TryGetValue(st.SystemId, out var set))
+                        refiningBySystem[st.SystemId] = set = [];
+                    set.Add(inp.Commodity);
+                }
         foreach (var m in world.Miners)
         {
             long opCost = Math.Min(m.WagePerTick + m.MaintenancePerTick, AvailableCash(world, m.OwnerFirmId));
@@ -341,7 +341,7 @@ public static class Simulator
             {
                 case MinerState.Idle:
                     if (m.CargoQty > 0) { m.State = MinerState.ToStation; m.LegProgress = 0; }
-                    else if (TryDispatchMiner(world, m)) { /* dispatched */ }
+                    else if (TryDispatchMiner(world, m, refiningBySystem)) { /* dispatched */ }
                     else { m.IdleTicks++; if (m.StatusReason != "Idle: no belt reserve with a refining buyer in this system.") m.RecordDecision(world.Tick, "Idle: no belt reserve with a refining buyer in this system."); }
                     break;
                 case MinerState.ToBelt:
@@ -370,7 +370,7 @@ public static class Simulator
         }
     }
 
-    static bool TryDispatchMiner(EconomyWorld world, Miner m)
+    static bool TryDispatchMiner(EconomyWorld world, Miner m, Dictionary<int, HashSet<Commodity>> refiningBySystem)
     {
         // Only commodities a station in this system refines (a production
         // rule consuming it) and whose reserve is non-empty are eligible.
@@ -379,8 +379,7 @@ public static class Simulator
         {
             var reserve = world.GetReserve(m.CurrentSystemId, c);
             if (reserve == null || reserve.Remaining <= 0) continue;
-            bool refinedHere = world.Stations.Any(st => st.SystemId == m.CurrentSystemId &&
-                st.Production.Any(r => r.Inputs.Any(i => i.Commodity == c)));
+            bool refinedHere = refiningBySystem.TryGetValue(m.CurrentSystemId, out var refined) && refined.Contains(c);
             if (refinedHere && reserve.Remaining > bestRemaining) { best = c; bestRemaining = reserve.Remaining; }
         }
         if (best == null) return false;
@@ -423,9 +422,41 @@ public static class Simulator
         m.RecordDecision(world.Tick, $"Delivered {delivered} {c} to {dest.Name}.");
     }
 
+    // Diagnostics for the once-per-tick candidate pass: pair evaluations
+    // (sell x buy, with leg2 path lookup) happen only in BuildCandidates,
+    // never per hauler. Assignment scans the ranked list arithmetically.
+    public static int LastTickCandidatePairEvaluations { get; private set; }
+    public static int LastTickCandidateCount { get; private set; }
+
+    sealed record CandidateContract(int SourceStationId, int DestStationId, Commodity Commodity,
+        int BuyUnitPrice, int SellUnitPrice, PathResult Leg2, int OptimisticMargin);
+
     static void StepHaulers(EconomyWorld world)
     {
-        foreach (var h in world.Haulers)
+        // Quote index built once per tick (quotes were refreshed in Step),
+        // not once per idle hauler.
+        var allQuotes = world.Stations.SelectMany(st => st.Quotes)
+            .Where(q => world.Tick - q.IssuedTick <= q.MaxAgeTicks)
+            .ToArray();
+        // One quote per (commodity, system): cheapest sell / dearest buy.
+        // Stations in the same system share a route, so the rest are
+        // dominated and only cost pair scans.
+        var sells = allQuotes.Where(q => q.IsSell)
+            .GroupBy(q => (q.Commodity, q.SystemId))
+            .Select(g => g.OrderBy(q => q.UnitPrice).ThenBy(q => q.StationId).First())
+            .OrderBy(q => q.UnitPrice).ThenBy(q => q.StationId).ToArray();
+        var buysByCommodity = allQuotes.Where(q => !q.IsSell)
+            .GroupBy(q => (q.Commodity, q.SystemId))
+            .Select(g => g.OrderByDescending(q => q.UnitPrice).ThenBy(q => q.StationId).First())
+            .GroupBy(q => q.Commodity)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(q => q.UnitPrice).ThenBy(q => q.StationId).ToArray());
+        // Single market-matching pass per tick: ranked candidate contracts
+        // (sell, buy, leg2 route, optimistic margin). Haulers are assigned
+        // afterwards; only the hauler-specific leg1 route is computed per
+        // hauler, from the per-tick PathCache.
+        var (candidates, anyLeg2Disrupted) = BuildCandidates(world, sells, buysByCommodity);
+        int dispatchesThisTick = 0;
+        foreach (var h in world.Haulers.OrderBy(h => h.Id))
         {
             // Crew wage and maintenance paid to LaborPool from available cash
             long opCost = Math.Min(h.WagePerTick + h.MaintenancePerTick, AvailableCash(world, h.OwnerFirmId));
@@ -439,7 +470,9 @@ public static class Simulator
                 {
                     if (TryDispatchRefuelTrip(world, h)) continue;
                 }
-                TryDispatchContract(world, h);
+                // Dispatch office processes a bounded batch per tick; the
+                // rest wait idle rather than re-scanning the whole market.
+                if (dispatchesThisTick < 16) { dispatchesThisTick++; TryAssignCandidate(world, h, candidates, anyLeg2Disrupted); }
                 continue;
             }
 
@@ -555,94 +588,152 @@ public static class Simulator
         }
     }
 
-    static void TryDispatchContract(EconomyWorld world, Hauler h)
+    // O(pairs) market-matching pass, once per tick. No hauler state is
+    // consulted here: leg2 routes come from the per-tick PathCache and
+    // margins are optimistic upper bounds (no capacity/fuel/cash limits),
+    // so assignment can only reject or reduce a candidate, never invent
+    // a better one. Order is fully deterministic: optimistic margin
+    // descending, then source/dest station Id, then commodity.
+    static (List<CandidateContract> Candidates, bool AnyLeg2Disrupted) BuildCandidates(EconomyWorld world, MarketQuote[] sells, Dictionary<Commodity, MarketQuote[]> buysByCommodity)
     {
-        var allQuotes = world.Stations.SelectMany(st => st.Quotes)
-            .Where(q => world.Tick - q.IssuedTick <= q.MaxAgeTicks)
-            .ToArray();
-        var sells = allQuotes.Where(q => q.IsSell).ToArray();
-        var buys = allQuotes.Where(q => !q.IsSell).ToArray();
-
-        long haulerAvailCash = AvailableCash(world, h.OwnerFirmId);
+        int evaluations = 0;
+        bool anyLeg2Disrupted = false;
+        var candidates = new List<CandidateContract>();
         int fuelBaseCost = CommodityCatalog.BasePrice(Commodity.Fuel);
-
-        TradeContract? best = null;
-        string? blockedReason = null;
-
+        // First pass (arithmetic only): straight-line distance is a lower
+        // bound on any route, so rank pairs by that optimistic bound and
+        // only run Dijkstra for the most promising ones. This preserves
+        // the original per-hauler distance prune, once per tick.
+        var ranked = new List<(MarketQuote Sell, MarketQuote Buy, int QtyUpper, int OptimisticStraight)>();
         foreach (var sq in sells)
         {
             var src = world.GetStation(sq.StationId);
             int srcAvail = src.AvailableToSell(sq.Commodity);
             if (srcAvail <= 0) continue;
+            if (!buysByCommodity.TryGetValue(sq.Commodity, out var buys) || buys.Length == 0 || buys[0].UnitPrice <= sq.UnitPrice) continue;
+            int considered = 0;
+            foreach (var bq in buys)
+            {
+                if (++considered > 4) break;
+                if (bq.StationId == sq.StationId) continue;
+                var dst = world.GetStation(bq.StationId);
+                int dstSpace = dst.AvailableSpace(bq.Commodity);
+                if (dstSpace <= 0) continue;
+                int qtyUpper = Math.Min(srcAvail, dstSpace);
+                int optimisticStraight = qtyUpper * (bq.UnitPrice - sq.UnitPrice)
+                    - EstimateFuel(world, Pathfinding.Distance(world.Map, src.SystemId, dst.SystemId)) * fuelBaseCost;
+                if (optimisticStraight > 0) ranked.Add((sq, bq, qtyUpper, optimisticStraight));
+            }
+        }
+        ranked.Sort((x, y) =>
+        {
+            int c = y.OptimisticStraight.CompareTo(x.OptimisticStraight);
+            if (c != 0) return c;
+            c = x.Sell.StationId.CompareTo(y.Sell.StationId);
+            if (c != 0) return c;
+            c = x.Buy.StationId.CompareTo(y.Buy.StationId);
+            if (c != 0) return c;
+            return x.Sell.Commodity.CompareTo(y.Sell.Commodity);
+        });
+        const int MaxCandidates = 128;
+        foreach (var (sq, bq, qtyUpper, _) in ranked)
+        {
+            if (candidates.Count >= MaxCandidates) break;
+            evaluations++;
+            var leg2 = Pathfinding.ShortestSafePath(world, world.GetStation(sq.StationId).SystemId, world.GetStation(bq.StationId).SystemId);
+            if (leg2 == null) { anyLeg2Disrupted = true; continue; }
+            int optimistic = qtyUpper * (bq.UnitPrice - sq.UnitPrice) - EstimateFuel(world, leg2.TotalDistance) * fuelBaseCost;
+            if (optimistic <= 0) continue;
+            candidates.Add(new CandidateContract(sq.StationId, bq.StationId, sq.Commodity, sq.UnitPrice, bq.UnitPrice, leg2, optimistic));
+        }
+        candidates.Sort((x, y) =>
+        {
+            int c = y.OptimisticMargin.CompareTo(x.OptimisticMargin);
+            if (c != 0) return c;
+            c = x.SourceStationId.CompareTo(y.SourceStationId);
+            if (c != 0) return c;
+            c = x.DestStationId.CompareTo(y.DestStationId);
+            if (c != 0) return c;
+            return x.Commodity.CompareTo(y.Commodity);
+        });
+        LastTickCandidatePairEvaluations = evaluations;
+        LastTickCandidateCount = candidates.Count;
+        return (candidates, anyLeg2Disrupted);
+    }
 
+    // Assign one idle hauler to the best candidate it can actually serve.
+    // Only the hauler-specific leg1 route is computed here (PathCache).
+    // Fuel, cash, capacity and current reservations are re-checked per
+    // candidate, and reservations are locked atomically on acceptance,
+    // so a candidate can never be double-assigned or over-reserved.
+    static void TryAssignCandidate(EconomyWorld world, Hauler h, List<CandidateContract> candidates, bool anyLeg2Disrupted)
+    {
+        int fuelBaseCost = CommodityCatalog.BasePrice(Commodity.Fuel);
+        // Cash is read-only during assignment (no transfers until a
+        // contract is accepted), so snapshot once per hauler.
+        var firmCash = world.Firms.ToDictionary(f => f.Id, f => AvailableCash(world, f.Id));
+        long haulerAvailCash = firmCash[h.OwnerFirmId];
+        TradeContract? best = null;
+        string? blockedReason = null;
+        foreach (var cand in candidates)
+        {
+            // Optimistic margin is an upper bound on any exact margin for
+            // this candidate; skip once it cannot beat the current best.
+            if (best != null && cand.OptimisticMargin <= best.ExpectedMargin) continue;
+            var src = world.GetStation(cand.SourceStationId);
+            var dst = world.GetStation(cand.DestStationId);
+            int srcAvail = src.AvailableToSell(cand.Commodity);
+            if (srcAvail <= 0) continue;
+            int dstSpace = dst.AvailableSpace(cand.Commodity);
+            if (dstSpace <= 0) continue;
             var leg1 = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, src.SystemId);
             if (leg1 == null)
             {
                 blockedReason ??= $"No safe route to pickup at {src.Name} (lane disrupted).";
                 continue;
             }
-
-            foreach (var bq in buys)
+            double totalDist = leg1.TotalDistance + cand.Leg2.TotalDistance;
+            int fuelNeeded = EstimateFuel(world, totalDist);
+            if (fuelNeeded > h.Fuel)
             {
-                if (bq.Commodity != sq.Commodity || bq.StationId == sq.StationId) continue;
-                var dst = world.GetStation(bq.StationId);
-                int dstSpace = dst.AvailableSpace(bq.Commodity);
-                if (dstSpace <= 0) continue;
-
-                var leg2 = Pathfinding.ShortestSafePath(world, src.SystemId, dst.SystemId);
-                if (leg2 == null)
+                blockedReason ??= $"Insufficient fuel ({h.Fuel}) for {cand.Commodity} run {src.Name} -> {dst.Name} (needs {fuelNeeded}).";
+                continue;
+            }
+            long dstAvailCash = firmCash[dst.OwnerFirmId];
+            int dstAfford = dst.OwnerFirmId == h.OwnerFirmId ? dstSpace : (int)Math.Min(dstSpace, dstAvailCash / Math.Max(1, cand.SellUnitPrice));
+            int haulerAfford = src.OwnerFirmId == h.OwnerFirmId ? srcAvail : (int)Math.Min(srcAvail, haulerAvailCash / Math.Max(1, cand.BuyUnitPrice));
+            int qty = Math.Min(h.CargoCapacity, Math.Min(Math.Min(srcAvail, dstSpace), Math.Min(dstAfford, haulerAfford)));
+            if (qty <= 0) continue;
+            int estTicks = Math.Max(1, (int)Math.Ceiling(totalDist / h.Speed)) + 1;
+            int tripCost = fuelNeeded * fuelBaseCost + estTicks * (h.WagePerTick + h.MaintenancePerTick);
+            int netMargin = qty * (cand.SellUnitPrice - cand.BuyUnitPrice) - tripCost;
+            if (netMargin <= 0) continue;
+            if (best == null || netMargin > best.ExpectedMargin ||
+                (netMargin == best.ExpectedMargin && (cand.SourceStationId < best.SourceStationId ||
+                (cand.SourceStationId == best.SourceStationId && cand.DestStationId < best.DestStationId))))
+            {
+                best = new TradeContract
                 {
-                    blockedReason = $"No safe route from {src.Name} to {dst.Name} (lane disrupted).";
-                    continue;
-                }
-
-                double totalDist = leg1.TotalDistance + leg2.TotalDistance;
-                int fuelNeeded = EstimateFuel(world, totalDist);
-                if (fuelNeeded > h.Fuel)
-                {
-                    blockedReason ??= $"Insufficient fuel ({h.Fuel}) for {sq.Commodity} run {src.Name} -> {dst.Name} (needs {fuelNeeded}).";
-                    continue;
-                }
-
-                long dstAvailCash = AvailableCash(world, dst.OwnerFirmId);
-                int dstAfford = dst.OwnerFirmId == h.OwnerFirmId ? dstSpace : (int)Math.Min(dstSpace, dstAvailCash / Math.Max(1, bq.UnitPrice));
-                int haulerAfford = src.OwnerFirmId == h.OwnerFirmId ? srcAvail : (int)Math.Min(srcAvail, haulerAvailCash / Math.Max(1, sq.UnitPrice));
-                int qty = Math.Min(h.CargoCapacity, Math.Min(Math.Min(srcAvail, dstSpace), Math.Min(dstAfford, haulerAfford)));
-                if (qty <= 0) continue;
-
-                int estTicks = Math.Max(1, (int)Math.Ceiling(totalDist / h.Speed)) + 1;
-                int tripCost = fuelNeeded * fuelBaseCost + estTicks * (h.WagePerTick + h.MaintenancePerTick);
-                int grossSpread = qty * (bq.UnitPrice - sq.UnitPrice);
-                int netMargin = grossSpread - tripCost;
-                if (netMargin <= 0) continue;
-
-                if (best == null || netMargin > best.ExpectedMargin ||
-                    (netMargin == best.ExpectedMargin && (sq.StationId < best.SourceStationId ||
-                    (sq.StationId == best.SourceStationId && bq.StationId < best.DestStationId))))
-                {
-                    best = new TradeContract
-                    {
-                        SourceStationId = src.Id,
-                        DestStationId = dst.Id,
-                        Commodity = sq.Commodity,
-                        Quantity = qty,
-                        BuyUnitPrice = sq.UnitPrice,
-                        SellUnitPrice = bq.UnitPrice,
-                        DestReservedCash = dst.OwnerFirmId == h.OwnerFirmId ? 0 : (long)qty * bq.UnitPrice,
-                        Route = leg1.Systems,
-                        RouteStep = 0,
-                        LegProgress = 0,
-                        PickedUp = false,
-                        CreatedTick = world.Tick,
-                        ExpectedMargin = netMargin
-                    };
-                }
+                    SourceStationId = src.Id,
+                    DestStationId = dst.Id,
+                    Commodity = cand.Commodity,
+                    Quantity = qty,
+                    BuyUnitPrice = cand.BuyUnitPrice,
+                    SellUnitPrice = cand.SellUnitPrice,
+                    DestReservedCash = dst.OwnerFirmId == h.OwnerFirmId ? 0 : (long)qty * cand.SellUnitPrice,
+                    Route = leg1.Systems,
+                    RouteStep = 0,
+                    LegProgress = 0,
+                    PickedUp = false,
+                    CreatedTick = world.Tick,
+                    ExpectedMargin = netMargin
+                };
             }
         }
-
         if (best == null)
         {
             h.IdleTicks++;
+            blockedReason ??= anyLeg2Disrupted ? "No safe route for candidate contract (lane disrupted)." : null;
             if (blockedReason != null)
             {
                 h.BlockedTicks++;
@@ -655,21 +746,17 @@ public static class Simulator
             }
             return;
         }
-
-        // Lock reservations atomically to prevent duplicate promises
+        // Lock reservations atomically to prevent duplicate promises.
         var pickStation = world.GetStation(best.SourceStationId);
         var dropStation = world.GetStation(best.DestStationId);
         pickStation.ReservedOut[best.Commodity] = pickStation.GetReservedOut(best.Commodity) + best.Quantity;
         dropStation.ReservedIn[best.Commodity] = dropStation.GetReservedIn(best.Commodity) + best.Quantity;
         dropStation.ReservedCash += best.DestReservedCash;
-
         h.ActiveContract = best;
         h.State = HaulerState.HeadingToPickup;
         string summary = $"{best.Quantity} {best.Commodity}: {pickStation.Name} -> {dropStation.Name} (margin +{best.ExpectedMargin} cr)";
         h.LastOrderSummary = summary;
         h.RecordDecision(world.Tick, $"Accepted contract {summary}");
-
-        // If already at the pickup system, load immediately on this tick.
         if (h.CurrentSystemId == pickStation.SystemId)
             CompletePickup(world, h);
     }

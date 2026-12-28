@@ -69,6 +69,7 @@ public static class WorldSave
         reloadedEcon.Haulers.AddRange(envelope.World.Economy.Haulers);
         reloadedEcon.Miners.AddRange(envelope.World.Economy.Miners);
         reloadedEcon.Reserves.AddRange(envelope.World.Economy.Reserves);
+        foreach (var r in reloadedEcon.Reserves) reloadedEcon.ReserveIndex[(r.SystemId, r.Commodity)] = r;
         reloadedEcon.Disruptions.AddRange(envelope.World.Economy.Disruptions);
         reloadedEcon.MoneyLedger.AddRange(envelope.World.Economy.MoneyLedger);
         reloadedEcon.Events.AddRange(envelope.World.Economy.Events);

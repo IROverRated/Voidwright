@@ -25,20 +25,33 @@ public static class Pathfinding
 
     public static PathResult? ShortestSafePath(EconomyWorld world, int fromSys, int toSys)
     {
+        if (world.PathCache.TryGetValue((fromSys, toSys), out var cached)) return cached;
+        var result = ComputeShortestSafePath(world, fromSys, toSys);
+        world.PathCache[(fromSys, toSys)] = result;
+        return result;
+    }
+
+    static PathResult? ComputeShortestSafePath(EconomyWorld world, int fromSys, int toSys)
+    {
         if (fromSys == toSys) return new PathResult([fromSys], 0);
         var map = world.Map;
         int n = map.Systems.Length;
 
-        var adj = new List<(int To, double Dist)>[n];
-        for (int i = 0; i < n; i++) adj[i] = new List<(int, double)>(4);
-
-        foreach (var lane in map.Lanes)
+        if (world.AdjacencyCache == null || world.AdjacencyTick != world.Tick)
         {
-            if (IsLaneDisrupted(world, lane.A, lane.B)) continue;
-            double d = Distance(map, lane.A, lane.B);
-            adj[lane.A].Add((lane.B, d));
-            adj[lane.B].Add((lane.A, d));
+            var built = new List<(int To, double Dist)>[n];
+            for (int i = 0; i < n; i++) built[i] = new List<(int, double)>(4);
+            foreach (var lane in map.Lanes)
+            {
+                if (IsLaneDisrupted(world, lane.A, lane.B)) continue;
+                double d = Distance(map, lane.A, lane.B);
+                built[lane.A].Add((lane.B, d));
+                built[lane.B].Add((lane.A, d));
+            }
+            world.AdjacencyCache = built;
+            world.AdjacencyTick = world.Tick;
         }
+        var adj = world.AdjacencyCache;
 
         var dist = new double[n];
         var prev = new int[n];
@@ -69,7 +82,6 @@ public static class Pathfinding
         }
 
         if (double.IsPositiveInfinity(dist[toSys])) return null;
-
         var path = new List<int>();
         for (int cur = toSys; cur >= 0; cur = prev[cur]) path.Add(cur);
         path.Reverse();
