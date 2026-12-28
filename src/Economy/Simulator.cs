@@ -249,12 +249,12 @@ public static class Simulator
     static void StepAttrition(EconomyWorld world)
     {
         if (world.AttritionRate <= 0) return;
+        // Haulers only: miners are intra-system belt workers, and the
+        // shipyard replaces haulers. Counting miner losses as demand
+        // the yard cannot fulfil created an unfillable backlog.
         foreach (var h in world.Haulers.ToArray())
             if (AttritionHit(world.Seed, world.Tick, h.Id, world.AttritionRate))
                 DestroyHauler(world, h, "Raider attrition");
-        foreach (var m in world.Miners.ToArray())
-            if (AttritionHit(world.Seed, world.Tick, m.Id + 100000, world.AttritionRate))
-                DestroyMiner(world, m, "Raider attrition");
     }
 
     // Destroy a hauler: cargo and fuel go to DestroyedInTransit, contract

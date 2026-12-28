@@ -219,6 +219,11 @@ public static class Scenarios
         SeedStock(world, shipyard, Commodity.Electronics, 10);
         SeedStock(world, shipyard, Commodity.Metal, 18);
         SeedStock(world, shipyard, Commodity.Fuel, 60);
+        // Buy demands so haulers deliver construction inputs to the yard.
+        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.HullParts, TargetStock = 20, ConsumePerCycle = 1, TicksPerCycle = 20 });
+        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Electronics, TargetStock = 20, ConsumePerCycle = 1, TicksPerCycle = 20 });
+        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 30, ConsumePerCycle = 1, TicksPerCycle = 20 });
+        shipyard.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 80, ConsumePerCycle = 1, TicksPerCycle = 20 });
         // Attrition is opt-in (CLI --attrition-rate / world.AttritionRate)
         // so default runs keep exact fleet-count invariants.
 
