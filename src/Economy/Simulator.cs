@@ -231,8 +231,11 @@ public static class Simulator
         {
             if (world.ShipyardDemand <= 0) break;
             if (st.Role != "shipyard") continue;
-            if (TryBuildHauler(world, st))
+            // Up to 2 launches per yard per tick: one-per-tick left a
+            // replacement backlog when attrition hit several ships.
+            for (int launch = 0; launch < 2 && world.ShipyardDemand > 0; launch++)
             {
+                if (!TryBuildHauler(world, st)) break;
                 world.ShipyardDemand--;
                 world.ShipyardCycles++;
             }

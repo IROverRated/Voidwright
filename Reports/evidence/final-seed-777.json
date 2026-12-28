@@ -3,15 +3,15 @@
   "Seed": 777,
   "Systems": 100,
   "Tick": 2000,
-  "ElapsedMs": 2099.125,
-  "TicksPerSecond": 952.8,
+  "ElapsedMs": 2270.457,
+  "TicksPerSecond": 880.9,
   "Conservation": {
     "MoneyConserved": true,
     "InventoryConserved": true,
     "InitialTotalCredits": 182000,
     "FinalTotalCredits": 182000,
-    "LaborPoolCredits": 13,
-    "TotalDeliveries": 274,
+    "LaborPoolCredits": 0,
+    "TotalDeliveries": 261,
     "CancelledContracts": 0,
     "InterceptedShipments": 0
   },
@@ -25,89 +25,89 @@
     "AttritionRate": 0.0002
   },
   "Totals": {
-    "OreExtracted": 15780,
-    "MetalSmelted": 4660,
-    "HullPartsProduced": 958,
-    "ElectronicsProduced": 1232,
-    "TotalDeliveries": 274
+    "OreExtracted": 16258,
+    "MetalSmelted": 4930,
+    "HullPartsProduced": 987,
+    "ElectronicsProduced": 1155,
+    "TotalDeliveries": 261
   },
   "Commodities": [
     {
       "Commodity": "Ore",
       "Founding": 3560,
-      "Extracted": 15780,
+      "Extracted": 16258,
       "Produced": 0,
-      "ConsumedByRecipe": 4660,
+      "ConsumedByRecipe": 4930,
       "ConsumedByDemand": 0,
       "DestroyedInTransit": 0,
-      "FinalOnHand": 14551,
+      "FinalOnHand": 14749,
       "MinBuyPrice": 8,
-      "MeanBuyPrice": 20,
+      "MeanBuyPrice": 19.59,
       "PeakBuyPrice": 24
     },
     {
       "Commodity": "Metal",
       "Founding": 1772,
-      "Extracted": 2320,
-      "Produced": 4660,
-      "ConsumedByRecipe": 3170,
-      "ConsumedByDemand": 750,
+      "Extracted": 2240,
+      "Produced": 4930,
+      "ConsumedByRecipe": 3151,
+      "ConsumedByDemand": 756,
       "DestroyedInTransit": 36,
-      "FinalOnHand": 4717,
+      "FinalOnHand": 4898,
       "MinBuyPrice": 29,
-      "MeanBuyPrice": 77,
+      "MeanBuyPrice": 76.95,
       "PeakBuyPrice": 82
     },
     {
       "Commodity": "Fuel",
       "Founding": 11835,
-      "Extracted": 11778,
+      "Extracted": 12036,
       "Produced": 0,
-      "ConsumedByRecipe": 3288,
-      "ConsumedByDemand": 1735,
-      "DestroyedInTransit": 764,
-      "FinalOnHand": 12781,
+      "ConsumedByRecipe": 3452,
+      "ConsumedByDemand": 1781,
+      "DestroyedInTransit": 792,
+      "FinalOnHand": 12829,
       "MinBuyPrice": 14,
-      "MeanBuyPrice": 32.65,
+      "MeanBuyPrice": 32.61,
       "PeakBuyPrice": 38
     },
     {
       "Commodity": "RareOre",
       "Founding": 1056,
-      "Extracted": 5175,
+      "Extracted": 5132,
       "Produced": 0,
-      "ConsumedByRecipe": 1232,
+      "ConsumedByRecipe": 1155,
       "ConsumedByDemand": 0,
       "DestroyedInTransit": 0,
-      "FinalOnHand": 4760,
+      "FinalOnHand": 4799,
       "MinBuyPrice": 20,
-      "MeanBuyPrice": 47.19,
+      "MeanBuyPrice": 48.69,
       "PeakBuyPrice": 58
     },
     {
       "Commodity": "Electronics",
       "Founding": 238,
       "Extracted": 0,
-      "Produced": 1232,
+      "Produced": 1155,
       "ConsumedByRecipe": 11,
       "ConsumedByDemand": 349,
-      "DestroyedInTransit": 36,
-      "FinalOnHand": 1074,
+      "DestroyedInTransit": 0,
+      "FinalOnHand": 1033,
       "MinBuyPrice": 75,
-      "MeanBuyPrice": 89.03,
+      "MeanBuyPrice": 89.95,
       "PeakBuyPrice": 211
     },
     {
       "Commodity": "HullParts",
       "Founding": 318,
       "Extracted": 0,
-      "Produced": 958,
+      "Produced": 987,
       "ConsumedByRecipe": 22,
-      "ConsumedByDemand": 371,
-      "DestroyedInTransit": 0,
-      "FinalOnHand": 883,
+      "ConsumedByDemand": 372,
+      "DestroyedInTransit": 14,
+      "FinalOnHand": 897,
       "MinBuyPrice": 66,
-      "MeanBuyPrice": 86.04,
+      "MeanBuyPrice": 86.13,
       "PeakBuyPrice": 187
     },
     {
@@ -131,9 +131,9 @@
       "Kind": "mining",
       "Credits": 0,
       "WealthSharePct": 0,
-      "Revenue": 9369,
-      "Expenses": 24369,
-      "WagesPaid": 24369,
+      "Revenue": 6734,
+      "Expenses": 21734,
+      "WagesPaid": 21734,
       "Bankrupt": false
     },
     {
@@ -142,20 +142,20 @@
       "Kind": "mining",
       "Credits": 0,
       "WealthSharePct": 0,
-      "Revenue": 24777,
-      "Expenses": 39777,
-      "WagesPaid": 39777,
+      "Revenue": 21373,
+      "Expenses": 36373,
+      "WagesPaid": 36373,
       "Bankrupt": false
     },
     {
       "Id": 2,
       "Name": "Vulcan Foundries",
       "Kind": "refining",
-      "Credits": 44216,
-      "WealthSharePct": 24.3,
-      "Revenue": 53238,
-      "Expenses": 31022,
-      "WagesPaid": 23300,
+      "Credits": 51432,
+      "WealthSharePct": 28.3,
+      "Revenue": 60436,
+      "Expenses": 31004,
+      "WagesPaid": 24650,
       "Bankrupt": false
     },
     {
@@ -164,42 +164,42 @@
       "Kind": "refining",
       "Credits": 0,
       "WealthSharePct": 0,
-      "Revenue": 75114,
-      "Expenses": 99114,
-      "WagesPaid": 15012,
+      "Revenue": 75298,
+      "Expenses": 99298,
+      "WagesPaid": 14674,
       "Bankrupt": false
     },
     {
       "Id": 4,
       "Name": "Meridian Lines",
       "Kind": "logistics",
-      "Credits": 73080,
-      "WealthSharePct": 40.2,
-      "Revenue": 143225,
-      "Expenses": 88145,
-      "WagesPaid": 13860,
+      "Credits": 71174,
+      "WealthSharePct": 39.1,
+      "Revenue": 136437,
+      "Expenses": 83263,
+      "WagesPaid": 13269,
       "Bankrupt": false
     },
     {
       "Id": 5,
       "Name": "Vanguard Haulage",
       "Kind": "logistics",
-      "Credits": 52439,
-      "WealthSharePct": 28.8,
-      "Revenue": 92020,
-      "Expenses": 57581,
-      "WagesPaid": 8772,
+      "Credits": 50764,
+      "WealthSharePct": 27.9,
+      "Revenue": 88310,
+      "Expenses": 55546,
+      "WagesPaid": 8532,
       "Bankrupt": false
     },
     {
       "Id": 6,
       "Name": "Sector Trade Directorate",
       "Kind": "civic",
-      "Credits": 12252,
-      "WealthSharePct": 6.7,
-      "Revenue": 196609,
-      "Expenses": 229357,
-      "WagesPaid": 14855,
+      "Credits": 8630,
+      "WealthSharePct": 4.7,
+      "Revenue": 198908,
+      "Expenses": 235278,
+      "WagesPaid": 16862,
       "Bankrupt": false
     }
   ],
@@ -254,9 +254,9 @@
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 29,
+          "CyclesCompleted": 23,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1913,
+          "OutputFullTicks": 1931,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -335,21 +335,22 @@
       "SystemId": 39,
       "Role": "buyer",
       "Stock": {
-        "HullParts": 67,
-        "Electronics": 20
+        "Metal": 2,
+        "HullParts": 50,
+        "Electronics": 57
       },
       "Production": [],
       "Demands": [
         {
           "Commodity": "Metal",
-          "TotalConsumed": 606,
-          "ShortageTicks": 30,
+          "TotalConsumed": 614,
+          "ShortageTicks": 26,
           "Status": "Supplied"
         },
         {
           "Commodity": "HullParts",
-          "TotalConsumed": 274,
-          "ShortageTicks": 11,
+          "TotalConsumed": 275,
+          "ShortageTicks": 10,
           "Status": "Supplied"
         },
         {
@@ -366,8 +367,8 @@
         },
         {
           "Commodity": "Fuel",
-          "TotalConsumed": 224,
-          "ShortageTicks": 173,
+          "TotalConsumed": 206,
+          "ShortageTicks": 182,
           "Status": "Shortage: Fuel (stock 0/2)"
         }
       ]
@@ -379,9 +380,9 @@
       "Role": "shipyard",
       "Stock": {
         "HullParts": 57,
-        "Electronics": 60,
-        "Metal": 62,
-        "Fuel": 95
+        "Electronics": 75,
+        "Metal": 64,
+        "Fuel": 27
       },
       "Production": [],
       "Demands": [
@@ -399,14 +400,14 @@
         },
         {
           "Commodity": "Metal",
-          "TotalConsumed": 96,
-          "ShortageTicks": 4,
+          "TotalConsumed": 94,
+          "ShortageTicks": 6,
           "Status": "Supplied"
         },
         {
           "Commodity": "Fuel",
-          "TotalConsumed": 57,
-          "ShortageTicks": 43,
+          "TotalConsumed": 62,
+          "ShortageTicks": 38,
           "Status": "Supplied"
         }
       ]
@@ -437,15 +438,16 @@
       "Role": "refinery",
       "Stock": {
         "Ore": 160,
-        "Metal": 89
+        "Fuel": 6,
+        "Metal": 140
       },
       "Production": [
         {
           "Name": "Industrial Smelting",
-          "CyclesCompleted": 76,
-          "StarvedTicks": 490,
-          "OutputFullTicks": 1206,
-          "Status": "Missing input: Fuel"
+          "CyclesCompleted": 70,
+          "StarvedTicks": 145,
+          "OutputFullTicks": 1575,
+          "Status": "Paused: Output storage full"
         }
       ],
       "Demands": []
@@ -475,16 +477,16 @@
       "SystemId": 2,
       "Role": "refinery",
       "Stock": {
-        "Ore": 52,
+        "Ore": 148,
         "Fuel": 120,
-        "Metal": 139
+        "Metal": 140
       },
       "Production": [
         {
           "Name": "Industrial Smelting",
-          "CyclesCompleted": 100,
+          "CyclesCompleted": 142,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1600,
+          "OutputFullTicks": 1432,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -516,13 +518,13 @@
       "Role": "refinery",
       "Stock": {
         "Ore": 160,
-        "Metal": 93
+        "Metal": 51
       },
       "Production": [
         {
           "Name": "Industrial Smelting",
-          "CyclesCompleted": 94,
-          "StarvedTicks": 1624,
+          "CyclesCompleted": 58,
+          "StarvedTicks": 1768,
           "OutputFullTicks": 0,
           "Status": "Missing input: Fuel"
         }
@@ -540,9 +542,9 @@
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 51,
+          "CyclesCompleted": 60,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1847,
+          "OutputFullTicks": 1820,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -554,15 +556,16 @@
       "SystemId": 4,
       "Role": "factory",
       "Stock": {
+        "Metal": 1,
         "Fuel": 100,
-        "HullParts": 16
+        "HullParts": 37
       },
       "Production": [
         {
           "Name": "Hull Assembly",
-          "CyclesCompleted": 115,
-          "StarvedTicks": 1425,
-          "OutputFullTicks": 0,
+          "CyclesCompleted": 139,
+          "StarvedTicks": 1230,
+          "OutputFullTicks": 75,
           "Status": "Missing input: Metal"
         }
       ],
@@ -594,15 +597,15 @@
       "Role": "refinery",
       "Stock": {
         "Ore": 160,
-        "Fuel": 74,
+        "Fuel": 56,
         "Metal": 140
       },
       "Production": [
         {
           "Name": "Industrial Smelting",
-          "CyclesCompleted": 133,
+          "CyclesCompleted": 151,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1468,
+          "OutputFullTicks": 1396,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -653,7 +656,7 @@
       "SystemId": 8,
       "Role": "mine",
       "Stock": {
-        "RareOre": 118,
+        "RareOre": 134,
         "Ore": 120
       },
       "Production": [
@@ -674,14 +677,15 @@
       "Role": "factory",
       "Stock": {
         "RareOre": 100,
-        "Electronics": 79
+        "Fuel": 30,
+        "Electronics": 47
       },
       "Production": [
         {
           "Name": "Electronics Fab",
-          "CyclesCompleted": 141,
-          "StarvedTicks": 678,
-          "OutputFullTicks": 617,
+          "CyclesCompleted": 166,
+          "StarvedTicks": 876,
+          "OutputFullTicks": 294,
           "Status": "Missing input: Metal"
         }
       ],
@@ -698,9 +702,9 @@
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 42,
+          "CyclesCompleted": 34,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1874,
+          "OutputFullTicks": 1898,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -713,13 +717,13 @@
       "Role": "factory",
       "Stock": {
         "Fuel": 100,
-        "HullParts": 84
+        "HullParts": 55
       },
       "Production": [
         {
           "Name": "Hull Assembly",
-          "CyclesCompleted": 74,
-          "StarvedTicks": 1630,
+          "CyclesCompleted": 45,
+          "StarvedTicks": 1775,
           "OutputFullTicks": 0,
           "Status": "Missing input: Metal"
         }
@@ -732,14 +736,14 @@
       "SystemId": 10,
       "Role": "fuel_depot",
       "Stock": {
-        "Fuel": 218
+        "Fuel": 215
       },
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 42,
+          "CyclesCompleted": 60,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1874,
+          "OutputFullTicks": 1820,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -751,16 +755,17 @@
       "SystemId": 10,
       "Role": "factory",
       "Stock": {
+        "Metal": 34,
         "Fuel": 100,
-        "HullParts": 12
+        "HullParts": 35
       },
       "Production": [
         {
           "Name": "Hull Assembly",
-          "CyclesCompleted": 71,
-          "StarvedTicks": 1645,
+          "CyclesCompleted": 93,
+          "StarvedTicks": 1535,
           "OutputFullTicks": 0,
-          "Status": "Missing input: Metal"
+          "Status": "Active"
         }
       ],
       "Demands": []
@@ -815,9 +820,9 @@
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 29,
+          "CyclesCompleted": 32,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1913,
+          "OutputFullTicks": 1904,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -829,15 +834,14 @@
       "SystemId": 13,
       "Role": "factory",
       "Stock": {
-        "Metal": 1,
         "Fuel": 100,
-        "HullParts": 15
+        "HullParts": 29
       },
       "Production": [
         {
           "Name": "Hull Assembly",
-          "CyclesCompleted": 92,
-          "StarvedTicks": 1540,
+          "CyclesCompleted": 106,
+          "StarvedTicks": 1470,
           "OutputFullTicks": 0,
           "Status": "Missing input: Metal"
         }
@@ -908,15 +912,14 @@
       "SystemId": 15,
       "Role": "factory",
       "Stock": {
-        "Metal": 1,
         "Fuel": 100,
-        "HullParts": 30
+        "HullParts": 28
       },
       "Production": [
         {
           "Name": "Hull Assembly",
-          "CyclesCompleted": 20,
-          "StarvedTicks": 1900,
+          "CyclesCompleted": 18,
+          "StarvedTicks": 1910,
           "OutputFullTicks": 0,
           "Status": "Missing input: Metal"
         }
@@ -1361,7 +1364,7 @@
       "SystemId": 27,
       "Role": "mine",
       "Stock": {
-        "RareOre": 114,
+        "RareOre": 127,
         "Ore": 119
       },
       "Production": [
@@ -1382,16 +1385,15 @@
       "Role": "factory",
       "Stock": {
         "Metal": 120,
-        "RareOre": 66,
-        "Electronics": 100
+        "Electronics": 70
       },
       "Production": [
         {
           "Name": "Electronics Fab",
-          "CyclesCompleted": 270,
-          "StarvedTicks": 501,
-          "OutputFullTicks": 149,
-          "Status": "Paused: Output storage full"
+          "CyclesCompleted": 181,
+          "StarvedTicks": 982,
+          "OutputFullTicks": 113,
+          "Status": "Missing input: RareOre"
         }
       ],
       "Demands": []
@@ -1604,9 +1606,9 @@
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 21,
+          "CyclesCompleted": 24,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1937,
+          "OutputFullTicks": 1928,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -1657,16 +1659,16 @@
       "SystemId": 34,
       "Role": "refinery",
       "Stock": {
-        "Ore": 47,
+        "Ore": 31,
         "Fuel": 120,
         "Metal": 140
       },
       "Production": [
         {
           "Name": "Industrial Smelting",
-          "CyclesCompleted": 61,
+          "CyclesCompleted": 69,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1756,
+          "OutputFullTicks": 1724,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -1799,15 +1801,15 @@
       "SystemId": 38,
       "Role": "mine",
       "Stock": {
-        "RareOre": 135,
-        "Ore": 120
+        "RareOre": 140,
+        "Ore": 118
       },
       "Production": [
         {
           "Name": "Rare Mineral Mining",
-          "CyclesCompleted": 45,
+          "CyclesCompleted": 44,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1820,
+          "OutputFullTicks": 1824,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -1840,7 +1842,7 @@
       "SystemId": 40,
       "Role": "mine",
       "Stock": {
-        "RareOre": 111,
+        "RareOre": 109,
         "Ore": 120
       },
       "Production": [
@@ -1959,14 +1961,14 @@
       "SystemId": 43,
       "Role": "fuel_depot",
       "Stock": {
-        "Fuel": 218
+        "Fuel": 220
       },
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 51,
+          "CyclesCompleted": 70,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1847,
+          "OutputFullTicks": 1790,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -2097,15 +2099,15 @@
       "Role": "refinery",
       "Stock": {
         "Ore": 160,
-        "Fuel": 100,
+        "Fuel": 109,
         "Metal": 140
       },
       "Production": [
         {
           "Name": "Industrial Smelting",
-          "CyclesCompleted": 100,
+          "CyclesCompleted": 91,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1600,
+          "OutputFullTicks": 1636,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -2313,14 +2315,14 @@
       "Role": "mine",
       "Stock": {
         "RareOre": 139,
-        "Ore": 110
+        "Ore": 114
       },
       "Production": [
         {
           "Name": "Rare Mineral Mining",
-          "CyclesCompleted": 40,
+          "CyclesCompleted": 42,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1840,
+          "OutputFullTicks": 1832,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -2333,16 +2335,16 @@
       "Role": "factory",
       "Stock": {
         "Metal": 120,
-        "Fuel": 30,
-        "Electronics": 73
+        "RareOre": 13,
+        "Electronics": 100
       },
       "Production": [
         {
           "Name": "Electronics Fab",
-          "CyclesCompleted": 153,
-          "StarvedTicks": 1142,
-          "OutputFullTicks": 93,
-          "Status": "Missing input: RareOre"
+          "CyclesCompleted": 126,
+          "StarvedTicks": 1118,
+          "OutputFullTicks": 252,
+          "Status": "Paused: Output storage full"
         }
       ],
       "Demands": []
@@ -2353,14 +2355,14 @@
       "SystemId": 53,
       "Role": "fuel_depot",
       "Stock": {
-        "Fuel": 217
+        "Fuel": 215
       },
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 61,
+          "CyclesCompleted": 71,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1817,
+          "OutputFullTicks": 1787,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -2730,7 +2732,7 @@
       "Stock": {
         "RareOre": 100,
         "Fuel": 30,
-        "Electronics": 94
+        "Electronics": 76
       },
       "Production": [
         {
@@ -3281,13 +3283,13 @@
       "Role": "factory",
       "Stock": {
         "Metal": 120,
-        "Electronics": 96
+        "Electronics": 56
       },
       "Production": [
         {
           "Name": "Electronics Fab",
-          "CyclesCompleted": 86,
-          "StarvedTicks": 1570,
+          "CyclesCompleted": 100,
+          "StarvedTicks": 1500,
           "OutputFullTicks": 0,
           "Status": "Missing input: RareOre"
         }
@@ -3320,7 +3322,7 @@
       "Role": "factory",
       "Stock": {
         "Fuel": 100,
-        "HullParts": 9
+        "HullParts": 13
       },
       "Production": [
         {
@@ -3378,15 +3380,15 @@
       "SystemId": 80,
       "Role": "mine",
       "Stock": {
-        "RareOre": 99,
-        "Ore": 120
+        "RareOre": 138,
+        "Ore": 98
       },
       "Production": [
         {
           "Name": "Rare Mineral Mining",
-          "CyclesCompleted": 45,
+          "CyclesCompleted": 34,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1820,
+          "OutputFullTicks": 1864,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -3579,14 +3581,14 @@
       "SystemId": 85,
       "Role": "fuel_depot",
       "Stock": {
-        "Fuel": 217
+        "Fuel": 219
       },
       "Production": [
         {
           "Name": "Hydrogen Refining",
-          "CyclesCompleted": 206,
+          "CyclesCompleted": 129,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1382,
+          "OutputFullTicks": 1613,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -3698,15 +3700,15 @@
       "SystemId": 88,
       "Role": "mine",
       "Stock": {
-        "RareOre": 117,
-        "Ore": 120
+        "RareOre": 138,
+        "Ore": 98
       },
       "Production": [
         {
           "Name": "Rare Mineral Mining",
-          "CyclesCompleted": 45,
+          "CyclesCompleted": 34,
           "StarvedTicks": 0,
-          "OutputFullTicks": 1820,
+          "OutputFullTicks": 1864,
           "Status": "Paused: Output storage full"
         }
       ],
@@ -3838,16 +3840,17 @@
       "SystemId": 91,
       "Role": "refinery",
       "Stock": {
+        "Ore": 160,
         "Fuel": 120,
-        "Metal": 6
+        "Metal": 140
       },
       "Production": [
         {
           "Name": "Industrial Smelting",
-          "CyclesCompleted": 312,
-          "StarvedTicks": 647,
-          "OutputFullTicks": 105,
-          "Status": "Missing input: Ore"
+          "CyclesCompleted": 430,
+          "StarvedTicks": 133,
+          "OutputFullTicks": 147,
+          "Status": "Paused: Output storage full"
         }
       ],
       "Demands": []
@@ -4184,42 +4187,42 @@
       "Id": 5,
       "Name": "Vanguard-6",
       "State": "Idle",
-      "CurrentSystemId": 39,
-      "Fuel": 60,
+      "CurrentSystemId": 10,
+      "Fuel": 70,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 24,
-      "UnitsDelivered": 405,
-      "IdleTicks": 683,
+      "DeliveriesCompleted": 22,
+      "UnitsDelivered": 382,
+      "IdleTicks": 798,
       "BlockedTicks": 3,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B348 cr)",
+      "LastOrderSummary": "18 Metal: Rigel-92 Refinery -\u003E Regulus-11 Fabricator (margin \u002B613 cr)",
       "RecentDecisions": [
-        "[t=1845] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1869] Accepted contract 18 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B348 cr)",
-        "[t=1925] Loaded 18 HullParts at Regulus-11 Fabricator; en route to Sirius-40 Exchange.",
-        "[t=1981] Delivered 18 HullParts to Sirius-40 Exchange for 2304 cr.",
-        "[t=1982] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1873] Delivered 18 HullParts to Sirius-40 Exchange for 2250 cr.",
+        "[t=1874] Accepted contract 18 Metal: Rigel-92 Refinery -\u003E Regulus-11 Fabricator (margin \u002B613 cr)",
+        "[t=1882] Loaded 18 Metal at Rigel-92 Refinery; en route to Regulus-11 Fabricator.",
+        "[t=1930] Delivered 18 Metal to Regulus-11 Fabricator for 1476 cr.",
+        "[t=1931] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 6,
       "Name": "Meridian-7",
       "State": "Idle",
-      "CurrentSystemId": 39,
-      "Fuel": 53,
+      "CurrentSystemId": 10,
+      "Fuel": 70,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 23,
-      "UnitsDelivered": 397,
-      "IdleTicks": 820,
+      "DeliveriesCompleted": 22,
+      "UnitsDelivered": 373,
+      "IdleTicks": 800,
       "BlockedTicks": 4,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B348 cr)",
+      "LastOrderSummary": "18 Metal: Rigel-92 Refinery -\u003E Regulus-11 Fabricator (margin \u002B613 cr)",
       "RecentDecisions": [
-        "[t=1829] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1869] Accepted contract 18 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B348 cr)",
-        "[t=1925] Loaded 18 HullParts at Regulus-11 Fabricator; en route to Sirius-40 Exchange.",
-        "[t=1981] Delivered 18 HullParts to Sirius-40 Exchange for 2304 cr.",
-        "[t=1982] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1873] Delivered 18 HullParts to Sirius-40 Exchange for 2250 cr.",
+        "[t=1874] Accepted contract 18 Metal: Rigel-92 Refinery -\u003E Regulus-11 Fabricator (margin \u002B613 cr)",
+        "[t=1882] Loaded 18 Metal at Rigel-92 Refinery; en route to Regulus-11 Fabricator.",
+        "[t=1930] Delivered 18 Metal to Regulus-11 Fabricator for 1476 cr.",
+        "[t=1931] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
@@ -4227,20 +4230,20 @@
       "Name": "Meridian-11",
       "State": "Idle",
       "CurrentSystemId": 39,
-      "Fuel": 72,
+      "Fuel": 70,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 28,
-      "UnitsDelivered": 489,
-      "IdleTicks": 854,
+      "DeliveriesCompleted": 24,
+      "UnitsDelivered": 429,
+      "IdleTicks": 949,
       "BlockedTicks": 3,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B348 cr)",
+      "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
       "RecentDecisions": [
-        "[t=1825] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1869] Accepted contract 18 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B348 cr)",
-        "[t=1925] Loaded 18 HullParts at Regulus-11 Fabricator; en route to Sirius-40 Exchange.",
-        "[t=1981] Delivered 18 HullParts to Sirius-40 Exchange for 2304 cr.",
-        "[t=1982] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1909] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1910] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+        "[t=1922] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1934] Delivered 18 Fuel to Sirius-40 Shipyard for 684 cr.",
+        "[t=1935] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
@@ -4248,146 +4251,146 @@
       "Name": "SY-11",
       "State": "Idle",
       "CurrentSystemId": 39,
-      "Fuel": 55,
+      "Fuel": 68,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 21,
-      "UnitsDelivered": 357,
-      "IdleTicks": 895,
-      "BlockedTicks": 3,
+      "DeliveriesCompleted": 19,
+      "UnitsDelivered": 325,
+      "IdleTicks": 837,
+      "BlockedTicks": 4,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "15 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B162 cr)",
+      "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
       "RecentDecisions": [
-        "[t=1825] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1869] Accepted contract 15 HullParts: Regulus-11 Fabricator -\u003E Sirius-40 Exchange (margin \u002B162 cr)",
-        "[t=1925] Loaded 15 HullParts at Regulus-11 Fabricator; en route to Sirius-40 Exchange.",
-        "[t=1981] Delivered 15 HullParts to Sirius-40 Exchange for 0 cr.",
-        "[t=1982] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1909] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1910] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+        "[t=1922] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1934] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
+        "[t=1935] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 13,
       "Name": "SY-13",
       "State": "Idle",
-      "CurrentSystemId": 27,
-      "Fuel": 62,
+      "CurrentSystemId": 39,
+      "Fuel": 90,
       "Cargo": "Empty",
       "DeliveriesCompleted": 17,
-      "UnitsDelivered": 305,
-      "IdleTicks": 1064,
+      "UnitsDelivered": 279,
+      "IdleTicks": 950,
       "BlockedTicks": 3,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
+      "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
       "RecentDecisions": [
-        "[t=1818] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1926] Accepted contract 18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
-        "[t=1948] Loaded 18 RareOre at Rigel Basin Rare Pit; en route to Juno-28 Fabricator.",
-        "[t=1952] Delivered 18 RareOre to Juno-28 Fabricator for 1044 cr.",
-        "[t=1953] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1910] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+        "[t=1922] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1934] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
+        "[t=1935] Insufficient fuel (57) for Metal run Rigel I Refinery -\u003E Zosma-14 Fabricator (needs 59).",
+        "[t=1936] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 14,
       "Name": "SY-14",
       "State": "Idle",
-      "CurrentSystemId": 27,
-      "Fuel": 45,
+      "CurrentSystemId": 39,
+      "Fuel": 61,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 13,
-      "UnitsDelivered": 220,
-      "IdleTicks": 1095,
-      "BlockedTicks": 2,
+      "DeliveriesCompleted": 17,
+      "UnitsDelivered": 306,
+      "IdleTicks": 992,
+      "BlockedTicks": 3,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
+      "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
       "RecentDecisions": [
-        "[t=1825] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1926] Accepted contract 18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
-        "[t=1948] Loaded 18 RareOre at Rigel Basin Rare Pit; en route to Juno-28 Fabricator.",
-        "[t=1952] Delivered 18 RareOre to Juno-28 Fabricator for 1044 cr.",
-        "[t=1953] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1909] Idle: No profitable trade route after fuel, wages and upkeep.",
+        "[t=1910] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+        "[t=1922] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1934] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
+        "[t=1935] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 15,
       "Name": "SY-15",
       "State": "Idle",
-      "CurrentSystemId": 27,
-      "Fuel": 49,
+      "CurrentSystemId": 39,
+      "Fuel": 67,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 11,
-      "UnitsDelivered": 190,
-      "IdleTicks": 1023,
-      "BlockedTicks": 1,
+      "DeliveriesCompleted": 12,
+      "UnitsDelivered": 199,
+      "IdleTicks": 756,
+      "BlockedTicks": 4,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
+      "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
       "RecentDecisions": [
-        "[t=1825] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1926] Accepted contract 18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
-        "[t=1948] Loaded 18 RareOre at Rigel Basin Rare Pit; en route to Juno-28 Fabricator.",
-        "[t=1952] Delivered 18 RareOre to Juno-28 Fabricator for 1044 cr.",
-        "[t=1953] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1909] Insufficient fuel (57) for Metal run Rigel I Refinery -\u003E Zosma-14 Fabricator (needs 59).",
+        "[t=1910] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+        "[t=1922] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1934] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
+        "[t=1935] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 16,
       "Name": "SY-16",
       "State": "Idle",
-      "CurrentSystemId": 27,
-      "Fuel": 87,
+      "CurrentSystemId": 39,
+      "Fuel": 90,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 10,
-      "UnitsDelivered": 180,
-      "IdleTicks": 940,
+      "DeliveriesCompleted": 12,
+      "UnitsDelivered": 208,
+      "IdleTicks": 736,
       "BlockedTicks": 3,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
+      "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
       "RecentDecisions": [
-        "[t=1826] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1926] Accepted contract 18 RareOre: Rigel Basin Rare Pit -\u003E Juno-28 Fabricator (margin \u002B564 cr)",
-        "[t=1948] Loaded 18 RareOre at Rigel Basin Rare Pit; en route to Juno-28 Fabricator.",
-        "[t=1952] Delivered 18 RareOre to Juno-28 Fabricator for 1044 cr.",
-        "[t=1953] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1910] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+        "[t=1922] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1934] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
+        "[t=1935] Insufficient fuel (55) for Metal run Rigel I Refinery -\u003E Zosma-14 Fabricator (needs 59).",
+        "[t=1936] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 18,
       "Name": "SY-18",
       "State": "Idle",
-      "CurrentSystemId": 9,
-      "Fuel": 88,
+      "CurrentSystemId": 39,
+      "Fuel": 90,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 6,
-      "UnitsDelivered": 94,
-      "IdleTicks": 718,
+      "DeliveriesCompleted": 9,
+      "UnitsDelivered": 139,
+      "IdleTicks": 588,
       "BlockedTicks": 3,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "4 Metal: Carina II Refinery -\u003E Mimas Reach Fabricator (margin \u002B54 cr)",
+      "LastOrderSummary": "18 Fuel: Regulus-11 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B91 cr)",
       "RecentDecisions": [
-        "[t=1704] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1926] Accepted contract 4 Metal: Carina II Refinery -\u003E Mimas Reach Fabricator (margin \u002B54 cr)",
-        "[t=1937] Loaded 4 Metal at Carina II Refinery; en route to Mimas Reach Fabricator.",
-        "[t=1948] Delivered 4 Metal to Mimas Reach Fabricator for 328 cr.",
-        "[t=1949] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1910] Accepted contract 18 Fuel: Regulus-11 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B91 cr)",
+        "[t=1910] Loaded 18 Fuel at Regulus-11 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1966] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
+        "[t=1967] Insufficient fuel (45) for Metal run Carina II Refinery -\u003E Zosma-14 Fabricator (needs 48).",
+        "[t=1968] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 19,
       "Name": "SY-19",
       "State": "Idle",
-      "CurrentSystemId": 39,
-      "Fuel": 64,
+      "CurrentSystemId": 10,
+      "Fuel": 61,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 6,
-      "UnitsDelivered": 108,
-      "IdleTicks": 298,
+      "DeliveriesCompleted": 4,
+      "UnitsDelivered": 70,
+      "IdleTicks": 74,
       "BlockedTicks": 1,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
-      "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+      "LastOrderSummary": "18 Metal: Procyon III Refinery -\u003E Regulus-11 Fabricator (margin \u002B363 cr)",
       "RecentDecisions": [
-        "[t=1797] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1800] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
-        "[t=1812] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
-        "[t=1824] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
-        "[t=1825] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1862] Delivered 16 Metal to Zosma-14 Fabricator for 1312 cr.",
+        "[t=1863] Accepted contract 18 Metal: Procyon III Refinery -\u003E Regulus-11 Fabricator (margin \u002B363 cr)",
+        "[t=1880] Loaded 18 Metal at Procyon III Refinery; en route to Regulus-11 Fabricator.",
+        "[t=1962] Delivered 18 Metal to Regulus-11 Fabricator for 1476 cr.",
+        "[t=1963] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
@@ -4395,38 +4398,39 @@
       "Name": "SY-20",
       "State": "Idle",
       "CurrentSystemId": 39,
-      "Fuel": 68,
+      "Fuel": 64,
       "Cargo": "Empty",
-      "DeliveriesCompleted": 6,
-      "UnitsDelivered": 108,
-      "IdleTicks": 292,
-      "BlockedTicks": 2,
+      "DeliveriesCompleted": 1,
+      "UnitsDelivered": 18,
+      "IdleTicks": 67,
+      "BlockedTicks": 1,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
       "LastOrderSummary": "18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
       "RecentDecisions": [
-        "[t=1797] Idle: No profitable trade route after fuel, wages and upkeep.",
-        "[t=1800] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
-        "[t=1812] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
-        "[t=1824] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
-        "[t=1825] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1909] Insufficient fuel (40) for Metal run Rigel I Refinery -\u003E Fornax IX Fabricator (needs 41).",
+        "[t=1910] Accepted contract 18 Fuel: Nyx-44 Fuel Works -\u003E Sirius-40 Shipyard (margin \u002B315 cr)",
+        "[t=1922] Loaded 18 Fuel at Nyx-44 Fuel Works; en route to Sirius-40 Shipyard.",
+        "[t=1934] Delivered 18 Fuel to Sirius-40 Shipyard for 0 cr.",
+        "[t=1935] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     },
     {
       "Id": 21,
       "Name": "SY-21",
       "State": "Idle",
-      "CurrentSystemId": 39,
-      "Fuel": 68,
+      "CurrentSystemId": 91,
+      "Fuel": 90,
       "Cargo": "Empty",
       "DeliveriesCompleted": 0,
       "UnitsDelivered": 0,
-      "IdleTicks": 176,
+      "IdleTicks": 84,
       "BlockedTicks": 1,
       "StatusReason": "Idle: No profitable trade route after fuel, wages and upkeep.",
       "LastOrderSummary": null,
       "RecentDecisions": [
-        "[t=1825] Insufficient fuel (40) for Metal run Meridian Crown Refinery -\u003E Solstice Verge Fabricator (needs 41).",
-        "[t=1826] Idle: No profitable trade route after fuel, wages and upkeep."
+        "[t=1909] Insufficient fuel (40) for Metal run Rigel I Refinery -\u003E Fornax IX Fabricator (needs 41).",
+        "[t=1909] Low fuel (40/90); heading to Rigel-92 Refinery to refuel.",
+        "[t=1918] Idle: No profitable trade route after fuel, wages and upkeep."
       ]
     }
   ],
@@ -4462,12 +4466,12 @@
       "Detail": "Sirius-40 Shipyard launched SY-12 (hauler)."
     },
     {
-      "Tick": 438,
+      "Tick": 399,
       "Kind": "ShipBuilt",
       "Detail": "Sirius-40 Shipyard launched SY-13 (hauler)."
     },
     {
-      "Tick": 455,
+      "Tick": 438,
       "Kind": "ShipBuilt",
       "Detail": "Sirius-40 Shipyard launched SY-14 (hauler)."
     },
@@ -4477,17 +4481,17 @@
       "Detail": "ML-1 Aurora destroyed (Raider attrition)."
     },
     {
-      "Tick": 652,
-      "Kind": "ShipBuilt",
-      "Detail": "Sirius-40 Shipyard launched SY-15 (hauler)."
-    },
-    {
       "Tick": 665,
       "Kind": "ShipDestroyed",
       "Detail": "VH-1 Titan destroyed (Raider attrition)."
     },
     {
-      "Tick": 666,
+      "Tick": 756,
+      "Kind": "ShipBuilt",
+      "Detail": "Sirius-40 Shipyard launched SY-15 (hauler)."
+    },
+    {
+      "Tick": 756,
       "Kind": "ShipBuilt",
       "Detail": "Sirius-40 Shipyard launched SY-16 (hauler)."
     },
@@ -4507,7 +4511,7 @@
       "Detail": "SY-12 destroyed (Raider attrition)."
     },
     {
-      "Tick": 964,
+      "Tick": 1014,
       "Kind": "ShipBuilt",
       "Detail": "Sirius-40 Shipyard launched SY-18 (hauler)."
     },
@@ -4522,22 +4526,22 @@
       "Detail": "ML-2 Borealis destroyed (Raider attrition)."
     },
     {
-      "Tick": 1500,
-      "Kind": "ShipBuilt",
-      "Detail": "Sirius-40 Shipyard launched SY-19 (hauler)."
-    },
-    {
-      "Tick": 1536,
-      "Kind": "ShipBuilt",
-      "Detail": "Sirius-40 Shipyard launched SY-20 (hauler)."
-    },
-    {
       "Tick": 1679,
       "Kind": "ShipDestroyed",
       "Detail": "Meridian-9 destroyed (Raider attrition)."
     },
     {
-      "Tick": 1824,
+      "Tick": 1704,
+      "Kind": "ShipBuilt",
+      "Detail": "Sirius-40 Shipyard launched SY-19 (hauler)."
+    },
+    {
+      "Tick": 1908,
+      "Kind": "ShipBuilt",
+      "Detail": "Sirius-40 Shipyard launched SY-20 (hauler)."
+    },
+    {
+      "Tick": 1908,
       "Kind": "ShipBuilt",
       "Detail": "Sirius-40 Shipyard launched SY-21 (hauler)."
     }
@@ -4630,8 +4634,8 @@
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
         "Ore": 20.56,
-        "Metal": 74.5,
-        "Fuel": 32.33,
+        "Metal": 74.56,
+        "Fuel": 32.58,
         "RareOre": 43.6,
         "Electronics": 93,
         "HullParts": 107,
@@ -4639,193 +4643,193 @@
       },
       "TotalStock": {
         "Ore": 14516,
-        "Metal": 5074,
+        "Metal": 5072,
         "Fuel": 17774,
         "RareOre": 5095,
-        "Electronics": 928,
-        "HullParts": 1066,
+        "Electronics": 927,
+        "HullParts": 1064,
         "Supplies": 319
       }
     },
     {
       "Tick": 500,
-      "Deliveries": 120,
-      "ActiveShortageStations": 84,
+      "Deliveries": 114,
+      "ActiveShortageStations": 83,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 6,
+      "IdleHaulers": 0,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
         "Ore": 20.8,
-        "Metal": 78.08,
-        "Fuel": 34.32,
-        "RareOre": 41.6,
+        "Metal": 79.19,
+        "Fuel": 32.97,
+        "RareOre": 45.4,
         "Electronics": 115,
         "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14664,
-        "Metal": 5034,
-        "Fuel": 17843,
-        "RareOre": 5097,
-        "Electronics": 988,
+        "Ore": 14712,
+        "Metal": 5037,
+        "Fuel": 17900,
+        "RareOre": 5078,
+        "Electronics": 989,
         "HullParts": 1092,
         "Supplies": 319
       }
     },
     {
       "Tick": 600,
-      "Deliveries": 134,
+      "Deliveries": 127,
       "ActiveShortageStations": 84,
       "ActiveDisruptions": 0,
       "IdleHaulers": 12,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.13,
-        "Metal": 78.4,
-        "Fuel": 33.43,
-        "RareOre": 46.8,
+        "Ore": 20.8,
+        "Metal": 76.73,
+        "Fuel": 33.51,
+        "RareOre": 47.6,
         "Electronics": 75,
         "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14634,
-        "Metal": 4983,
-        "Fuel": 18032,
-        "RareOre": 5063,
-        "Electronics": 1024,
-        "HullParts": 1087,
+        "Ore": 14694,
+        "Metal": 5010,
+        "Fuel": 17926,
+        "RareOre": 5068,
+        "Electronics": 1019,
+        "HullParts": 1078,
         "Supplies": 319
       }
     },
     {
       "Tick": 700,
-      "Deliveries": 134,
-      "ActiveShortageStations": 87,
+      "Deliveries": 127,
+      "ActiveShortageStations": 86,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 12,
+      "IdleHaulers": 10,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.47,
-        "Metal": 79.65,
-        "Fuel": 34.32,
-        "RareOre": 55,
-        "Electronics": 95,
+        "Ore": 20.8,
+        "Metal": 79.23,
+        "Fuel": 33.68,
+        "RareOre": 58,
+        "Electronics": 75,
         "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14604,
-        "Metal": 4980,
-        "Fuel": 17868,
-        "RareOre": 5055,
-        "Electronics": 1033,
-        "HullParts": 1065,
+        "Ore": 14670,
+        "Metal": 4969,
+        "Fuel": 17744,
+        "RareOre": 5060,
+        "Electronics": 1030,
+        "HullParts": 1078,
         "Supplies": 319
       }
     },
     {
       "Tick": 800,
-      "Deliveries": 155,
-      "ActiveShortageStations": 86,
+      "Deliveries": 143,
+      "ActiveShortageStations": 87,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 9,
+      "IdleHaulers": 12,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.4,
-        "Metal": 78.29,
-        "Fuel": 33.05,
+        "Ore": 20.87,
+        "Metal": 79.15,
+        "Fuel": 33.84,
         "RareOre": 58,
-        "Electronics": 75,
+        "Electronics": 86,
         "HullParts": 77.5,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14630,
-        "Metal": 4969,
-        "Fuel": 17863,
-        "RareOre": 5043,
-        "Electronics": 1027,
-        "HullParts": 1046,
+        "Ore": 14662,
+        "Metal": 4932,
+        "Fuel": 17846,
+        "RareOre": 5060,
+        "Electronics": 1010,
+        "HullParts": 1059,
         "Supplies": 319
       }
     },
     {
       "Tick": 900,
-      "Deliveries": 158,
-      "ActiveShortageStations": 86,
+      "Deliveries": 143,
+      "ActiveShortageStations": 88,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 8,
+      "IdleHaulers": 5,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.27,
-        "Metal": 78.58,
-        "Fuel": 33.76,
+        "Ore": 21.2,
+        "Metal": 79.15,
+        "Fuel": 34.32,
         "RareOre": 58,
-        "Electronics": 75,
+        "Electronics": 108,
         "HullParts": 100.5,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14620,
-        "Metal": 4958,
-        "Fuel": 17974,
-        "RareOre": 5043,
-        "Electronics": 1029,
-        "HullParts": 1025,
+        "Ore": 14632,
+        "Metal": 4941,
+        "Fuel": 17767,
+        "RareOre": 5060,
+        "Electronics": 992,
+        "HullParts": 1038,
         "Supplies": 319
       }
     },
     {
       "Tick": 1000,
-      "Deliveries": 167,
+      "Deliveries": 157,
       "ActiveShortageStations": 86,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 12,
+      "IdleHaulers": 0,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.2,
-        "Metal": 79.35,
-        "Fuel": 33.79,
-        "RareOre": 48.5,
+        "Ore": 21.33,
+        "Metal": 78.35,
+        "Fuel": 34.26,
+        "RareOre": 51.25,
         "Electronics": 75,
         "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14682,
-        "Metal": 4969,
-        "Fuel": 17895,
-        "RareOre": 5071,
-        "Electronics": 1030,
-        "HullParts": 1005,
+        "Ore": 14646,
+        "Metal": 4932,
+        "Fuel": 17647,
+        "RareOre": 5073,
+        "Electronics": 994,
+        "HullParts": 1009,
         "Supplies": 319
       }
     },
     {
       "Tick": 1100,
-      "Deliveries": 173,
+      "Deliveries": 167,
       "ActiveShortageStations": 86,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 12,
+      "IdleHaulers": 6,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
         "Ore": 20.8,
-        "Metal": 78.94,
-        "Fuel": 34.32,
-        "RareOre": 49.25,
+        "Metal": 79.55,
+        "Fuel": 33.68,
+        "RareOre": 58,
         "Electronics": 75,
         "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14704,
-        "Metal": 4972,
-        "Fuel": 17944,
-        "RareOre": 5051,
-        "Electronics": 1033,
-        "HullParts": 985,
+        "Ore": 14736,
+        "Metal": 4926,
+        "Fuel": 17936,
+        "RareOre": 5054,
+        "Electronics": 1015,
+        "HullParts": 987,
         "Supplies": 319
       }
     },
@@ -4837,229 +4841,229 @@
       "IdleHaulers": 11,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.07,
-        "Metal": 79.08,
-        "Fuel": 34.32,
-        "RareOre": 52.25,
-        "Electronics": 93,
-        "HullParts": 66,
+        "Ore": 20.8,
+        "Metal": 78.71,
+        "Fuel": 33.95,
+        "RareOre": 58,
+        "Electronics": 78.5,
+        "HullParts": 76,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14674,
-        "Metal": 4983,
-        "Fuel": 17849,
-        "RareOre": 5031,
-        "Electronics": 1035,
-        "HullParts": 966,
+        "Ore": 14706,
+        "Metal": 4934,
+        "Fuel": 17830,
+        "RareOre": 5049,
+        "Electronics": 1002,
+        "HullParts": 968,
         "Supplies": 319
       }
     },
     {
       "Tick": 1300,
-      "Deliveries": 177,
-      "ActiveShortageStations": 85,
+      "Deliveries": 173,
+      "ActiveShortageStations": 86,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 8,
+      "IdleHaulers": 6,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.33,
-        "Metal": 79.73,
-        "Fuel": 34.32,
-        "RareOre": 50.5,
-        "Electronics": 75,
-        "HullParts": 79,
+        "Ore": 20.93,
+        "Metal": 79.02,
+        "Fuel": 34,
+        "RareOre": 58,
+        "Electronics": 100.5,
+        "HullParts": 98.5,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14650,
-        "Metal": 4973,
-        "Fuel": 17738,
-        "RareOre": 5014,
-        "Electronics": 1017,
-        "HullParts": 947,
+        "Ore": 14676,
+        "Metal": 4947,
+        "Fuel": 17727,
+        "RareOre": 5049,
+        "Electronics": 985,
+        "HullParts": 949,
         "Supplies": 319
       }
     },
     {
       "Tick": 1400,
-      "Deliveries": 183,
-      "ActiveShortageStations": 87,
+      "Deliveries": 184,
+      "ActiveShortageStations": 85,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 3,
+      "IdleHaulers": 6,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.53,
-        "Metal": 79.5,
-        "Fuel": 34.32,
-        "RareOre": 58,
+        "Ore": 21,
+        "Metal": 79.38,
+        "Fuel": 33.79,
+        "RareOre": 53.5,
         "Electronics": 75,
-        "HullParts": 103.5,
+        "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14632,
-        "Metal": 4950,
-        "Fuel": 17799,
-        "RareOre": 4988,
-        "Electronics": 1025,
-        "HullParts": 948,
+        "Ore": 14674,
+        "Metal": 4935,
+        "Fuel": 17691,
+        "RareOre": 5062,
+        "Electronics": 980,
+        "HullParts": 933,
         "Supplies": 319
       }
     },
     {
       "Tick": 1500,
-      "Deliveries": 202,
-      "ActiveShortageStations": 86,
+      "Deliveries": 193,
+      "ActiveShortageStations": 85,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 7,
+      "IdleHaulers": 9,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.93,
-        "Metal": 79.52,
-        "Fuel": 33.7,
-        "RareOre": 48.75,
-        "Electronics": 87.5,
+        "Ore": 20.87,
+        "Metal": 78.77,
+        "Fuel": 33.79,
+        "RareOre": 55.75,
+        "Electronics": 86,
         "HullParts": 76,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14654,
-        "Metal": 4953,
+        "Ore": 14694,
+        "Metal": 4912,
         "Fuel": 17749,
-        "RareOre": 5036,
-        "Electronics": 1025,
-        "HullParts": 929,
+        "RareOre": 5062,
+        "Electronics": 1007,
+        "HullParts": 934,
         "Supplies": 319
       }
     },
     {
       "Tick": 1600,
-      "Deliveries": 219,
-      "ActiveShortageStations": 85,
+      "Deliveries": 194,
+      "ActiveShortageStations": 87,
       "ActiveDisruptions": 0,
       "IdleHaulers": 0,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.93,
-        "Metal": 79.19,
-        "Fuel": 33.95,
-        "RareOre": 49.5,
-        "Electronics": 100.5,
-        "HullParts": 98,
+        "Ore": 21,
+        "Metal": 80.02,
+        "Fuel": 34.32,
+        "RareOre": 58,
+        "Electronics": 99.5,
+        "HullParts": 88,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14670,
-        "Metal": 4921,
-        "Fuel": 17830,
-        "RareOre": 5024,
-        "Electronics": 1056,
-        "HullParts": 908,
+        "Ore": 14686,
+        "Metal": 4899,
+        "Fuel": 17707,
+        "RareOre": 5051,
+        "Electronics": 1000,
+        "HullParts": 933,
         "Supplies": 319
       }
     },
     {
       "Tick": 1700,
-      "Deliveries": 238,
-      "ActiveShortageStations": 86,
+      "Deliveries": 215,
+      "ActiveShortageStations": 84,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 2,
+      "IdleHaulers": 1,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.06,
-        "Metal": 78.73,
-        "Fuel": 33.62,
-        "RareOre": 55,
+        "Ore": 20.87,
+        "Metal": 79.33,
+        "Fuel": 33.46,
+        "RareOre": 49.75,
         "Electronics": 75,
-        "HullParts": 66,
+        "HullParts": 112,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14646,
-        "Metal": 4883,
-        "Fuel": 17755,
-        "RareOre": 4995,
-        "Electronics": 1050,
-        "HullParts": 920,
+        "Ore": 14712,
+        "Metal": 4945,
+        "Fuel": 17627,
+        "RareOre": 5055,
+        "Electronics": 1014,
+        "HullParts": 918,
         "Supplies": 319
       }
     },
     {
       "Tick": 1800,
-      "Deliveries": 255,
-      "ActiveShortageStations": 87,
+      "Deliveries": 232,
+      "ActiveShortageStations": 85,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 1,
+      "IdleHaulers": 6,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.93,
-        "Metal": 77.57,
-        "Fuel": 33.89,
-        "RareOre": 51,
-        "Electronics": 75,
-        "HullParts": 81,
+        "Ore": 20.53,
+        "Metal": 78.75,
+        "Fuel": 33.82,
+        "RareOre": 52,
+        "Electronics": 97,
+        "HullParts": 102,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14662,
-        "Metal": 4879,
-        "Fuel": 17722,
-        "RareOre": 4990,
-        "Electronics": 1063,
-        "HullParts": 916,
+        "Ore": 14804,
+        "Metal": 4997,
+        "Fuel": 17686,
+        "RareOre": 5047,
+        "Electronics": 1038,
+        "HullParts": 910,
         "Supplies": 319
       }
     },
     {
       "Tick": 1900,
-      "Deliveries": 265,
-      "ActiveShortageStations": 89,
+      "Deliveries": 243,
+      "ActiveShortageStations": 85,
       "ActiveDisruptions": 0,
-      "IdleHaulers": 8,
+      "IdleHaulers": 0,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.93,
-        "Metal": 79.31,
-        "Fuel": 33.84,
-        "RareOre": 58,
+        "Ore": 20.67,
+        "Metal": 79.04,
+        "Fuel": 33.58,
+        "RareOre": 51.25,
         "Electronics": 75,
-        "HullParts": 103.5,
+        "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14658,
-        "Metal": 4845,
-        "Fuel": 17887,
-        "RareOre": 4972,
-        "Electronics": 1086,
-        "HullParts": 895,
+        "Ore": 14790,
+        "Metal": 5027,
+        "Fuel": 17597,
+        "RareOre": 5040,
+        "Electronics": 1046,
+        "HullParts": 900,
         "Supplies": 319
       }
     },
     {
       "Tick": 2000,
-      "Deliveries": 274,
-      "ActiveShortageStations": 88,
+      "Deliveries": 261,
+      "ActiveShortageStations": 85,
       "ActiveDisruptions": 0,
       "IdleHaulers": 12,
       "StrandedHaulers": 0,
       "MeanBuyPrices": {
-        "Ore": 21.93,
-        "Metal": 79.98,
-        "Fuel": 33.84,
-        "RareOre": 48.5,
-        "Electronics": 93,
+        "Ore": 21.57,
+        "Metal": 79.25,
+        "Fuel": 33.53,
+        "RareOre": 54.25,
+        "Electronics": 75,
         "HullParts": 66,
         "Supplies": 43
       },
       "TotalStock": {
-        "Ore": 14680,
-        "Metal": 4796,
-        "Fuel": 17826,
-        "RareOre": 4999,
-        "Electronics": 1074,
-        "HullParts": 883,
+        "Ore": 14888,
+        "Metal": 4999,
+        "Fuel": 17846,
+        "RareOre": 5033,
+        "Electronics": 1033,
+        "HullParts": 897,
         "Supplies": 319
       }
     }

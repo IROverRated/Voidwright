@@ -1,3 +1,3 @@
 seed 42: built=2 destroyed=4 haulers=10 miners=94 demand=2 deliv=162 ore=20553 metal=5740 hull=504 elec=1064 money=True inv=True labor=88 bankrupt=0
-seed 101: built=6 destroyed=6 haulers=12 miners=96 demand=0 deliv=212 ore=16057 metal=4926 hull=1478 elec=566 money=True inv=True labor=29 bankrupt=0
-seed 777: built=11 destroyed=11 haulers=12 miners=95 demand=0 deliv=274 ore=15780 metal=4660 hull=958 elec=1232 money=True inv=True labor=13 bankrupt=0
+seed 101: built=5 destroyed=6 haulers=11 miners=96 demand=1 deliv=214 ore=16033 metal=4902 hull=1472 elec=605 money=True inv=True labor=30 bankrupt=0
+seed 777: built=11 destroyed=11 haulers=12 miners=95 demand=0 deliv=261 ore=16258 metal=4930 hull=987 elec=1155 money=True inv=True labor=0 bankrupt=0

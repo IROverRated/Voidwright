@@ -3,8 +3,8 @@
   "Seed": 42,
   "Systems": 100,
   "Tick": 2000,
-  "ElapsedMs": 2198.022,
-  "TicksPerSecond": 909.9,
+  "ElapsedMs": 2237.865,
+  "TicksPerSecond": 893.7,
   "Conservation": {
     "MoneyConserved": true,
     "InventoryConserved": true,
