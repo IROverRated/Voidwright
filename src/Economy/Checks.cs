@@ -77,6 +77,12 @@ public static class EconomyChecks
                 if (h.CargoKind == com) onHand += h.CargoQty;
                 if (com == Commodity.Fuel) onHand += h.Fuel;
             }
+            foreach (var p in world.HaulerPools)
+            {
+                if (p.Count < 0 || p.AggregateFuel < 0 || p.AggregateFuel > p.Count * p.FuelCapacity)
+                    throw new InvalidDataException($"Invalid hauler pool {p.Name}: Count={p.Count}, AggregateFuel={p.AggregateFuel}, FuelCapacity={p.FuelCapacity}.");
+                if (com == Commodity.Fuel) onHand += p.AggregateFuel;
+            }
             foreach (var m in world.Miners)
             {
                 if (m.CargoKind == com) onHand += m.CargoQty;

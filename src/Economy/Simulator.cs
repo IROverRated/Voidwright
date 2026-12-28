@@ -148,7 +148,7 @@ public static class Simulator
             st.Demands.Any(d => d.Status.StartsWith("Shortage", StringComparison.Ordinal)) ||
             st.Production.Any(p => p.Status.StartsWith("Missing", StringComparison.Ordinal)));
         int activeDisruptions = world.Disruptions.Count(d => d.IsActiveAt(world.Tick));
-        int idle = world.Haulers.Count(h => h.State == HaulerState.Idle);
+        int idle = world.Haulers.Count(h => h.State == HaulerState.Idle) + world.HaulerPools.Sum(p => p.Count);
         int stranded = world.Haulers.Count(h => h.State == HaulerState.Stranded);
 
         var prices = new Dictionary<string, double>();
@@ -433,30 +433,18 @@ public static class Simulator
 
     static void StepHaulers(EconomyWorld world)
     {
-        // Quote index built once per tick (quotes were refreshed in Step),
-        // not once per idle hauler.
-        var allQuotes = world.Stations.SelectMany(st => st.Quotes)
-            .Where(q => world.Tick - q.IssuedTick <= q.MaxAgeTicks)
-            .ToArray();
-        // One quote per (commodity, system): cheapest sell / dearest buy.
-        // Stations in the same system share a route, so the rest are
-        // dominated and only cost pair scans.
-        var sells = allQuotes.Where(q => q.IsSell)
-            .GroupBy(q => (q.Commodity, q.SystemId))
-            .Select(g => g.OrderBy(q => q.UnitPrice).ThenBy(q => q.StationId).First())
-            .OrderBy(q => q.UnitPrice).ThenBy(q => q.StationId).ToArray();
-        var buysByCommodity = allQuotes.Where(q => !q.IsSell)
-            .GroupBy(q => (q.Commodity, q.SystemId))
-            .Select(g => g.OrderByDescending(q => q.UnitPrice).ThenBy(q => q.StationId).First())
-            .GroupBy(q => q.Commodity)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(q => q.UnitPrice).ThenBy(q => q.StationId).ToArray());
+        // Quote index is maintained incrementally by Pricing.RefreshQuotes
+        // (Fix 4); dispatch reads it directly instead of re-GroupBy-ing
+        // all quotes every tick.
+        var sells = world.QuoteIndex.Sells;
+        var buysByCommodity = world.QuoteIndex.BuysByCommodity;
         // Single market-matching pass per tick: ranked candidate contracts
         // (sell, buy, leg2 route, optimistic margin). Haulers are assigned
         // afterwards; only the hauler-specific leg1 route is computed per
         // hauler, from the per-tick PathCache.
         var (candidates, anyLeg2Disrupted) = BuildCandidates(world, sells, buysByCommodity);
         int dispatchesThisTick = 0;
-        foreach (var h in world.Haulers.OrderBy(h => h.Id))
+        void StepOneHauler(Hauler h)
         {
             // Crew wage and maintenance paid to LaborPool from available cash
             long opCost = Math.Min(h.WagePerTick + h.MaintenancePerTick, AvailableCash(world, h.OwnerFirmId));
@@ -468,22 +456,79 @@ public static class Simulator
                 TryRefuelLocally(world, h);
                 if (h.Fuel < Math.Max(6, h.FuelCapacity / 3))
                 {
-                    if (TryDispatchRefuelTrip(world, h)) continue;
+                    if (TryDispatchRefuelTrip(world, h)) return;
                 }
                 // Dispatch office processes a bounded batch per tick; the
                 // rest wait idle rather than re-scanning the whole market.
                 if (dispatchesThisTick < 16) { dispatchesThisTick++; TryAssignCandidate(world, h, candidates, anyLeg2Disrupted); }
-                continue;
+                return;
             }
 
             if (h.State == HaulerState.Refueling)
             {
                 AdvanceRefuelTrip(world, h);
-                continue;
+                return;
             }
 
             AdvanceContract(world, h);
         }
+        // Fix 3: rotate the dispatch budget across ticks. The start
+        // Id advances by the batch size each tick, so every hauler
+        // gets first crack at candidates in turn instead of the lowest
+        // Ids monopolizing the 16/tick cap. Deterministic: a pure
+        // function of Tick and hauler count. Hauler Ids are assigned
+        // sequentially and never removed (AddHauler / pool
+        // materialization), so Ids are contiguous 0..N-1 and two
+        // Id-threshold passes give rotated Id order in O(N) with no
+        // allocation, independent of list order.
+        int haulerCount = world.Haulers.Count;
+        int startId = haulerCount == 0 ? 0 : (int)((long)world.Tick * 16 % haulerCount);
+        foreach (var h in world.Haulers) if (h.Id >= startId) StepOneHauler(h);
+        foreach (var h in world.Haulers) if (h.Id < startId) StepOneHauler(h);
+        StepHaulerPools(world, candidates, anyLeg2Disrupted, ref dispatchesThisTick);
+    }
+
+    // Fleet aggregates: one aggregate wage transfer and at most one
+    // dispatch attempt per pool per tick, sharing the 16/tick dispatch
+    // cap with individual haulers. A pooled ship materializes into an
+    // individual Hauler only when it takes a contract; pooled ships
+    // never refuel-trip (they are idle reserves at their home system).
+    static void StepHaulerPools(EconomyWorld world, List<CandidateContract> candidates, bool anyLeg2Disrupted, ref int dispatchesThisTick)
+    {
+        foreach (var pool in world.HaulerPools.OrderBy(p => p.Id).ToArray())
+        {
+            if (pool.Count <= 0) continue;
+            long opCost = Math.Min((long)pool.Count * (pool.WagePerTick + pool.MaintenancePerTick), AvailableCash(world, pool.OwnerFirmId));
+            if (opCost > 0)
+                TryTransfer(world, pool.OwnerFirmId, EconomyWorld.LaborPoolAccountId, opCost, $"{pool.Name} pool wages & upkeep", isWage: true);
+            if (dispatchesThisTick >= 16) continue;
+            int perShipFuel = pool.AggregateFuel / pool.Count;
+            if (perShipFuel < Math.Max(6, pool.FuelCapacity / 3)) { pool.IdleTicks++; continue; }
+            dispatchesThisTick++;
+            int nextId = world.Haulers.Count == 0 ? 0 : world.Haulers.Max(h => h.Id) + 1;
+            var candidate = new Hauler
+            {
+                Id = nextId,
+                Name = $"{pool.Name}-{nextId}",
+                OwnerFirmId = pool.OwnerFirmId,
+                CurrentSystemId = pool.HomeSystemId,
+                CargoCapacity = pool.CargoCapacity,
+                Fuel = perShipFuel,
+                FuelCapacity = pool.FuelCapacity,
+                Speed = pool.Speed,
+                WagePerTick = pool.WagePerTick,
+                MaintenancePerTick = pool.MaintenancePerTick
+            };
+            TryAssignCandidate(world, candidate, candidates, anyLeg2Disrupted);
+            if (candidate.ActiveContract != null)
+            {
+                pool.Count--;
+                pool.AggregateFuel -= perShipFuel;
+                world.Haulers.Add(candidate);
+            }
+            else pool.IdleTicks++;
+        }
+        world.HaulerPools.RemoveAll(p => p.Count <= 0);
     }
 
     static bool TryRefuelLocally(EconomyWorld world, Hauler h)

@@ -414,26 +414,30 @@ try
         int seed = Number("seed", 42);
         int systems = Number("systems", 15);
         int runs = Number("runs", 25);
+        int haulerCap = Number("hauler-cap", 80);
+        int targetHaulers = Number("target-haulers", 0);
         CheckRemaining();
-        if (runs is <1 or >1000 || ticks is <1 or >100000)
-            throw new ArgumentException("Check runs (1..1000) or ticks (1..100000).");
+        if (runs is <1 or >1000 || ticks is <1 or >100000 || haulerCap is <0 or >10000 || targetHaulers is <0 or >10000)
+            throw new ArgumentException("Check runs (1..1000), ticks (1..100000), hauler-cap (0..10000) or target-haulers (0..10000).");
 
         for (int i = 0; i < 3; i++)
         {
-            var warm = Scenarios.Create(scenario, seed, systems);
+            var warm = Scenarios.Create(scenario, seed, systems, individualHaulerCap: haulerCap, targetHaulers: targetHaulers);
             Simulator.Run(warm, ticks, verifyEveryTick: false);
         }
         double[] ms = new double[runs];
         long bytes = 0;
+        int deliveries = 0;
         for (int i = 0; i < runs; i++)
         {
-            var world = Scenarios.Create(scenario, seed, systems);
+            var world = Scenarios.Create(scenario, seed, systems, individualHaulerCap: haulerCap, targetHaulers: targetHaulers);
             long before = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
             Simulator.Run(world, ticks, verifyEveryTick: false);
             ms[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             bytes += GC.GetAllocatedBytesForCurrentThread() - before;
             EconomyChecks.Reconcile(world);
+            deliveries = world.TotalDeliveries;
         }
         var sorted = ms.Order().ToArray();
         double median = (sorted[(runs - 1) / 2] + sorted[runs / 2]) / 2;
@@ -452,6 +456,9 @@ try
             P95Ms = Math.Round(sorted[(int)Math.Ceiling(.95 * runs) - 1], 3),
             MedianTicksPerSecond = median > 0 ? Math.Round(ticks / (median / 1000.0), 1) : 0,
             MeanAllocatedBytes = bytes / runs,
+            HaulerCap = haulerCap,
+            TargetHaulers = targetHaulers,
+            Deliveries = deliveries,
             SamplesMs = ms
         };
         var benchJson = JsonSerializer.Serialize(benchRes, jsonOptions);

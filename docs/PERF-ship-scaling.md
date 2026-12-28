@@ -89,30 +89,38 @@ gets which contract — cover with the existing determinism/replay
 tests plus a new test asserting deliveries still occur on
 multi-seed frontier sweeps.
 
-### 2. Fleet aggregates for large counts
+### 2. Fleet aggregates for large counts — IMPLEMENTED (bounded)
 
-Above a few hundred ships, represent a firm's haulers as a pool
-(count + aggregate cargo/fuel) rather than individual `Hauler`
-objects, spawning individual ships only for player-visible or
-player-owned vessels. This is a model change, not just a perf tweak:
-it affects `EconomyWorld.Haulers`, save format, viewer rendering and
-the conservation ledger. Defer until candidate contracts land and
-real numbers show where the wall actually is.
+`HaulerPool` aggregates idle, uncontracted haulers of one firm by
+(owner, home system, ship template): count + aggregate fuel, one
+aggregate wage transfer and one dispatch attempt per pool per tick.
+A ship materializes into an individual `Hauler` only when it takes a
+contract. Triggered by `FrontierEconomy(map, individualHaulerCap)`:
+default cap 80 keeps all haulers individual (benchmarks unchanged);
+below-cap excess is pooled. Pool fuel is counted in
+`EconomyChecks.Reconcile`; pools serialize with the world and are
+restored in `WorldSave.Load` (additive field, no version bump).
+Pooled ships are not rendered by the viewer. 153 tests pass.
 
-### 3. Staggered / event-driven dispatch
+### 3. Staggered / event-driven dispatch — IMPLEMENTED (rotation)
 
-Only re-run dispatch for a hauler when quotes changed materially
-since its last scan, or rotate a fixed dispatch budget across ticks
-(the current 16/tick cap is a crude version of this). Cheap, but
-delays reactions to shortages — tune against observed behaviour,
-not nominal values.
+The 16/tick dispatch budget now rotates: the hauler iteration start
+advances by the batch size each tick (`Tick * 16 % haulerCount`), so
+every hauler gets first crack at candidates in turn instead of the
+lowest Ids monopolizing the cap. Deterministic (pure function of
+Tick and hauler count). Dispatch still only runs when candidates
+exist. Benchmarks within noise of baseline; rotation test pins
+>16 distinct dispatched haulers over 20 ticks at 40 haulers.
 
-### 4. Spatial / commodity indexing
+### 4. Spatial / commodity indexing — IMPLEMENTED
 
-Index sells and buys by (commodity, system) with per-commodity
-price-ordered structures maintained incrementally in
-`Pricing.RefreshQuotes`, instead of rebuilding `GroupBy` structures
-each tick. Helps constant factors, not asymptotics.
+`Pricing.RefreshQuotes` now builds `EconomyWorld.QuoteIndex`
+(`QuoteIndexData`: cheapest sell / dearest buy per (commodity,
+system), buys price-sorted per commodity) once per refresh;
+`StepHaulers` reads it directly. `[JsonIgnore]` runtime cache,
+rebuilt before every dispatch read. Test pins index equality
+against brute-force recomputation. Benchmarks within noise — the
+rebuild was not dominant at current sizes.
 
 ### 5. Path cache persistence across ticks
 

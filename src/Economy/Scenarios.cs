@@ -4,10 +4,10 @@ public static class Scenarios
 {
     public static readonly string[] Names = ["minimal", "frontier"];
 
-    public static EconomyWorld Create(string name, int seed = 42, int systems = 15, string shape = "spiral") => name switch
+    public static EconomyWorld Create(string name, int seed = 42, int systems = 15, string shape = "spiral", int individualHaulerCap = 80, int targetHaulers = 0) => name switch
     {
         "minimal" => MinimalCycle(seed),
-        "frontier" => FrontierEconomy(Generator.Create(BuildFrontierSettings(seed, systems, shape))),
+        "frontier" => FrontierEconomy(Generator.Create(BuildFrontierSettings(seed, systems, shape)), individualHaulerCap, targetHaulers),
         _ => throw new ArgumentException($"Unknown economy scenario '{name}'. Choose {string.Join(", ", Names)}.")
     };
 
@@ -90,7 +90,7 @@ public static class Scenarios
 
     // Competing firms, full multi-tier supply chain (Ore->Metal->HullParts, RareOre+Metal->Electronics, Fuel, Supplies)
     // placed directly onto any generated Voidwright Map using its real regional resources and topology hubs.
-    public static EconomyWorld FrontierEconomy(Map map)
+    public static EconomyWorld FrontierEconomy(Map map, int individualHaulerCap = 80, int targetHaulers = 0)
     {
         Checks.Validate(map);
         var topo = Topology.Analyze(map);
@@ -281,12 +281,23 @@ public static class Scenarios
 
         // Extra haulers: ~1 per 8 systems (the galaxy is the simulation;
         // a handful of haulers cannot keep it moving).
-        int targetHaulers = Math.Clamp(map.Systems.Length / 8, 4, 80);
+        // Exact fleet size when targetHaulers > 0 (benchmark stress);
+        // otherwise ~1 per 8 systems, capped at 80 (historical default).
+        int fleetTarget = targetHaulers > 0 ? targetHaulers : Math.Clamp(map.Systems.Length / 8, 4, 80);
         var stationSystems = world.Stations.Select(st => st.SystemId).ToArray();
-        for (int hi = world.Haulers.Count; hi < targetHaulers; hi++)
+        int individualTarget = Math.Min(fleetTarget, individualHaulerCap);
+        for (int hi = world.Haulers.Count; hi < individualTarget; hi++)
         {
             var owner = hi % 2 == 0 ? freightA : freightB;
             AddHauler(world, $"{owner.Name.Split(' ')[0]}-{hi + 1}", owner.Id, stationSystems[hi % stationSystems.Length], cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
+        }
+        // Fleet above the individual cap is pooled: one aggregate per
+        // (owner, home system), up to 8 ships each. Pooled ships
+        // materialize as individual Haulers only when dispatched.
+        for (int hi = individualTarget; hi < fleetTarget; hi++)
+        {
+            var owner = hi % 2 == 0 ? freightA : freightB;
+            AddHaulerPool(world, owner, stationSystems[hi % stationSystems.Length], cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
         }
 
         Reserves.Derive(world);
@@ -336,6 +347,34 @@ public static class Scenarios
         world.Inventory.Founding[Commodity.Fuel] += fuel;
         world.Haulers.Add(h);
         return h;
+    }
+
+    static HaulerPool AddHaulerPool(EconomyWorld world, Firm owner, int homeSystemId,
+        int cargoCap, int fuel, int fuelCap, double speed)
+    {
+        var existing = world.HaulerPools.FirstOrDefault(p => p.OwnerFirmId == owner.Id && p.HomeSystemId == homeSystemId && p.Count < 8);
+        if (existing != null)
+        {
+            existing.Count++;
+            existing.AggregateFuel += fuel;
+            world.Inventory.Founding[Commodity.Fuel] += fuel;
+            return existing;
+        }
+        var pool = new HaulerPool
+        {
+            Id = world.HaulerPools.Count,
+            Name = $"{owner.Name.Split(' ')[0]} Pool {homeSystemId}",
+            OwnerFirmId = owner.Id,
+            HomeSystemId = homeSystemId,
+            Count = 1,
+            CargoCapacity = cargoCap,
+            FuelCapacity = fuelCap,
+            Speed = speed,
+            AggregateFuel = fuel
+        };
+        world.Inventory.Founding[Commodity.Fuel] += fuel;
+        world.HaulerPools.Add(pool);
+        return pool;
     }
 
     static Miner AddMiner(EconomyWorld world, string name, int ownerFirmId, int startSystemId,

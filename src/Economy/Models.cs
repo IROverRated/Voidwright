@@ -142,6 +142,40 @@ public sealed class Hauler
     }
 }
 
+// Aggregate fleet pool: idle, uncontracted haulers of one firm sharing
+// a home system and ship template. Pooled ships cost O(1) per pool per
+// tick (one aggregate wage transfer, one dispatch attempt) instead of
+// O(1) per ship. A ship materializes into an individual Hauler only
+// when it takes a contract; pooled ships are never rendered or
+// individually tracked. AggregateFuel is the sum of fuel across the
+// pooled ships and is counted in conservation (Checks.Reconcile).
+public sealed class HaulerPool
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public int OwnerFirmId { get; init; }
+    public int HomeSystemId { get; init; }
+    public int Count { get; set; }
+    public int CargoCapacity { get; init; } = 18;
+    public int FuelCapacity { get; init; } = 90;
+    public double Speed { get; init; } = 20.0;
+    public int WagePerTick { get; init; } = 2;
+    public int MaintenancePerTick { get; init; } = 1;
+    public int AggregateFuel { get; set; }
+    public int DeliveriesCompleted { get; set; }
+    public int UnitsDelivered { get; set; }
+    public int IdleTicks { get; set; }
+}
+
+// Incremental quote index, rebuilt by Pricing.RefreshQuotes each tick
+// instead of re-GroupBy-ing all quotes in StepHaulers. Runtime cache
+// only: never serialized, always rebuilt before dispatch reads it.
+public sealed class QuoteIndexData
+{
+    public MarketQuote[] Sells { get; set; } = [];
+    public Dictionary<Commodity, MarketQuote[]> BuysByCommodity { get; set; } = new();
+}
+
 public enum MinerState
 {
     Idle,
@@ -244,6 +278,7 @@ public sealed class EconomyWorld
     public List<Firm> Firms { get; } = new();
     public List<Station> Stations { get; } = new();
     public List<Hauler> Haulers { get; } = new();
+    public List<HaulerPool> HaulerPools { get; } = new();
     public List<Miner> Miners { get; } = new();
     public List<ReserveState> Reserves { get; } = new();
 
@@ -259,6 +294,7 @@ public sealed class EconomyWorld
 
     // Rolling price observations per commodity
     public Dictionary<Commodity, PriceStat> PriceStats { get; } = new();
+    [JsonIgnore] public QuoteIndexData QuoteIndex { get; set; } = new();
 
     // Per-tick path cache (disruptions are static within a Step). Cleared
     // at the start of Simulator.Step; never serialized.

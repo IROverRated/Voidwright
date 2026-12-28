@@ -83,6 +83,30 @@ public static class Pricing
                 RecordPrice(world, c, price);
             }
         }
+        BuildQuoteIndex(world);
+    }
+
+    // One quote per (commodity, system): cheapest sell / dearest buy.
+    // Stations in the same system share a route, so the rest are
+    // dominated. Buys are price-sorted per commodity for the dispatch
+    // upper-bound prune. Built once per RefreshQuotes, not per hauler.
+    static void BuildQuoteIndex(EconomyWorld world)
+    {
+        var allQuotes = world.Stations.SelectMany(st => st.Quotes)
+            .Where(q => world.Tick - q.IssuedTick <= q.MaxAgeTicks)
+            .ToArray();
+        world.QuoteIndex = new QuoteIndexData
+        {
+            Sells = allQuotes.Where(q => q.IsSell)
+                .GroupBy(q => (q.Commodity, q.SystemId))
+                .Select(g => g.OrderBy(q => q.UnitPrice).ThenBy(q => q.StationId).First())
+                .OrderBy(q => q.UnitPrice).ThenBy(q => q.StationId).ToArray(),
+            BuysByCommodity = allQuotes.Where(q => !q.IsSell)
+                .GroupBy(q => (q.Commodity, q.SystemId))
+                .Select(g => g.OrderByDescending(q => q.UnitPrice).ThenBy(q => q.StationId).First())
+                .GroupBy(q => q.Commodity)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(q => q.UnitPrice).ThenBy(q => q.StationId).ToArray())
+        };
     }
 
     static void RecordPrice(EconomyWorld world, Commodity c, int price)

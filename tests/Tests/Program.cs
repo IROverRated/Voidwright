@@ -1087,4 +1087,86 @@ Test("candidate contracts: save/reload preserves deterministic continuation with
     finally { if(File.Exists(path)) File.Delete(path); }
 });
 
+Test("hauler pools: excess fleet above individual cap is pooled, not individual",()=>{
+    var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:100)), individualHaulerCap: 4);
+    Assert(w.Haulers.Count==4, $"expected 4 individual haulers, got {w.Haulers.Count}");
+    Assert(w.HaulerPools.Count>0, "expected pooled excess fleet");
+    Assert(w.HaulerPools.Sum(p=>p.Count)==8, $"expected 8 pooled ships, got {w.HaulerPools.Sum(p=>p.Count)}");
+    Assert(w.HaulerPools.All(p=>p.Count<=8 && p.AggregateFuel==p.Count*70), "pool fuel must be aggregate of per-ship fuel");
+    var wDefault=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:100)));
+    Assert(wDefault.HaulerPools.Count==0, "default cap must keep all haulers individual");
+});
+Test("hauler pools: dispatch materializes individual haulers and conserves every tick",()=>{
+    var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:100)), individualHaulerCap: 4);
+    int pooledBefore=w.HaulerPools.Sum(p=>p.Count);
+    Simulator.Run(w,5,verifyEveryTick:true);
+    Assert(w.MoneyLedger.Count(e=>e.Reason.Contains("pool wages"))>0, "pools should pay aggregate wages");
+    Simulator.Run(w,195,verifyEveryTick:true);
+    Assert(w.TotalDeliveries>0, "pooled fleet should still produce deliveries");
+    Assert(w.Haulers.Count>4, "dispatched pooled ships should materialize as individuals");
+    Assert(w.Haulers.Count + w.HaulerPools.Sum(p=>p.Count) == 4 + pooledBefore, "fleet count must be conserved across materialization");
+});
+Test("hauler pools: save/reload preserves pool state and deterministic continuation",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    // AutonomyEngine uses default FrontierEconomy; inject a pool directly.
+    w.Economy.HaulerPools.Add(new HaulerPool { Id=0, Name="Test Pool", OwnerFirmId=w.Economy.Firms.First(f=>f.Kind=="logistics").Id, HomeSystemId=w.Economy.Stations[0].SystemId, Count=3, AggregateFuel=210 });
+    w.Economy.Inventory.Founding[Commodity.Fuel]+=210;
+    AutonomyEngine.Run(w,20,verifyEveryTick:true);
+    string path=TempFile();
+    try
+    {
+        WorldSave.Save(w,path);
+        var reloaded=WorldSave.Load(path);
+        Assert(reloaded.Economy.HaulerPools.Sum(p=>p.Count)==w.Economy.HaulerPools.Sum(p=>p.Count), "pool count diverged after reload");
+        Assert(reloaded.Economy.HaulerPools.Sum(p=>p.AggregateFuel)==w.Economy.HaulerPools.Sum(p=>p.AggregateFuel), "pool fuel diverged after reload");
+        AutonomyEngine.Run(w,20,verifyEveryTick:true);
+        AutonomyEngine.Run(reloaded,20,verifyEveryTick:true);
+        Assert(w.Economy.TotalDeliveries==reloaded.Economy.TotalDeliveries, "deliveries diverged after pool reload");
+    }
+    finally { if(File.Exists(path)) File.Delete(path); }
+});
+
+Test("quote index: RefreshQuotes index matches brute-force cheapest/dearest per (commodity, system)",()=>{
+    var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:30)));
+    Simulator.Step(w);
+    var bruteSells=w.Stations.SelectMany(st=>st.Quotes).Where(q=>q.IsSell)
+        .GroupBy(q=>(q.Commodity,q.SystemId)).Select(g=>g.OrderBy(q=>q.UnitPrice).ThenBy(q=>q.StationId).First())
+        .OrderBy(q=>q.UnitPrice).ThenBy(q=>q.StationId).ToArray();
+    Assert(w.QuoteIndex.Sells.Select(q=>(q.StationId,q.Commodity,q.UnitPrice)).SequenceEqual(bruteSells.Select(q=>(q.StationId,q.Commodity,q.UnitPrice))),"sell index diverged from brute force");
+    foreach(var kv in w.QuoteIndex.BuysByCommodity)
+    {
+        var brute=w.Stations.SelectMany(st=>st.Quotes).Where(q=>!q.IsSell && q.Commodity==kv.Key)
+            .GroupBy(q=>(q.Commodity,q.SystemId)).Select(g=>g.OrderByDescending(q=>q.UnitPrice).ThenBy(q=>q.StationId).First())
+            .OrderByDescending(q=>q.UnitPrice).ThenBy(q=>q.StationId).ToArray();
+        Assert(kv.Value.Select(q=>q.StationId).SequenceEqual(brute.Select(q=>q.StationId)),$"buy index for {kv.Key} diverged");
+    }
+});
+Test("dispatch rotation: budget spreads beyond the first 16 haulers over ticks",()=>{
+    var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:100)), targetHaulers: 40);
+    Assert(w.Haulers.Count>=40, $"expected >=40 haulers, got {w.Haulers.Count}");
+    var dispatched=new HashSet<int>();
+    for(int t=0;t<20;t++)
+    {
+        Simulator.Step(w); EconomyChecks.Reconcile(w);
+        foreach(var h in w.Haulers) if(h.ActiveContract!=null) dispatched.Add(h.Id);
+    }
+    Assert(dispatched.Count>16, $"rotation should dispatch >16 distinct haulers, got {dispatched.Count}");
+});
+
+Test("hauler Id invariant: Haulers list stays in contiguous Id order through materialization and reload",()=>{
+    var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:100)), individualHaulerCap: 4);
+    Simulator.Run(w,50,verifyEveryTick:true);
+    Assert(w.Haulers.Select(h=>h.Id).SequenceEqual(Enumerable.Range(0,w.Haulers.Count)),"Haulers list must be contiguous Id order after materialization");
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(aw,10,verifyEveryTick:true);
+    string path=TempFile();
+    try
+    {
+        WorldSave.Save(aw,path);
+        var reloaded=WorldSave.Load(path);
+        Assert(reloaded.Economy.Haulers.Select(h=>h.Id).SequenceEqual(Enumerable.Range(0,reloaded.Economy.Haulers.Count)),"Haulers list must be contiguous Id order after reload");
+    }
+    finally { if(File.Exists(path)) File.Delete(path); }
+});
+
 Console.WriteLine($"{passed} tests passed");
