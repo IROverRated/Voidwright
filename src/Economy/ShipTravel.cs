@@ -55,6 +55,8 @@ public static class ShipTravel
                 c.RouteStep++;
                 c.LegProgress = 0;
                 currentSystemId = toSys;
+                world.LaneTransitLog.Add((world.Tick, fromSys, toSys));
+                if (world.LaneTransitLog.Count > 2000) world.LaneTransitLog.RemoveAt(0);
             }
         }
         return (c.RouteStep >= c.Route.Length - 1 ? Simulator.MoveStatus.Arrived : Simulator.MoveStatus.Moving, fuel, currentSystemId);

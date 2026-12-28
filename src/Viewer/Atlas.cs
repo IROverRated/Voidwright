@@ -43,6 +43,7 @@ public partial class Atlas : Node2D
     bool captureMode;
     string captureOut = "";
     int captureFrames;
+    Vector2? capturePickPos;
 
     // Local System / Pilot Flight state (world units, see SystemRadius)
     Vector2 shipPos = new(130, 0);
@@ -50,6 +51,20 @@ public partial class Atlas : Node2D
     float shipAngle = -MathF.PI / 2f;
     bool shipThrusting;
     bool jumping;
+    // Auto Pilot: destination set by right-clicking a PoI, flown by
+    // steering shipAngle/shipVel in the flight block. Player ship only;
+    // fleet freighters are NPC haulers on the conserved ledger.
+    bool autoPilot;
+    AutoPilotDest? autoDest;
+    PopupMenu? poiMenu;
+    Label? poiInfoLabel;
+    Button? poiActionButton;
+    string poiActionKind = "";
+    int poiActionStationId = -1;
+    int poiActionTargetSys = -1;
+    // DestSystemId: system containing the PoI (may differ from the
+    // player's current system; autopilot hops gates until it arrives).
+    sealed record AutoPilotDest(string Kind, int StationId, int TargetSys, int BodyIndex, string Label, int DestSystemId);
     int jumpTargetSys = -1;
     float jumpRemaining; // charge / vulnerable window
     float jumpTransitRemaining; // in-lane traversal after charging
@@ -136,6 +151,10 @@ public partial class Atlas : Node2D
         // Procedural deep-space backdrop + celestial shader layer (behind UI & _Draw)
         celestials = new CelestialRenderer();
         AddChild(celestials);
+
+        poiMenu = new PopupMenu();
+        poiMenu.IdPressed += OnPoiMenuPressed;
+        AddChild(poiMenu);
 
         // Left HUD Sidebar (frosted dark glass)
         leftPanel = new Panel { Size = new(LeftWidth, Size.Y), Theme = theme };
@@ -285,6 +304,13 @@ public partial class Atlas : Node2D
         sysCard.AddChild(sysHeader);
         sysCard.AddChild(sysBodiesLabel);
 
+        var poiCard = UiTheme.AddCard(rui, "POINT OF INTEREST", mint);
+        poiInfoLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, Text = "Left-click a station, gate or planet for details." };
+        poiCard.AddChild(poiInfoLabel);
+        poiActionButton = new Button { Text = "Set Destination", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22), Visible = false };
+        poiActionButton.Pressed += OnPoiActionPressed;
+        poiCard.AddChild(poiActionButton);
+
         var chronCard = UiTheme.AddCard(rui, "GALACTIC CHRONICLE", dim);
         chronCard.AddChild(chronicleLabel);
 
@@ -308,8 +334,26 @@ public partial class Atlas : Node2D
                 inspectedSystemId = target;
             }
             zoom = 11.25f; // 1.5x threshold: system layer, whole system framed
-            cameraLocked = false;
+            cameraLocked = !userArgs.Contains("--capture-unlocked");
             sysPan = Vector2.Zero;
+            if (userArgs.Contains("--capture-combat"))
+                CampaignEngine.StartEncounter(campaign!, "Capture combat backdrop", 3);
+            if (userArgs.Contains("--capture-pick"))
+            {
+                var st = campaign!.World.Economy.Stations.FirstOrDefault(s => s.SystemId == campaign.World.Economy.Player!.CurrentSystemId);
+                if (st != null)
+                {
+                    var screenPos = SystemOrigin(true) + LocalStationPos(campaign.World.Economy, st) * SysScale;
+                    var hit = PickPoi(campaign.World.Economy, screenPos, campaign.World.Economy.Player!.CurrentSystemId);
+                    GD.Print($"PICK TEST station={st.Name} screen={screenPos} SysScale={SysScale} origin={SystemOrigin(true)} hit={(hit == null ? "NULL" : hit.Label)}");
+                    capturePickPos = screenPos;
+                }
+            }
+            if (userArgs.Contains("--capture-autopilot"))
+            {
+                var st = campaign!.World.Economy.Stations.FirstOrDefault(s => s.SystemId == campaign.World.Economy.Player!.CurrentSystemId);
+                if (st != null) { autoDest = new("Station", st.Id, -1, -1, st.Name, st.SystemId); autoPilot = true; }
+            }
             RefreshUi();
         }
         else
@@ -667,6 +711,128 @@ public partial class Atlas : Node2D
         return dir.Normalized() * SystemRadius; // gate ring
     }
 
+    // Same orbit formula as DrawSystemPilotLayer / CelestialRenderer.
+    Vector2 PlanetWorldPos(StarSystem sys, OrbitalBody b, double elapsed)
+    {
+        var bodies = sys.Bodies ?? [];
+        double totalLum = Math.Max(0.001, sys.Stars.Sum(st => st.LuminositySolar));
+        double hzOut = 1.45 * Math.Sqrt(totalLum);
+        double maxAu = bodies.Length > 0 ? Math.Max(bodies[^1].OrbitAu, hzOut * 1.2) : Math.Max(2.0, hzOut * 1.4);
+        float r = 500f + 3100f * (float)(Math.Log(1.0 + b.OrbitAu * 3.0) / Math.Log(1.0 + maxAu * 3.0));
+        float ang = (float)(sys.Id * 1.7 + b.Index * 2.399963 + elapsed * 0.002 / Math.Pow(Math.Max(0.35, b.OrbitAu), 1.5));
+        return new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * r;
+    }
+
+    // Next hop toward the destination system, or -1 if already there.
+    int AutoNextHop(EconomyWorld econ, AutoPilotDest d)
+    {
+        int cur = econ.Player!.CurrentSystemId;
+        if (cur == d.DestSystemId) return -1;
+        var path = Pathfinding.ShortestSafePath(econ, cur, d.DestSystemId);
+        return path != null && path.Systems.Length > 1 ? path.Systems[1] : -1;
+    }
+
+    Vector2 AutoDestWorldPos(EconomyWorld econ, AutoPilotDest d, double elapsed)
+    {
+        int hop = AutoNextHop(econ, d);
+        if (hop >= 0) return LocalBeaconPos(econ, econ.Player!.CurrentSystemId, hop);
+        var sys = econ.Map.Systems[d.DestSystemId];
+        return d.Kind switch
+        {
+            "Station" => LocalStationPos(econ, econ.GetStation(d.StationId)),
+            "Gate" => LocalBeaconPos(econ, d.DestSystemId, d.TargetSys),
+            _ => PlanetWorldPos(sys, sys.Bodies![d.BodyIndex], elapsed)
+        };
+    }
+
+    // Nearest PoI to a screen point in the *viewed* system, or null.
+    // (Drawing uses focusedSystemId, not necessarily the player's system.)
+    AutoPilotDest? PickPoi(EconomyWorld econ, Vector2 screenPos, int viewSysId)
+    {
+        var p = econ.Player!;
+        var local = (screenPos - SystemOrigin(viewSysId == p.CurrentSystemId)) / SysScale;
+        var sys = econ.Map.Systems[viewSysId];
+        double elapsed = Time.GetTicksMsec() / 1000.0;
+        AutoPilotDest? best = null; float bestDist = float.MaxValue;
+        foreach (var st in econ.Stations.Where(s => s.SystemId == viewSysId))
+        {
+            float d = LocalStationPos(econ, st).DistanceTo(local);
+            if (d <= DockRadius + 60f && d < bestDist) { best = new("Station", st.Id, -1, -1, st.Name, viewSysId); bestDist = d; }
+        }
+        foreach (int nb in econ.Map.Lanes.Where(l => l.A == viewSysId || l.B == viewSysId).Select(l => l.A == viewSysId ? l.B : l.A).Distinct())
+        {
+            float d = LocalBeaconPos(econ, viewSysId, nb).DistanceTo(local);
+            if (d <= JumpRadius + 60f && d < bestDist) { best = new("Gate", -1, nb, -1, $"Gate to {econ.Map.Systems[nb].Name}", viewSysId); bestDist = d; }
+        }
+        foreach (var b in sys.Bodies ?? [])
+        {
+            if (b.Kind == "belt") continue;
+            float d = PlanetWorldPos(sys, b, elapsed).DistanceTo(local);
+            if (d <= 160f && d < bestDist) { best = new("Planet", -1, -1, b.Index, $"{b.Kind} @ {b.OrbitAu:F2} AU", viewSysId); bestDist = d; }
+        }
+        return best;
+    }
+
+    void OnPoiActionPressed()
+    {
+        if (poiActionKind == "Jump") TryJump(poiActionTargetSys);
+        else if (poiActionKind == "Dock") ToggleDock();
+        else if (poiActionKind == "SetDestination" && poiPick != null) { autoDest = poiPick; campaign!.LastStatus = $"Destination set: {poiPick.Label}. Press P for Auto Pilot."; RefreshUi(); }
+    }
+
+    void ShowPoiInfo(AutoPilotDest d)
+    {
+        var econ = campaign!.World.Economy;
+        var p = econ.Player!;
+        poiPick = d;
+        if (d.Kind == "Station")
+        {
+            var st = econ.GetStation(d.StationId);
+            var stock = string.Join(", ", st.Stock.Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value).Take(4).Select(kv => $"{kv.Value} {kv.Key}"));
+            var prod = string.Join(", ", st.Production.Select(r => r.Status));
+            poiInfoLabel!.Text = $"{st.Name} ({st.Role})\nOwner: {econ.GetFirm(st.OwnerFirmId).Name}\nStock: {stock}\nProduction: {prod}\nDistance: {LocalStationPos(econ, st).DistanceTo(shipPos):F0} u";
+            poiActionKind = "SetDestination"; poiActionButton!.Text = "Set Destination"; poiActionButton.Visible = true;
+        }
+        else if (d.Kind == "Gate")
+        {
+            var dest = econ.Map.Systems[d.TargetSys];
+            int onLane = econ.Haulers.Count(h => h.ActiveContract != null && h.ActiveContract.Route.Contains(d.DestSystemId) && h.ActiveContract.Route.Contains(d.TargetSys));
+            int lastHour = econ.LaneTransitLog.Count(e => e.Tick > econ.Tick - 60 && ((e.From == d.DestSystemId && e.To == d.TargetSys) || (e.From == d.TargetSys && e.To == d.DestSystemId)));
+            poiInfoLabel!.Text = $"Gate -> {(string.IsNullOrEmpty(dest.Name) ? $"VW-{dest.Id:D5}" : dest.Name)}\nFuel cost: {PlayerActions.JumpFuelCost(econ, d.DestSystemId, d.TargetSys)}F\nDisrupted: {Pathfinding.IsLaneDisrupted(econ, d.DestSystemId, d.TargetSys)}\nShips on lane now: {onLane}\nTransits (last 60 ticks): {lastHour}";
+            poiActionKind = "Jump"; poiActionButton!.Text = "Jump"; poiActionButton.Visible = true;
+        }
+        else
+        {
+            var b = econ.Map.Systems[d.DestSystemId].Bodies![d.BodyIndex];
+            poiInfoLabel!.Text = $"{b.Kind} @ {b.OrbitAu:F2} AU\nHabitability: {b.Habitability:F2}\nMoons: {b.Moons}";
+            poiActionKind = "SetDestination"; poiActionButton!.Text = "Set Destination"; poiActionButton.Visible = true;
+        }
+    }
+
+    void OnPoiMenuPressed(long id)
+    {
+        if (id == 1 && poiPick != null) { autoDest = poiPick; campaign!.LastStatus = $"Destination set: {poiPick.Label}. Press P for Auto Pilot."; }
+        else if (id == 2) ToggleAutoPilot();
+        RefreshUi(); QueueRedraw();
+    }
+    AutoPilotDest? poiPick;
+
+    void ToggleAutoPilot()
+    {
+        if (campaign?.World.Economy.Player == null || InCombat || jumping) return;
+        if (autoDest == null) { campaign.LastStatus = "No destination set. Right-click a station, gate or planet, then Set Destination."; return; }
+        if (!autoPilot && campaign.World.Economy.Player!.DockedStationId.HasValue)
+        {
+            PlayerActions.Undock(campaign.World.Economy);
+            shipPos += new Vector2(200, 0);
+            shipVel = new Vector2(28, 0);
+            if (!InSystemLayer) ZoomToShip();
+        }
+        autoPilot = !autoPilot;
+        campaign.LastStatus = autoPilot ? $"Auto Pilot engaged -> {autoDest.Label}." : "Auto Pilot disengaged.";
+        RefreshUi(); QueueRedraw();
+    }
+
     void ToggleDock()
     {
         if (campaign?.World.Economy.Player == null || InCombat || jumping) return;
@@ -753,6 +919,13 @@ public partial class Atlas : Node2D
     {
         if (captureMode)
         {
+            if (captureFrames == 0 && capturePickPos.HasValue)
+            {
+                Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = capturePickPos.Value });
+                Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = false, Position = capturePickPos.Value });
+            }
+            if (captureFrames == 2)
+                GD.Print($"PICK TEST after synthetic right-click: poiPick={(poiPick == null ? "NULL" : poiPick.Label)} poiMenuVisible={poiMenu?.Visible} status={campaign.LastStatus}");
             // Frame the system, let shaders warm up, then screenshot + quit.
             SyncCelestials();
             QueueRedraw();
@@ -795,6 +968,9 @@ public partial class Atlas : Node2D
             }
             var pl = battle.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
             if (pl != null && combatFollowPlayer) combatCamPos = new Vector2((float)pl.X, (float)pl.Y);
+            // Combat gets its own backdrop (no system star/planets/asteroids):
+            // SyncCelestials hides celestials and sets a distinct tint.
+            SyncCelestials();
             QueueRedraw();
             return;
         }
@@ -841,16 +1017,61 @@ public partial class Atlas : Node2D
         if (InSystemLayer && !p.DockedStationId.HasValue && !jumping)
         {
             float dt = (float)delta;
-            if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) shipAngle -= (float)p.TurnSpeed * dt;
-            if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) shipAngle += (float)p.TurnSpeed * dt;
-            var fwd = new Vector2(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
-            if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up))
+            bool manual = Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.D)
+                || Input.IsKeyPressed(Key.Up) || Input.IsKeyPressed(Key.Left) || Input.IsKeyPressed(Key.Down) || Input.IsKeyPressed(Key.Right);
+            if (manual && autoPilot) { autoPilot = false; campaign.LastStatus = "Auto Pilot disengaged (manual input)."; }
+            if (autoPilot && autoDest != null)
             {
-                shipVel += fwd * (float)p.ThrustAccel * 2.18f * dt;
-                shipThrusting = true;
+                var target = AutoDestWorldPos(campaign.World.Economy, autoDest, Time.GetTicksMsec() / 1000.0);
+                float dist = target.DistanceTo(shipPos);
+                int hop = AutoNextHop(campaign.World.Economy, autoDest);
+                if (hop < 0 && campaign.World.Economy.Player!.CurrentSystemId != autoDest.DestSystemId)
+                {
+                    autoPilot = false;
+                    campaign.LastStatus = $"Auto Pilot: no safe route to {autoDest.Label}.";
+                }
+                else
+                {
+                float arrive = hop >= 0 ? JumpRadius : autoDest.Kind switch { "Station" => DockRadius, "Gate" => JumpRadius, _ => 140f };
+                if (dist <= arrive)
+                {
+                    if (hop >= 0) { TryJump(hop); } // keep autoPilot on: resume in the next system
+                    else
+                    {
+                        autoPilot = false;
+                        if (autoDest.Kind == "Station") ToggleDock();
+                        else if (autoDest.Kind == "Gate") TryJump(autoDest.TargetSys);
+                        else campaign.LastStatus = $"Auto Pilot arrived at {autoDest.Label}.";
+                    }
+                }
+                else
+                {
+                    float desired = MathF.Atan2(target.Y - shipPos.Y, target.X - shipPos.X);
+                    float err = MathF.Atan2(MathF.Sin(desired - shipAngle), MathF.Cos(desired - shipAngle));
+                    shipAngle += Math.Clamp(err, -(float)p.TurnSpeed * dt, (float)p.TurnSpeed * dt);
+                    if (MathF.Abs(err) < 0.4f)
+                    {
+                        var fwd = new Vector2(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
+                        shipVel += fwd * (float)p.ThrustAccel * 2.18f * dt;
+                        shipThrusting = true;
+                    }
+                    else shipVel = shipVel.MoveToward(Vector2.Zero, (float)p.ThrustAccel * 2.18f * 1.15f * dt);
+                }
+                }
             }
-            if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down))
-                shipVel = shipVel.MoveToward(Vector2.Zero, (float)p.ThrustAccel * 2.18f * 1.15f * dt);
+            else
+            {
+                if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) shipAngle -= (float)p.TurnSpeed * dt;
+                if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) shipAngle += (float)p.TurnSpeed * dt;
+                var fwd = new Vector2(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
+                if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up))
+                {
+                    shipVel += fwd * (float)p.ThrustAccel * 2.18f * dt;
+                    shipThrusting = true;
+                }
+                if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down))
+                    shipVel = shipVel.MoveToward(Vector2.Zero, (float)p.ThrustAccel * 2.18f * 1.15f * dt);
+            }
 
             // Cruise scales with engine tier: 120 u/s base, 80/55x tier 2, 110/55x tier 3.
             float maxSpd = LocalCruiseBase * (float)(p.CruiseSpeed / 55.0);
@@ -872,7 +1093,7 @@ public partial class Atlas : Node2D
 
         if (InCombat)
         {
-            celestials.UpdateBackdrop(Size, combatCamPos * 2.0f, combatZoom, true, new Color(0.14f, 0.10f, 0.24f), new Color(0.30f, 0.10f, 0.16f), 7.3f);
+            celestials.UpdateBackdrop(Size, combatCamPos * 2.0f, combatZoom, false, new Color(0.14f, 0.10f, 0.24f), new Color(0.30f, 0.10f, 0.16f), 7.3f);
             celestials.HideCelestials();
             return;
         }
@@ -1029,6 +1250,7 @@ public partial class Atlas : Node2D
             if (k.Keycode == Key.M) { ZoomToGalaxy(); return; }
             if (k.Keycode == Key.F) { ZoomToShip(); return; }
             if (k.Keycode == Key.E) { ToggleDock(); return; }
+            if (k.Keycode == Key.P) { ToggleAutoPilot(); return; }
             if (k.Keycode == Key.J && InSystemLayer && !p.DockedStationId.HasValue && !jumping)
             {
                 var nbs = econ.Map.Lanes.Where(l => l.A == p.CurrentSystemId || l.B == p.CurrentSystemId)
@@ -1066,7 +1288,7 @@ public partial class Atlas : Node2D
                 else hoveredSystemId = -1;
             }
         }
-        else if (e is InputEventMouseButton b && b.Pressed)
+        else if (e is InputEventMouseButton b)
         {
             if (b.Position.X < LeftWidth || b.Position.X > Size.X - ActiveRightWidth) return;
             if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
@@ -1096,15 +1318,35 @@ public partial class Atlas : Node2D
                 }
                 layerLabel.Text = $"LAYER: {CurrentLayerName}";
             }
-            else if (b.ButtonIndex == MouseButton.Left)
+            else if (b.ButtonIndex == MouseButton.Right && b.Pressed)
+            {
+                if (!jumping)
+                {
+                    if (!InSystemLayer) { campaign.LastStatus = "Zoom into your system (wheel) to set a destination."; RefreshUi(); }
+                    else
+                    {
+                        int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
+                        {
+                            poiPick = PickPoi(econ, b.Position, viewSysId);
+                            if (poiPick != null)
+                            {
+                                poiMenu!.Clear();
+                                poiMenu.AddItem($"Set Destination: {poiPick.Label}", 1);
+                                poiMenu.AddItem(autoPilot ? "Disengage Auto Pilot" : "Toggle Auto Pilot (P)", 2);
+                                poiMenu.Popup(new Rect2I((int)b.Position.X, (int)b.Position.Y, 1, 1));
+                            }
+                            else { campaign.LastStatus = "No point of interest near cursor. Right-click a station, gate or planet."; RefreshUi(); }
+                        }
+                    }
+                }
+            }
+            else if (b.ButtonIndex == MouseButton.Left && b.Pressed)
             {
                 if (InSystemLayer && !jumping)
                 {
-                    var localPos = (b.Position - SystemOrigin(true)) / SysScale;
-                    var nbs = econ.Map.Lanes.Where(l => l.A == p.CurrentSystemId || l.B == p.CurrentSystemId)
-                        .Select(l => l.A == p.CurrentSystemId ? l.B : l.A);
-                    foreach (int nb in nbs)
-                        if (LocalBeaconPos(econ, p.CurrentSystemId, nb).DistanceTo(localPos) <= JumpRadius) { TryJump(nb); return; }
+                    int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
+                    var hit = PickPoi(econ, b.Position, viewSysId);
+                    if (hit != null && viewSysId == p.CurrentSystemId) { ShowPoiInfo(hit); return; }
                 }
                 else
                 {
@@ -1520,6 +1762,16 @@ public partial class Atlas : Node2D
             string nbName = string.IsNullOrEmpty(econ.Map.Systems[nb].Name) ? $"VW-{nb:D5}" : econ.Map.Systems[nb].Name;
             DrawString(ThemeDB.FallbackFont, bp + new Vector2(-34, -26), $"{nbName} ({PlayerActions.JumpFuelCost(econ, viewSysId, nb)}F)", fontSize: 10, modulate: bc);
             if (near && !blocked) DrawString(ThemeDB.FallbackFont, bp + new Vector2(-26, 34), "[J] JUMP", fontSize: 10, modulate: mint);
+        }
+
+        // Auto Pilot destination marker + route line.
+        if (autoDest != null && playerIsHere)
+        {
+            var dp = origin + AutoDestWorldPos(econ, autoDest, Time.GetTicksMsec() / 1000.0) * SysScale;
+            var spDraw = origin + shipPos * SysScale;
+            DrawLine(spDraw, dp, new Color(mint, autoPilot ? 0.7f : 0.35f), 1.5f, true);
+            DrawArc(dp, 14f, 0, MathF.Tau, 24, autoPilot ? mint : new Color(mint, 0.5f), 2f, true);
+            DrawString(ThemeDB.FallbackFont, dp + new Vector2(-40, -20), autoPilot ? $"AUTO PILOT -> {autoDest.Label}" : $"DEST: {autoDest.Label} (P)" , fontSize: 11, modulate: mint);
         }
 
         // Real haulers in this system only (Phase 2, presentation only).

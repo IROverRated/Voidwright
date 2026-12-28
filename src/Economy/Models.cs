@@ -279,6 +279,9 @@ public sealed class EconomyWorld
     public List<Station> Stations { get; } = new();
     public List<Hauler> Haulers { get; } = new();
     public List<HaulerPool> HaulerPools { get; } = new();
+    // Lane transit log for gate info: (tick, fromSystem, toSystem), capped.
+    // Additive save field; old saves deserialize with an empty log.
+    public List<(int Tick, int From, int To)> LaneTransitLog { get; } = new();
     public List<Miner> Miners { get; } = new();
     public List<ReserveState> Reserves { get; } = new();
 

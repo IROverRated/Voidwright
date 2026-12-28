@@ -1169,4 +1169,12 @@ Test("hauler Id invariant: Haulers list stays in contiguous Id order through mat
     finally { if(File.Exists(path)) File.Delete(path); }
 });
 
+Test("lane transit log records hauler lane crossings for gate info",()=>{
+    var w=Scenarios.FrontierEconomy(Generator.Create(new Settings(Seed:42,Systems:30)));
+    Simulator.Run(w,200,verifyEveryTick:true);
+    Assert(w.TotalDeliveries>0, "expected deliveries");
+    Assert(w.LaneTransitLog.Count>0, "expected lane transits recorded");
+    Assert(w.LaneTransitLog.All(e=>e.Tick<=w.Tick), "transit ticks must not exceed current tick");
+});
+
 Console.WriteLine($"{passed} tests passed");
