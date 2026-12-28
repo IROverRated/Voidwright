@@ -70,6 +70,8 @@ public sealed class Firm
     public long Expenses { get; set; }
     public long WagesPaid { get; set; }
     public bool Bankrupt { get; set; }
+    // Consecutive ticks at 0 credits; insolvency after 50 (cash-starved).
+    public int CashStarvedTicks { get; set; }
 }
 
 public sealed class Station

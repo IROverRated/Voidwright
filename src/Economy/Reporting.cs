@@ -91,6 +91,7 @@ public static class EconomyReporting
                 st.Name,
                 st.SystemId,
                 st.Role,
+                st.Population,
                 Stock = st.Stock.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                 Production = st.Production.Select(p => new
                 {

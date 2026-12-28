@@ -1313,8 +1313,8 @@ Test("insolvent firm shuts down production and quotes, recovers with cash",()=>{
     var firm=w.GetFirm(refinery.OwnerFirmId);
     w.InitialTotalCredits -= firm.Credits; firm.Credits=0;
     foreach(var st in w.Stations.Where(s=>s.OwnerFirmId==firm.Id)) foreach(var kv in st.Stock.ToArray()) { w.Inventory.Founding[kv.Key] -= kv.Value; st.Stock.Remove(kv.Key); }
-    Simulator.Step(w); // insolvency flagged at end of step
-    Assert(firm.Bankrupt,"firm with no cash and no stock should be bankrupt");
+    Simulator.Run(w,55,verifyEveryTick:true); // 50+ ticks at 0 credits -> insolvent
+    Assert(firm.Bankrupt,"firm cash-starved for 50+ ticks should be bankrupt");
     int cyclesBefore=refinery.Production.Sum(p=>p.CyclesCompleted);
     Simulator.Step(w); // production + quotes use the flagged state
     Assert(refinery.Production.Sum(p=>p.CyclesCompleted)==cyclesBefore,"insolvent station must not produce");

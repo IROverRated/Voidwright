@@ -165,12 +165,13 @@ public static class Simulator
         StepShipyards(world);
         StepAttrition(world);
 
-        // 5. Update insolvency status
+        // 5. Update insolvency status: 50 consecutive ticks at 0 credits
+        // (cash-starved). Stock alone no longer shields a firm — a firm
+        // that cannot pay wages for 50 ticks shuts down.
         foreach (var f in world.Firms)
         {
-            bool hasCargoOrStock = world.Stations.Any(st => st.OwnerFirmId == f.Id && st.Stock.Values.Any(v => v > 0))
-                || world.Haulers.Any(h => h.OwnerFirmId == f.Id && h.CargoQty > 0);
-            f.Bankrupt = f.Credits == 0 && !hasCargoOrStock;
+            f.CashStarvedTicks = f.Credits == 0 ? f.CashStarvedTicks + 1 : 0;
+            f.Bankrupt = f.CashStarvedTicks >= 50;
         }
     }
 
@@ -466,12 +467,16 @@ public static class Simulator
         }
         // Population dynamics: grow when Supplies and Fuel are stocked,
         // shrink on shortage. One step per 10 ticks, capped at 100.
+        if (world.Tick % 10 == 0)
         foreach (var st in world.Stations)
         {
-            if (world.Tick % 10 != 0) break;
-            bool fed = st.GetStock(Commodity.Supplies) > 0 && st.GetStock(Commodity.Fuel) > 0;
+            // Only colonies (stations with demands) have population
+            // dynamics; industrial sites never hold Supplies/Fuel.
+            if (st.Demands.Count == 0) continue;
+            bool fed = st.GetStock(Commodity.Supplies) >= 5 && st.GetStock(Commodity.Fuel) >= 5;
             if (fed) st.Population = Math.Min(100, st.Population + 1);
-            else if (st.Population > 0) st.Population--;
+            else if (st.GetStock(Commodity.Supplies) == 0 && st.GetStock(Commodity.Fuel) == 0)
+                if (st.Population > 0) st.Population--;
         }
 
         foreach (var st in world.Stations)
