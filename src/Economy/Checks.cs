@@ -13,7 +13,11 @@ public static class EconomyChecks
         {
             if (f.Credits < 0)
                 throw new InvalidDataException($"Negative firm balance for {f.Name}: {f.Credits}.");
-            long reservedForFirm = Simulator.TotalReservedCashForFirm(world, f.Id);
+            // Exact scan: the per-tick ReservedCashByFirm cache is
+            // tick-start state and must not weaken this check.
+            long reservedForFirm = 0;
+            foreach (var st in world.Stations)
+                if (st.OwnerFirmId == f.Id) reservedForFirm += st.ReservedCash;
             if (reservedForFirm < 0 || reservedForFirm > f.Credits)
                 throw new InvalidDataException($"Firm {f.Name} reserved cash {reservedForFirm} exceeds balance {f.Credits}.");
             totalCredits += f.Credits;

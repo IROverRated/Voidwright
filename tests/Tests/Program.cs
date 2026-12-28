@@ -1177,4 +1177,17 @@ Test("lane transit log records hauler lane crossings for gate info",()=>{
     Assert(w.LaneTransitLog.All(e=>e.Tick<=w.Tick), "transit ticks must not exceed current tick");
 });
 
+Test("large fleet: 200 haulers sustain healthy deliveries with exact conservation",()=>{
+    var w=Scenarios.Create("frontier",42,200,individualHaulerCap:200,targetHaulers:200);
+    Assert(w.Haulers.Count>=200, $"expected >=200 haulers, got {w.Haulers.Count}");
+    Simulator.Run(w,300,verifyEveryTick:true);
+    Assert(w.TotalDeliveries>=50, $"200-hauler fleet should deliver >=50 in 300 ticks, got {w.TotalDeliveries}");
+    Assert(w.Firms.All(f=>f.Credits>=0), "firm balances must never go negative");
+});
+Test("large fleet: 400 haulers at 500 systems do not collapse",()=>{
+    var w=Scenarios.Create("frontier",42,500,individualHaulerCap:400,targetHaulers:400);
+    Assert(w.Haulers.Count>=400, $"expected >=400 haulers, got {w.Haulers.Count}");
+    Simulator.Run(w,300,verifyEveryTick:true);
+    Assert(w.TotalDeliveries>=10, $"400-hauler fleet should deliver >=10 in 300 ticks, got {w.TotalDeliveries}");
+});
 Console.WriteLine($"{passed} tests passed");

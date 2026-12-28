@@ -305,6 +305,14 @@ public sealed class EconomyWorld
     // Lane adjacency for the current tick (disruptions static within a Step).
     [JsonIgnore] public List<(int To, double Dist)>[]? AdjacencyCache { get; set; }
     [JsonIgnore] public int AdjacencyTick { get; set; } = -1;
+    // Cash committed to unpicked contracts per firm (qty x buy price).
+    // Rebuilt once per Simulator.Step and updated incrementally on
+    // contract transitions; never serialized. AvailableCash reads it
+    // in O(1) instead of rescanning every hauler per call.
+    [JsonIgnore] public Dictionary<int, long> PendingPickupCash { get; } = new();
+    // ReservedCash summed per firm, rebuilt once per Simulator.Step.
+    // AvailableCash reads it in O(1) instead of rescanning all stations.
+    [JsonIgnore] public Dictionary<int, long> ReservedCashByFirm { get; } = new();
     public int TotalDeliveries { get; set; }
     public int CancelledContracts { get; set; }
     public int InterceptedShipments { get; set; }

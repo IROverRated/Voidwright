@@ -4,6 +4,8 @@ public static class Simulator
 {
     public static long TotalReservedCashForFirm(EconomyWorld world, int firmId)
     {
+        if (world.ReservedCashByFirm.Count > 0)
+            return world.ReservedCashByFirm.GetValueOrDefault(firmId);
         long sum = 0;
         for (int i = 0; i < world.Stations.Count; i++)
             if (world.Stations[i].OwnerFirmId == firmId)
@@ -11,8 +13,44 @@ public static class Simulator
         return sum;
     }
 
-    public static long AvailableCash(EconomyWorld world, int firmId) =>
-        Math.Max(0, world.GetFirm(firmId).Credits - TotalReservedCashForFirm(world, firmId));
+    static void RebuildReservedCashByFirm(EconomyWorld world)
+    {
+        world.ReservedCashByFirm.Clear();
+        foreach (var st in world.Stations)
+            world.ReservedCashByFirm[st.OwnerFirmId] = world.ReservedCashByFirm.GetValueOrDefault(st.OwnerFirmId) + st.ReservedCash;
+    }
+
+    public static long AvailableCash(EconomyWorld world, int firmId, int excludeHaulerId = -1)
+    {
+        long pending = world.PendingPickupCash.GetValueOrDefault(firmId);
+        if (excludeHaulerId >= 0)
+        {
+            // By Id, not list index: a pool-materialized candidate may
+            // not be in world.Haulers yet when CompletePickup runs.
+            var h = world.Haulers.FirstOrDefault(x => x.Id == excludeHaulerId);
+            var c = h?.ActiveContract;
+            if (h != null && h.OwnerFirmId == firmId && c != null && !c.PickedUp)
+                pending -= (long)c.Quantity * c.BuyUnitPrice;
+        }
+        return Math.Max(0, world.GetFirm(firmId).Credits - TotalReservedCashForFirm(world, firmId) - pending);
+    }
+
+    static void RebuildPendingPickups(EconomyWorld world)
+    {
+        world.PendingPickupCash.Clear();
+        foreach (var h in world.Haulers)
+        {
+            var c = h.ActiveContract;
+            if (c != null && !c.PickedUp)
+                world.PendingPickupCash[h.OwnerFirmId] = world.PendingPickupCash.GetValueOrDefault(h.OwnerFirmId) + (long)c.Quantity * c.BuyUnitPrice;
+        }
+    }
+
+    static void AddPendingPickup(EconomyWorld world, int firmId, long amount) =>
+        world.PendingPickupCash[firmId] = world.PendingPickupCash.GetValueOrDefault(firmId) + amount;
+
+    static void RemovePendingPickup(EconomyWorld world, int firmId, long amount) =>
+        world.PendingPickupCash[firmId] = Math.Max(0, world.PendingPickupCash.GetValueOrDefault(firmId) - amount);
 
     public static bool TryTransfer(EconomyWorld world, int fromAccountId, int toAccountId, long amount, string reason, bool isWage = false)
     {
@@ -98,6 +136,7 @@ public static class Simulator
             // Intercepted before loading: release the unpicked contract's reservations
             // so the shipment does not linger as a phantom promise.
             var c = h.ActiveContract;
+            RemovePendingPickup(world, h.OwnerFirmId, (long)c.Quantity * c.BuyUnitPrice);
             var src = world.GetStation(c.SourceStationId);
             var dest = world.GetStation(c.DestStationId);
             src.ReservedOut[c.Commodity] = Math.Max(0, src.GetReservedOut(c.Commodity) - c.Quantity);
@@ -115,6 +154,8 @@ public static class Simulator
     {
         world.Tick++;
         world.PathCache.Clear();
+        RebuildPendingPickups(world);
+        RebuildReservedCashByFirm(world);
         Reserves.RegrowAll(world);
         StepProduction(world);
         StepDemandAndCivicFlow(world);
@@ -443,24 +484,53 @@ public static class Simulator
         // afterwards; only the hauler-specific leg1 route is computed per
         // hauler, from the per-tick PathCache.
         var (candidates, anyLeg2Disrupted) = BuildCandidates(world, sells, buysByCommodity);
+        // Firm cash snapshot for this tick's dispatch decisions, built
+        // once (not per hauler): assignment itself transfers no money,
+        // and TryAssignCandidate debits the dest firm's entry on lock.
+        var firmCash = world.Firms.ToDictionary(f => f.Id, f => AvailableCash(world, f.Id));
         int dispatchesThisTick = 0;
         void StepOneHauler(Hauler h)
         {
-            // Crew wage and maintenance paid to LaborPool from available cash
-            long opCost = Math.Min(h.WagePerTick + h.MaintenancePerTick, AvailableCash(world, h.OwnerFirmId));
-            if (opCost > 0)
-                TryTransfer(world, h.OwnerFirmId, EconomyWorld.LaborPoolAccountId, opCost, $"{h.Name} crew wages & upkeep", isWage: true);
+            // Crew wage and maintenance paid to LaborPool from available
+            // cash, but only while the hauler is actually working. Idle
+            // reserves cost nothing: charging every idle hauler every tick
+            // drained logistics firms to zero before any delivery could
+            // earn revenue back (the >80-ship collapse), because freight
+            // firms own no stations and can only earn from deliveries.
+            if (h.State is not (HaulerState.Idle or HaulerState.Stranded))
+            {
+                long opCost = Math.Min(h.WagePerTick + h.MaintenancePerTick, AvailableCash(world, h.OwnerFirmId));
+                if (opCost > 0)
+                    TryTransfer(world, h.OwnerFirmId, EconomyWorld.LaborPoolAccountId, opCost, $"{h.Name} crew wages & upkeep", isWage: true);
+            }
 
             if (h.State is HaulerState.Idle or HaulerState.Stranded)
             {
-                TryRefuelLocally(world, h);
+                // No unconditional top-up: refuelling every idle hauler to
+                // full each tick bankrupted logistics firms on tick 1
+                // (200 haulers x ~400cr >> starting capital). Refuel only
+                // on the low-fuel path below or when dispatch is
+                // fuel-blocked (TryDispatchRefuelTrip -> TryRefuelLocally).
                 if (h.Fuel < Math.Max(6, h.FuelCapacity / 3))
                 {
                     if (TryDispatchRefuelTrip(world, h)) return;
                 }
                 // Dispatch office processes a bounded batch per tick; the
                 // rest wait idle rather than re-scanning the whole market.
-                if (dispatchesThisTick < 16) { dispatchesThisTick++; TryAssignCandidate(world, h, candidates, anyLeg2Disrupted); }
+                if (dispatchesThisTick < 16)
+                {
+                    dispatchesThisTick++;
+                    bool fuelBlocked = false;
+                    if (!TryAssignCandidate(world, h, candidates, anyLeg2Disrupted, firmCash, out fuelBlocked))
+                    {
+                        // Fuel-starved, not market-starved: a candidate was
+                        // reachable and stocked but needed more fuel than
+                        // carried. Refuel proactively instead of idling
+                        // forever at 70/90 fuel (the >80-ship collapse).
+                        if (fuelBlocked && h.Fuel < h.FuelCapacity)
+                            TryDispatchRefuelTrip(world, h);
+                    }
+                }
                 return;
             }
 
@@ -485,7 +555,7 @@ public static class Simulator
         int startId = haulerCount == 0 ? 0 : (int)((long)world.Tick * 16 % haulerCount);
         foreach (var h in world.Haulers) if (h.Id >= startId) StepOneHauler(h);
         foreach (var h in world.Haulers) if (h.Id < startId) StepOneHauler(h);
-        StepHaulerPools(world, candidates, anyLeg2Disrupted, ref dispatchesThisTick);
+        StepHaulerPools(world, candidates, anyLeg2Disrupted, firmCash, ref dispatchesThisTick);
     }
 
     // Fleet aggregates: one aggregate wage transfer and at most one
@@ -493,7 +563,7 @@ public static class Simulator
     // cap with individual haulers. A pooled ship materializes into an
     // individual Hauler only when it takes a contract; pooled ships
     // never refuel-trip (they are idle reserves at their home system).
-    static void StepHaulerPools(EconomyWorld world, List<CandidateContract> candidates, bool anyLeg2Disrupted, ref int dispatchesThisTick)
+    static void StepHaulerPools(EconomyWorld world, List<CandidateContract> candidates, bool anyLeg2Disrupted, Dictionary<int, long> firmCash, ref int dispatchesThisTick)
     {
         foreach (var pool in world.HaulerPools.OrderBy(p => p.Id).ToArray())
         {
@@ -519,7 +589,7 @@ public static class Simulator
                 WagePerTick = pool.WagePerTick,
                 MaintenancePerTick = pool.MaintenancePerTick
             };
-            TryAssignCandidate(world, candidate, candidates, anyLeg2Disrupted);
+            TryAssignCandidate(world, candidate, candidates, anyLeg2Disrupted, firmCash, out _);
             if (candidate.ActiveContract != null)
             {
                 pool.Count--;
@@ -558,20 +628,27 @@ public static class Simulator
 
     static bool TryDispatchRefuelTrip(EconomyWorld world, Hauler h)
     {
-        PathResult? bestPath = null;
-        Station? bestDepot = null;
+        // Nearest-first by straight-line distance (a lower bound on any
+        // route), stopping at the first reachable depot. Scanning every
+        // station with Dijkstra per hauler was O(haulers x stations)
+        // path computations per tick.
+        var depots = new List<(Station St, double Straight)>();
         foreach (var st in world.Stations)
         {
             if (st.AvailableToSell(Commodity.Fuel) <= 0) continue;
+            depots.Add((st, Pathfinding.Distance(world.Map, h.CurrentSystemId, st.SystemId)));
+        }
+        depots.Sort((x, y) => x.Straight.CompareTo(y.Straight));
+        PathResult? bestPath = null;
+        Station? bestDepot = null;
+        foreach (var (st, _) in depots)
+        {
             var path = Pathfinding.ShortestSafePath(world, h.CurrentSystemId, st.SystemId);
             if (path == null) continue;
-            int fuelNeeded = EstimateFuel(world, path.TotalDistance);
-            if (fuelNeeded > h.Fuel) continue;
-            if (bestPath == null || path.TotalDistance < bestPath.TotalDistance)
-            {
-                bestPath = path;
-                bestDepot = st;
-            }
+            if (EstimateFuel(world, path.TotalDistance) > h.Fuel) continue;
+            bestPath = path;
+            bestDepot = st;
+            break;
         }
         if (bestDepot == null || bestPath == null)
         {
@@ -711,12 +788,10 @@ public static class Simulator
     // Fuel, cash, capacity and current reservations are re-checked per
     // candidate, and reservations are locked atomically on acceptance,
     // so a candidate can never be double-assigned or over-reserved.
-    static void TryAssignCandidate(EconomyWorld world, Hauler h, List<CandidateContract> candidates, bool anyLeg2Disrupted)
+    static bool TryAssignCandidate(EconomyWorld world, Hauler h, List<CandidateContract> candidates, bool anyLeg2Disrupted, Dictionary<int, long> firmCash, out bool fuelBlocked)
     {
+        fuelBlocked = false;
         int fuelBaseCost = CommodityCatalog.BasePrice(Commodity.Fuel);
-        // Cash is read-only during assignment (no transfers until a
-        // contract is accepted), so snapshot once per hauler.
-        var firmCash = world.Firms.ToDictionary(f => f.Id, f => AvailableCash(world, f.Id));
         long haulerAvailCash = firmCash[h.OwnerFirmId];
         TradeContract? best = null;
         string? blockedReason = null;
@@ -741,6 +816,7 @@ public static class Simulator
             int fuelNeeded = EstimateFuel(world, totalDist);
             if (fuelNeeded > h.Fuel)
             {
+                fuelBlocked = true;
                 blockedReason ??= $"Insufficient fuel ({h.Fuel}) for {cand.Commodity} run {src.Name} -> {dst.Name} (needs {fuelNeeded}).";
                 continue;
             }
@@ -789,7 +865,7 @@ public static class Simulator
                 const string idleMsg = "Idle: No profitable trade route after fuel, wages and upkeep.";
                 if (h.StatusReason != idleMsg) h.RecordDecision(world.Tick, idleMsg);
             }
-            return;
+            return false;
         }
         // Lock reservations atomically to prevent duplicate promises.
         var pickStation = world.GetStation(best.SourceStationId);
@@ -797,6 +873,8 @@ public static class Simulator
         pickStation.ReservedOut[best.Commodity] = pickStation.GetReservedOut(best.Commodity) + best.Quantity;
         dropStation.ReservedIn[best.Commodity] = dropStation.GetReservedIn(best.Commodity) + best.Quantity;
         dropStation.ReservedCash += best.DestReservedCash;
+        firmCash[dropStation.OwnerFirmId] -= best.DestReservedCash;
+        AddPendingPickup(world, h.OwnerFirmId, (long)best.Quantity * best.BuyUnitPrice);
         h.ActiveContract = best;
         h.State = HaulerState.HeadingToPickup;
         string summary = $"{best.Quantity} {best.Commodity}: {pickStation.Name} -> {dropStation.Name} (margin +{best.ExpectedMargin} cr)";
@@ -804,6 +882,7 @@ public static class Simulator
         h.RecordDecision(world.Tick, $"Accepted contract {summary}");
         if (h.CurrentSystemId == pickStation.SystemId)
             CompletePickup(world, h);
+        return true;
     }
 
     static void AdvanceContract(EconomyWorld world, Hauler h)
@@ -878,6 +957,7 @@ public static class Simulator
     static void CompletePickup(EconomyWorld world, Hauler h)
     {
         var c = h.ActiveContract!;
+        RemovePendingPickup(world, h.OwnerFirmId, (long)c.Quantity * c.BuyUnitPrice);
         var src = world.GetStation(c.SourceStationId);
         var dst = world.GetStation(c.DestStationId);
 
@@ -885,7 +965,7 @@ public static class Simulator
         src.ReservedOut[c.Commodity] = Math.Max(0, src.GetReservedOut(c.Commodity) - c.Quantity);
 
         int stockAvail = src.GetStock(c.Commodity);
-        long haulerCash = AvailableCash(world, h.OwnerFirmId);
+        long haulerCash = AvailableCash(world, h.OwnerFirmId, h.Id);
         int afford = src.OwnerFirmId == h.OwnerFirmId ? stockAvail : (int)Math.Min(stockAvail, haulerCash / Math.Max(1, c.BuyUnitPrice));
         int actual = Math.Min(c.Quantity, Math.Min(stockAvail, afford));
 
@@ -972,6 +1052,7 @@ public static class Simulator
     static void CancelUnpickedContract(EconomyWorld world, Hauler h, string reason)
     {
         var c = h.ActiveContract!;
+        RemovePendingPickup(world, h.OwnerFirmId, (long)c.Quantity * c.BuyUnitPrice);
         var src = world.GetStation(c.SourceStationId);
         var dst = world.GetStation(c.DestStationId);
         src.ReservedOut[c.Commodity] = Math.Max(0, src.GetReservedOut(c.Commodity) - c.Quantity);
