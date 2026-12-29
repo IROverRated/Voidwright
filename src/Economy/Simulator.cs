@@ -175,6 +175,71 @@ public static class Simulator
             f.Bankrupt = f.CashStarvedTicks >= 50;
         }
         StepFirmLifecycle(world);
+        if (world.Tick % DiplomacyIntervalTicks == 0) StepDiplomacy(world);
+    }
+
+    // ---- Slice 5: dynamic diplomacy ----
+    public const int DiplomacyIntervalTicks = 120;
+
+    static uint DiplomacyHash(int seed, int tick, int factionA, int factionB)
+    {
+        uint h = (uint)(seed * 374761393 + tick * 668265263 + factionA * 974634211 + factionB * 2654435761);
+        h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+        return h;
+    }
+
+    public static void StepDiplomacy(EconomyWorld world)
+    {
+        if (world.FactionRelations.Count == 0) return; // minimal / no-faction no-op
+        foreach (var rel in world.FactionRelations.OrderBy(r => r.FactionAId).ThenBy(r => r.FactionBId).ToArray())
+        {
+            rel.LastDiplomacyTick = world.Tick;
+            if (rel.Embargo)
+            {
+                // Détente only from a hostile embargo: a manually imposed
+                // embargo at neutral standing persists until lifted.
+                if (rel.Standing < -20)
+                {
+                    rel.Standing = Math.Clamp(rel.Standing + 8, -100, 100);
+                    if (rel.Standing >= -20)
+                    {
+                        rel.Embargo = false;
+                        rel.TariffBps = 500;
+                        world.DiplomaticEventsCount++;
+                        world.Events.Add(new SimEvent(world.Tick, "diplomacy_detente", $"Factions {rel.FactionAId} and {rel.FactionBId} reached détente (standing {rel.Standing}); embargo lifted, tariff reduced to 500 bps."));
+                    }
+                }
+                continue;
+            }
+            // Economic rivalry / border friction: deterministic roll,
+            // only when both factions field at least 2 stations.
+            int stationsA = world.Stations.Count(st => world.GetFirm(st.OwnerFirmId).FactionId == rel.FactionAId);
+            int stationsB = world.Stations.Count(st => world.GetFirm(st.OwnerFirmId).FactionId == rel.FactionBId);
+            if (stationsA >= 2 && stationsB >= 2)
+            {
+                uint hash = DiplomacyHash(world.Seed, world.Tick, rel.FactionAId, rel.FactionBId);
+                if (hash % 2 == 0)
+                    rel.Standing = Math.Clamp(rel.Standing + (-15 + (int)(hash % 26)), -100, 100);
+            }
+            if (rel.Standing <= -60)
+            {
+                rel.Embargo = true;
+                world.DiplomaticEventsCount++;
+                world.Events.Add(new SimEvent(world.Tick, "diplomacy_embargo", $"Factions {rel.FactionAId} and {rel.FactionBId} embargoed each other (standing {rel.Standing})."));
+            }
+            else if (rel.Standing <= -30 && rel.TariffBps < 2500)
+            {
+                rel.TariffBps = Math.Min(2500, rel.TariffBps + 500);
+                world.DiplomaticEventsCount++;
+                world.Events.Add(new SimEvent(world.Tick, "diplomacy_tariff", $"Factions {rel.FactionAId} and {rel.FactionBId} raised tariff to {rel.TariffBps} bps (standing {rel.Standing})."));
+            }
+            else if (rel.Standing >= 25 && rel.TariffBps > 0)
+            {
+                rel.TariffBps = Math.Max(0, rel.TariffBps - 500);
+                world.DiplomaticEventsCount++;
+                world.Events.Add(new SimEvent(world.Tick, "diplomacy_treaty", $"Factions {rel.FactionAId} and {rel.FactionBId} signed a trade treaty; tariff reduced to {rel.TariffBps} bps (standing {rel.Standing})."));
+            }
+        }
     }
 
     // ---- Slice 3: government procurement ----
@@ -1461,7 +1526,12 @@ public static class Simulator
         if (IsCrossFaction(factionSrc, factionDst))
         {
             world.CrossFactionDeliveries++;
-            var rel = world.GetRelation(factionSrc, factionDst);
+            var rel = world.FactionRelations.FirstOrDefault(r => r.FactionAId == Math.Min(factionSrc, factionDst) && r.FactionBId == Math.Max(factionSrc, factionDst))
+                ?? new FactionRelation { FactionAId = Math.Min(factionSrc, factionDst), FactionBId = Math.Max(factionSrc, factionDst) };
+            if (!world.FactionRelations.Contains(rel)) world.FactionRelations.Add(rel);
+            rel.DeliveriesCompleted++;
+            if (rel.DeliveriesCompleted % 10 == 0)
+                rel.Standing = Math.Clamp(rel.Standing + 1, -100, 100);
             if (rel.TariffBps > 0)
             {
                 int tariffPerUnit = (int)((long)c.SellUnitPrice * rel.TariffBps / 10000);

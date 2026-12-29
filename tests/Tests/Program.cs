@@ -1530,4 +1530,52 @@ Test("faction telemetry and WorldSave round-trip preserve relations, tariffs, em
         Assert(re.LaborPoolCredits==econ.LaborPoolCredits && re.TotalDeliveries==econ.TotalDeliveries,"deterministic continuation after faction round-trip");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 5 cross-faction deliveries count per relation and every 10th improves standing",()=>{
+    var w=Scenarios.Create("frontier",42,15);
+    foreach(var r in w.FactionRelations){ r.Standing=50; r.DeliveriesCompleted=9; r.TariffBps=0; }
+    Simulator.Run(w,119,verifyEveryTick:true); // no diplomacy step before tick 120
+    Assert(w.CrossFactionDeliveries>0,$"expected cross-faction deliveries, got {w.CrossFactionDeliveries}");
+    Assert(w.FactionRelations.Sum(r=>r.DeliveriesCompleted)==w.CrossFactionDeliveries+27,$"per-relation delivery counts track cross-faction deliveries (seeded 9 each)");
+    Assert(w.FactionRelations.Any(r=>r.DeliveriesCompleted>=10 && r.Standing>=51),"10th cross-faction delivery nudges standing +1");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 5 diplomacy: hostile standing escalates tariff then embargo, détente lifts it, treaty lowers tariffs",()=>{
+    var w=Scenarios.Create("frontier",42,15);
+    var rel=w.GetRelation(1,2); rel.Standing=-70; rel.TariffBps=0; rel.Embargo=false;
+    Simulator.Run(w,120,verifyEveryTick:true);
+    Assert(rel.Embargo,"standing <= -60 imposes embargo");
+    Assert(w.DiplomaticEventsCount>=1 && w.Events.Any(e=>e.Kind=="diplomacy_embargo"),"embargo event logged and counted");
+    EconomyChecks.Reconcile(w);
+    var w2=Scenarios.Create("frontier",42,15);
+    var r2=w2.GetRelation(1,2); r2.Standing=-30; r2.TariffBps=2500; r2.Embargo=true;
+    Simulator.Run(w2,240,verifyEveryTick:true);
+    Assert(!r2.Embargo && r2.TariffBps==500 && r2.Standing>=-20,$"détente lifts embargo and cuts tariff (standing {r2.Standing}, tariff {r2.TariffBps})");
+    Assert(w2.Events.Any(e=>e.Kind=="diplomacy_detente"),"détente event logged");
+    EconomyChecks.Reconcile(w2);
+    var w3=Scenarios.Create("frontier",42,15);
+    var r3=w3.GetRelation(1,2); r3.Standing=50; r3.TariffBps=1500; r3.Embargo=false;
+    Simulator.Run(w3,120,verifyEveryTick:true);
+    Assert(r3.TariffBps<=1000 && w3.Events.Any(e=>e.Kind=="diplomacy_treaty"),"high standing treaty lowers tariff");
+    EconomyChecks.Reconcile(w3);
+    var minimal=Scenarios.Create("minimal",42);
+    Simulator.Run(minimal,240,verifyEveryTick:true);
+    Assert(minimal.DiplomaticEventsCount==0 && minimal.FactionRelations.Count==0,"minimal scenario diplomacy is a clean no-op");
+});
+Test("Slice 5 diplomacy state round-trips through WorldSave deterministically",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(aw,20,verifyEveryTick:true);
+    var econ=aw.Economy;
+    var rel=econ.GetRelation(1,2); rel.DeliveriesCompleted=42; rel.LastDiplomacyTick=999; rel.Standing=33;
+    econ.DiplomaticEventsCount=7;
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path);
+        var reloaded=WorldSave.Load(path); var re=reloaded.Economy;
+        var rr=re.GetRelation(2,1);
+        Assert(rr.DeliveriesCompleted==42 && rr.LastDiplomacyTick==999 && rr.Standing==33,"relation diplomacy fields round-trip");
+        Assert(re.DiplomaticEventsCount==7,"DiplomaticEventsCount round-trips");
+        AutonomyEngine.Run(aw,10,verifyEveryTick:true); AutonomyEngine.Run(reloaded,10,verifyEveryTick:true);
+        Assert(re.LaborPoolCredits==econ.LaborPoolCredits && re.TotalDeliveries==econ.TotalDeliveries,"deterministic continuation after diplomacy round-trip");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

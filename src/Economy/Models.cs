@@ -76,6 +76,11 @@ public sealed class FactionRelation
     public int Standing { get; set; }
     public int TariffBps { get; set; }
     public bool Embargo { get; set; }
+    // Slice 5: dynamic diplomacy. DeliveriesCompleted counts cross-faction
+    // dropoffs for this pair (every 10 nudges Standing +1); LastDiplomacyTick
+    // records the last StepDiplomacy evaluation. Old saves default to 0.
+    public int DeliveriesCompleted { get; set; }
+    public int LastDiplomacyTick { get; set; }
 }
 
 public sealed class Firm
@@ -390,6 +395,7 @@ public sealed class EconomyWorld
     public int SameFactionDeliveries { get; set; }
     public long TariffCreditsCollected { get; set; }
     public int EmbargoBlockedContracts { get; set; }
+    public int DiplomaticEventsCount { get; set; }
     // Firm lifecycle counters (Slice 2).
     public int Expansions { get; set; }
     public int Auctions { get; set; }

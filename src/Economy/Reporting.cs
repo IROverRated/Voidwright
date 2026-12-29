@@ -85,12 +85,15 @@ public static class EconomyReporting
                     r.FactionBId,
                     r.Standing,
                     r.TariffBps,
-                    r.Embargo
+                    r.Embargo,
+                    r.DeliveriesCompleted,
+                    r.LastDiplomacyTick
                 }).ToArray(),
                 world.CrossFactionDeliveries,
                 world.SameFactionDeliveries,
                 world.TariffCreditsCollected,
-                world.EmbargoBlockedContracts
+                world.EmbargoBlockedContracts,
+                world.DiplomaticEventsCount
             },
             Shipyard = new
             {

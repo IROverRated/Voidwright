@@ -76,6 +76,7 @@ public static class WorldSave
             SameFactionDeliveries = envelope.World.Economy.SameFactionDeliveries,
             TariffCreditsCollected = envelope.World.Economy.TariffCreditsCollected,
             EmbargoBlockedContracts = envelope.World.Economy.EmbargoBlockedContracts,
+            DiplomaticEventsCount = envelope.World.Economy.DiplomaticEventsCount,
             AttritionRate = envelope.World.Economy.AttritionRate,
             FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks

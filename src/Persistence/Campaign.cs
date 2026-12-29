@@ -367,6 +367,7 @@ public static class CampaignEngine
             SameFactionDeliveries = oldEcon.SameFactionDeliveries,
             TariffCreditsCollected = oldEcon.TariffCreditsCollected,
             EmbargoBlockedContracts = oldEcon.EmbargoBlockedContracts,
+            DiplomaticEventsCount = oldEcon.DiplomaticEventsCount,
             FuelUnitsPerDistance = oldEcon.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = oldEcon.QuoteMaxAgeTicks
         };
