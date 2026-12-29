@@ -65,11 +65,17 @@ public static class WorldSave
             ShipsBuilt = envelope.World.Economy.ShipsBuilt,
             ShipsDestroyed = envelope.World.Economy.ShipsDestroyed,
             ShipyardCycles = envelope.World.Economy.ShipyardCycles,
+            Expansions = envelope.World.Economy.Expansions,
+            Auctions = envelope.World.Economy.Auctions,
+            Bailouts = envelope.World.Economy.Bailouts,
             AttritionRate = envelope.World.Economy.AttritionRate,
             FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks
         };
         reloadedEcon.Firms.AddRange(envelope.World.Economy.Firms);
+        // Backfill Slice 2 field for saves written before StartingCredits existed.
+        foreach (var f in reloadedEcon.Firms)
+            if (f.StartingCredits <= 0) f.StartingCredits = f.Credits;
         reloadedEcon.Stations.AddRange(envelope.World.Economy.Stations);
         reloadedEcon.Haulers.AddRange(envelope.World.Economy.Haulers);
         reloadedEcon.HaulerPools.AddRange(envelope.World.Economy.HaulerPools);

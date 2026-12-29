@@ -1324,4 +1324,76 @@ Test("insolvent firm shuts down production and quotes, recovers with cash",()=>{
     Simulator.Run(w,20,verifyEveryTick:true);
     Assert(!firm.Bankrupt,"firm with cash should recover");
 });
+Test("firm expansion consumes Metal+HullParts+cash, adds station, conserves exactly",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var firm=w.Firms[0]; // mining, owns the mine
+    var mine=w.Stations[0];
+    mine.Capacity[Commodity.Metal]=100; mine.Capacity[Commodity.HullParts]=100;
+    w.Inventory.Founding[Commodity.Metal]+=10; w.Inventory.Founding[Commodity.HullParts]+=10;
+    mine.Stock[Commodity.Metal]=10; mine.Stock[Commodity.HullParts]=10;
+    firm.StartingCredits=1000; firm.Credits=4000; w.InitialTotalCredits=w.LaborPoolCredits+w.Firms.Sum(f=>f.Credits);
+    int stationsBefore=w.Stations.Count; long poolBefore=w.LaborPoolCredits;
+    Assert(Simulator.TryExpandFirm(w,firm),"expansion should succeed with surplus cash and inputs");
+    Assert(w.Stations.Count==stationsBefore+1,"expansion adds one station");
+    var added=w.Stations[^1]; Assert(added.OwnerFirmId==firm.Id && added.Production.Count>0,"new station owned by firm with production");
+    Assert(mine.GetStock(Commodity.Metal)==10-Simulator.ExpansionMetal && mine.GetStock(Commodity.HullParts)==10-Simulator.ExpansionHullParts,"physical inputs consumed");
+    Assert(w.Inventory.ConsumedByRecipe[Commodity.Metal]==Simulator.ExpansionMetal && w.Inventory.ConsumedByRecipe[Commodity.HullParts]==Simulator.ExpansionHullParts,"consumption booked to ledger");
+    Assert(firm.Credits==4000-Simulator.ExpansionCashCost && w.LaborPoolCredits==poolBefore+Simulator.ExpansionCashCost,"cash paid to LaborPool");
+    Assert(w.Expansions==1 && w.Events.Any(e=>e.Kind=="firm_expansion"),"expansion counted and logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("firm expansion blocked without physical inputs",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var firm=w.Firms[0]; firm.StartingCredits=1000; firm.Credits=4000; w.InitialTotalCredits=w.LaborPoolCredits+w.Firms.Sum(f=>f.Credits);
+    int before=w.Stations.Count;
+    Assert(!Simulator.TryExpandFirm(w,firm),"no Metal/HullParts at stations -> no build");
+    Assert(w.Stations.Count==before && w.Expansions==0,"no station created");
+    EconomyChecks.Reconcile(w);
+});
+Test("bankrupt firm recovered by same-kind auction, conserves exactly",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var seller=w.Firms[0];
+    var buyer=new Firm { Id=w.Firms.Count, Name="Buyer Mining", Kind="mining", Credits=100000, StartingCredits=100000 }; w.Firms.Add(buyer);
+    var mine=w.Stations[0]; mine.Stock[Commodity.Ore]=mine.GetStock(Commodity.Ore)+10; w.Inventory.Founding[Commodity.Ore]+=10;
+    seller.Credits=0; seller.Bankrupt=true; seller.BankruptTicks=200; seller.CashStarvedTicks=60;
+    buyer.Credits=100000; w.InitialTotalCredits=w.LaborPoolCredits+w.Firms.Sum(f=>f.Credits);
+    long buyerBefore=buyer.Credits;
+    Assert(Simulator.TryRecoverBankruptFirm(w,seller),"auction should succeed");
+    Assert(mine.OwnerFirmId==buyer.Id,"station ownership transferred to buyer");
+    Assert(!seller.Bankrupt && seller.BankruptTicks==0 && seller.CashStarvedTicks==0,"seller flags cleared");
+    Assert(buyer.Credits<buyerBefore && seller.Credits==buyerBefore-buyer.Credits,"payment transferred buyer->seller");
+    Assert(w.Auctions==1 && w.Events.Any(e=>e.Kind=="firm_auction"),"auction counted and logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("bankrupt firm recovered by LaborPool bailout when no buyer, conserves exactly",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var firm=w.Firms[0]; // sole mining firm
+    firm.Credits=0; firm.Bankrupt=true; firm.BankruptTicks=200; firm.CashStarvedTicks=60;
+    w.InitialTotalCredits=w.LaborPoolCredits+w.Firms.Sum(f=>f.Credits);
+    long poolBefore=w.LaborPoolCredits;
+    Assert(Simulator.TryRecoverBankruptFirm(w,firm),"bailout should succeed");
+    Assert(firm.Credits==Math.Min(Simulator.BailoutGrant,poolBefore) && w.LaborPoolCredits==poolBefore-firm.Credits,"grant bounded by LaborPool");
+    Assert(!firm.Bankrupt && firm.BankruptTicks==0 && firm.CashStarvedTicks==0,"flags cleared");
+    Assert(w.Bailouts==1 && w.Events.Any(e=>e.Kind=="firm_bailout"),"bailout counted and logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("expansion and recovery state survive WorldSave round-trip",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(w,20,verifyEveryTick:true);
+    var econ=w.Economy; var firm=econ.Firms[0];
+    firm.StartingCredits=1000; firm.Credits=4000; firm.BankruptTicks=7;
+    econ.Expansions=3; econ.Auctions=1; econ.Bailouts=2;
+    econ.InitialTotalCredits=econ.LaborPoolCredits+econ.Firms.Sum(f=>f.Credits);
+    string path=TempFile();
+    try{
+        WorldSave.Save(w,path);
+        var reloaded=WorldSave.Load(path);
+        var rf=reloaded.Economy.Firms[0];
+        Assert(rf.StartingCredits==1000 && rf.BankruptTicks==7,"firm lifecycle fields round-trip");
+        Assert(reloaded.Economy.Expansions==3 && reloaded.Economy.Auctions==1 && reloaded.Economy.Bailouts==2,"lifecycle counters round-trip");
+        Assert(reloaded.Economy.Stations.Count==econ.Stations.Count,"stations round-trip");
+        AutonomyEngine.Run(w,10,verifyEveryTick:true); AutonomyEngine.Run(reloaded,10,verifyEveryTick:true);
+        Assert(w.Economy.LaborPoolCredits==reloaded.Economy.LaborPoolCredits && w.Economy.TotalDeliveries==reloaded.Economy.TotalDeliveries,"deterministic continuation after round-trip");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

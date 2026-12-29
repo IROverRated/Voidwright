@@ -173,6 +173,179 @@ public static class Simulator
             f.CashStarvedTicks = f.Credits == 0 ? f.CashStarvedTicks + 1 : 0;
             f.Bankrupt = f.CashStarvedTicks >= 50;
         }
+        StepFirmLifecycle(world);
+    }
+
+    // ---- Slice 2: firm expansion and recovery ----
+    public const int ExpansionMetal = 4;
+    public const int ExpansionHullParts = 2;
+    public const long ExpansionCashCost = 800;
+    public const int RecoveryThresholdTicks = 200;
+    public const long BailoutGrant = 2000;
+    public const long AuctionMinPrice = 100;
+
+    static int ExpansionCap(string kind) => kind switch
+    {
+        "mining" => 24,
+        "refining" => 24,
+        "civic" => 24,
+        "logistics" => 6,
+        _ => 12
+    };
+
+    static void StepFirmLifecycle(EconomyWorld world)
+    {
+        foreach (var f in world.Firms)
+            f.BankruptTicks = f.Bankrupt ? f.BankruptTicks + 1 : 0;
+        foreach (var f in world.Firms.ToArray())
+            if (f.Bankrupt && f.BankruptTicks >= RecoveryThresholdTicks)
+                TryRecoverBankruptFirm(world, f);
+        foreach (var f in world.Firms.ToArray())
+            TryExpandFirm(world, f);
+    }
+
+    static HashSet<int> LargestComponent(EconomyWorld world)
+    {
+        var adj = new Dictionary<int, List<int>>();
+        foreach (var lane in world.Map.Lanes)
+        {
+            if (!adj.TryGetValue(lane.A, out var a)) adj[lane.A] = a = [];
+            if (!adj.TryGetValue(lane.B, out var b)) adj[lane.B] = b = [];
+            a.Add(lane.B); b.Add(lane.A);
+        }
+        var best = new HashSet<int>();
+        var seen = new HashSet<int>();
+        foreach (var sys in world.Map.Systems.OrderBy(s => s.Id))
+        {
+            if (!seen.Add(sys.Id)) continue;
+            var comp = new HashSet<int>();
+            var queue = new Queue<int>();
+            queue.Enqueue(sys.Id);
+            while (queue.Count > 0)
+            {
+                int cur = queue.Dequeue();
+                if (!comp.Add(cur)) continue;
+                if (adj.TryGetValue(cur, out var next))
+                    foreach (int n in next) if (!comp.Contains(n)) queue.Enqueue(n);
+            }
+            if (comp.Count > best.Count) best = comp;
+        }
+        return best;
+    }
+
+    static uint LifecycleHash(int seed, int firmId, int tick)
+    {
+        uint h = (uint)(seed * 374761393 + firmId * 668265263 + tick * 974634211);
+        h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+        return h;
+    }
+
+    public static bool TryExpandFirm(EconomyWorld world, Firm firm)
+    {
+        if (firm.Bankrupt || firm.StartingCredits <= 0) return false;
+        if (firm.Credits <= 3 * firm.StartingCredits) return false;
+        var owned = world.Stations.Where(s => s.OwnerFirmId == firm.Id).OrderBy(s => s.Id).ToArray();
+        if (owned.Length >= ExpansionCap(firm.Kind)) return false;
+        if (AvailableCash(world, firm.Id) < ExpansionCashCost) return false;
+        int metalAvail = owned.Sum(s => s.AvailableToSell(Commodity.Metal));
+        int hullAvail = owned.Sum(s => s.AvailableToSell(Commodity.HullParts));
+        if (metalAvail < ExpansionMetal || hullAvail < ExpansionHullParts) return false;
+        var component = LargestComponent(world);
+        if (component.Count == 0) return false;
+        var occupied = world.Stations.Select(s => s.SystemId).ToHashSet();
+        var firmSystems = owned.Select(s => s.SystemId).ToHashSet();
+        List<int> tier;
+        if (firm.Kind == "mining")
+        {
+            tier = component.Where(id => !occupied.Contains(id) &&
+                (world.GetReserve(id, Commodity.Ore)?.Remaining > 0 || world.GetReserve(id, Commodity.RareOre)?.Remaining > 0)).OrderBy(id => id).ToList();
+            if (tier.Count == 0) tier = component.Where(id => !occupied.Contains(id)).OrderBy(id => id).ToList();
+        }
+        else
+        {
+            tier = component.Where(id => !occupied.Contains(id)).OrderBy(id => id).ToList();
+        }
+        if (tier.Count == 0) tier = component.Where(id => !firmSystems.Contains(id)).OrderBy(id => id).ToList();
+        if (tier.Count == 0) tier = component.OrderBy(id => id).ToList();
+        if (tier.Count == 0) return false;
+        int systemId = tier[(int)(LifecycleHash(world.Seed, firm.Id, world.Tick) % (uint)tier.Count)];
+        // Consume physical inputs across owned stations (mirrors TryBuildHauler).
+        int metalLeft = ExpansionMetal, hullLeft = ExpansionHullParts;
+        foreach (var st in owned)
+        {
+            if (metalLeft > 0)
+            {
+                int take = Math.Min(metalLeft, st.AvailableToSell(Commodity.Metal));
+                if (take > 0) { st.Stock[Commodity.Metal] = st.GetStock(Commodity.Metal) - take; world.Inventory.ConsumedByRecipe[Commodity.Metal] += take; metalLeft -= take; }
+            }
+            if (hullLeft > 0)
+            {
+                int take = Math.Min(hullLeft, st.AvailableToSell(Commodity.HullParts));
+                if (take > 0) { st.Stock[Commodity.HullParts] = st.GetStock(Commodity.HullParts) - take; world.Inventory.ConsumedByRecipe[Commodity.HullParts] += take; hullLeft -= take; }
+            }
+            if (metalLeft <= 0 && hullLeft <= 0) break;
+        }
+        if (metalLeft > 0 || hullLeft > 0) return false; // unreachable given pre-check; no partial build
+        if (!TryTransfer(world, firm.Id, EconomyWorld.LaborPoolAccountId, ExpansionCashCost, $"{firm.Name} station construction")) return false;
+        var sys = world.Map.Systems.First(s => s.Id == systemId);
+        string label = string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name;
+        int nextId = world.Stations.Count == 0 ? 0 : world.Stations.Max(s => s.Id) + 1;
+        var st2 = new Station { Id = nextId, Name = $"{label} Expansion", SystemId = systemId, OwnerFirmId = firm.Id, Role = firm.Kind switch { "mining" => "mine", "refining" => "refinery", "logistics" => "depot", "civic" => "buyer", _ => "station" }, Population = firm.Kind == "civic" ? 40 : 10 };
+        switch (firm.Kind)
+        {
+            case "mining":
+                st2.Capacity[Commodity.Ore] = 160; st2.Capacity[Commodity.RareOre] = 140;
+                bool rare = (world.GetReserve(systemId, Commodity.RareOre)?.Remaining ?? 0) >= (world.GetReserve(systemId, Commodity.Ore)?.Remaining ?? 0) && (world.GetReserve(systemId, Commodity.RareOre)?.Remaining ?? 0) > 0;
+                st2.Production.Add(Recipes.Create(rare ? "Rare Mineral Mining" : "Deep Ore Extraction"));
+                break;
+            case "refining":
+                st2.Capacity[Commodity.Ore] = 160; st2.Capacity[Commodity.Fuel] = 120; st2.Capacity[Commodity.Metal] = 140;
+                st2.Production.Add(Recipes.Create("Industrial Smelting"));
+                break;
+            case "logistics":
+                st2.Capacity[Commodity.Fuel] = 120;
+                st2.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 60, ConsumePerCycle = 2, TicksPerCycle = 7 });
+                break;
+            case "civic":
+                st2.Capacity[Commodity.Metal] = 100; st2.Capacity[Commodity.Fuel] = 140; st2.Capacity[Commodity.Supplies] = 100;
+                st2.Demands.Add(new DemandRule { Commodity = Commodity.Metal, TargetStock = 45, ConsumePerCycle = 2, TicksPerCycle = 6 });
+                st2.Demands.Add(new DemandRule { Commodity = Commodity.Fuel, TargetStock = 70, ConsumePerCycle = 2, TicksPerCycle = 7 });
+                st2.Demands.Add(new DemandRule { Commodity = Commodity.Supplies, TargetStock = 50, ConsumePerCycle = 2, TicksPerCycle = 5 });
+                break;
+            default:
+                st2.Capacity[Commodity.Supplies] = 100;
+                st2.Demands.Add(new DemandRule { Commodity = Commodity.Supplies, TargetStock = 50, ConsumePerCycle = 2, TicksPerCycle = 5 });
+                break;
+        }
+        world.Stations.Add(st2);
+        world.Expansions++;
+        world.Events.Add(new SimEvent(world.Tick, "firm_expansion", $"{firm.Name} built {st2.Name} in system {systemId} ({st2.Role})."));
+        return true;
+    }
+
+    public static bool TryRecoverBankruptFirm(EconomyWorld world, Firm firm)
+    {
+        if (!firm.Bankrupt || firm.BankruptTicks < RecoveryThresholdTicks) return false;
+        var owned = world.Stations.Where(s => s.OwnerFirmId == firm.Id).OrderBy(s => s.Id).ToArray();
+        long stockValue = owned.Sum(st => st.Stock.Sum(kv => (long)kv.Value * CommodityCatalog.BasePrice(kv.Key)));
+        long price = Math.Max(AuctionMinPrice, stockValue / 2);
+        var buyer = world.Firms.Where(f => f.Id != firm.Id && f.Kind == firm.Kind && !f.Bankrupt && f.Credits >= price)
+            .OrderByDescending(f => f.Credits).ThenBy(f => f.Id).FirstOrDefault();
+        if (buyer != null && TryTransfer(world, buyer.Id, firm.Id, price, $"{buyer.Name} auction purchase of {firm.Name} stations"))
+        {
+            foreach (var st in owned) st.OwnerFirmId = buyer.Id;
+            firm.Bankrupt = false; firm.BankruptTicks = 0; firm.CashStarvedTicks = 0;
+            world.Auctions++;
+            world.Events.Add(new SimEvent(world.Tick, "firm_auction", $"{buyer.Name} bought {owned.Length} station(s) from {firm.Name} for {price} cr."));
+            return true;
+        }
+        long grant = Math.Min(BailoutGrant, world.LaborPoolCredits);
+        if (grant <= 0) return false;
+        if (!TryTransfer(world, EconomyWorld.LaborPoolAccountId, firm.Id, grant, $"LaborPool bailout for {firm.Name}")) return false;
+        firm.Bankrupt = false; firm.BankruptTicks = 0; firm.CashStarvedTicks = 0;
+        world.Bailouts++;
+        world.Events.Add(new SimEvent(world.Tick, "firm_bailout", $"LaborPool bailed out {firm.Name} with {grant} cr."));
+        return true;
     }
 
     // Shipyard construction recipe (physical inputs + firm credits).

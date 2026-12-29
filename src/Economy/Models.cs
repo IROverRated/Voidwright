@@ -66,12 +66,18 @@ public sealed class Firm
     public string Name { get; init; } = "";
     public string Kind { get; init; } = "independent";
     public long Credits { get; set; }
+    // Capital at creation (after any scenario scaling); expansion needs
+    // Credits > 3 * StartingCredits. Old saves default to 0 and are
+    // backfilled from Credits on load (WorldSave.Load).
+    public long StartingCredits { get; set; }
     public long Revenue { get; set; }
     public long Expenses { get; set; }
     public long WagesPaid { get; set; }
     public bool Bankrupt { get; set; }
     // Consecutive ticks at 0 credits; insolvency after 50 (cash-starved).
     public int CashStarvedTicks { get; set; }
+    // Consecutive ticks while Bankrupt; auction/bailout at >= 200.
+    public int BankruptTicks { get; set; }
 }
 
 public sealed class Station
@@ -79,7 +85,7 @@ public sealed class Station
     public int Id { get; init; }
     public string Name { get; init; } = "";
     public int SystemId { get; init; }
-    public int OwnerFirmId { get; init; }
+    public int OwnerFirmId { get; set; }
     public string Role { get; init; } = "station";
     public Dictionary<Commodity, int> Stock { get; } = new();
     public Dictionary<Commodity, int> Capacity { get; } = new();
@@ -331,6 +337,10 @@ public sealed class EconomyWorld
     public int ShipsBuilt { get; set; }
     public int ShipsDestroyed { get; set; }
     public int ShipyardCycles { get; set; }
+    // Firm lifecycle counters (Slice 2).
+    public int Expansions { get; set; }
+    public int Auctions { get; set; }
+    public int Bailouts { get; set; }
     // Per-ship per-tick attrition probability (deterministic hash draw
     // over seed/tick/ship id; no RNG state, so save/load is exact).
     public double AttritionRate { get; set; }

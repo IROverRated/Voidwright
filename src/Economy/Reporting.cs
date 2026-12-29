@@ -54,6 +54,12 @@ public static class EconomyReporting
                 world.CancelledContracts,
                 world.InterceptedShipments
             },
+            FirmLifecycle = new
+            {
+                world.Expansions,
+                world.Auctions,
+                world.Bailouts
+            },
             Shipyard = new
             {
                 world.ShipsBuilt,
@@ -79,6 +85,8 @@ public static class EconomyReporting
                 f.Name,
                 f.Kind,
                 f.Credits,
+                f.StartingCredits,
+                f.BankruptTicks,
                 WealthSharePct = Math.Round(100.0 * f.Credits / firmMoneyTotal, 1),
                 f.Revenue,
                 f.Expenses,

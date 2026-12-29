@@ -226,6 +226,16 @@ public static class Scenarios
         // Attrition is opt-in (CLI --attrition-rate / world.AttritionRate)
         // so default runs keep exact fleet-count invariants.
 
+        // Freight depots: give each logistics firm a home station holding
+        // construction inputs, so a firm that accumulates >3x capital can
+        // actually expand (Slice 2) instead of being input-blocked forever.
+        foreach (var freight in new[] { freightA, freightB })
+        {
+            var depotSt = AddStation(world, $"{Label(hubA)} {freight.Name} Depot", hubA.Id, freight.Id, "depot");
+            SetCap(depotSt, Commodity.Metal, 100); SetCap(depotSt, Commodity.HullParts, 100); SetCap(depotSt, Commodity.Fuel, 120);
+            SeedStock(world, depotSt, Commodity.Metal, 10); SeedStock(world, depotSt, Commodity.HullParts, 10); SeedStock(world, depotSt, Commodity.Fuel, 30);
+        }
+
         // Competing independent logistics haulers (deliberate interstellar pacing)
         AddHauler(world, "ML-1 Aurora", freightA.Id, hubA.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
         AddHauler(world, "ML-2 Borealis", freightA.Id, mineSys2.Id, cargoCap: 18, fuel: 70, fuelCap: 90, speed: 20);
@@ -324,7 +334,7 @@ public static class Scenarios
         // at 0 credits and dispatch dead (qty=0 for all candidates).
         int capitalScale = Math.Clamp(map.Systems.Length / 15, 1, 8);
         if (capitalScale > 1)
-            foreach (var f in world.Firms) f.Credits *= capitalScale;
+            foreach (var f in world.Firms) { f.Credits *= capitalScale; f.StartingCredits *= capitalScale; }
         Reserves.Derive(world);
         FinalizeInitialMoney(world);
         EconomyChecks.Reconcile(world);
@@ -335,7 +345,7 @@ public static class Scenarios
 
     static Firm AddFirm(EconomyWorld world, string name, string kind, long credits)
     {
-        var f = new Firm { Id = world.Firms.Count, Name = name, Kind = kind, Credits = credits };
+        var f = new Firm { Id = world.Firms.Count, Name = name, Kind = kind, Credits = credits, StartingCredits = credits };
         world.Firms.Add(f);
         return f;
     }
