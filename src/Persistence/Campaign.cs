@@ -380,6 +380,7 @@ public static class CampaignEngine
             PiracyIncidents = oldEcon.PiracyIncidents,
             PiracyRate = oldEcon.PiracyRate,
             StationModulesBuilt = oldEcon.StationModulesBuilt,
+            SystemsClaimed = oldEcon.SystemsClaimed,
             EnableGalaxyEvents = oldEcon.EnableGalaxyEvents,
             GalaxyEventsTriggered = oldEcon.GalaxyEventsTriggered
         };

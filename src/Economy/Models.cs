@@ -456,6 +456,8 @@ public sealed class EconomyWorld
     public int DiplomaticEventsCount { get; set; }
     // Firm lifecycle counters (Slice 2).
     public int Expansions { get; set; }
+    // Slice 18: firm expansions that first claimed an unclaimed system.
+    public int SystemsClaimed { get; set; }
     public int StationModulesBuilt { get; set; }
     public int Auctions { get; set; }
     public int Bailouts { get; set; }

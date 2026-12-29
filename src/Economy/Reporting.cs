@@ -88,6 +88,7 @@ public static class EconomyReporting
             });
         }
 
+        var territoryCounts = Simulator.ComputeFactionTerritoryCounts(world);
         return new
         {
             Scenario = world.ScenarioName,
@@ -138,8 +139,10 @@ public static class EconomyReporting
                     f.Code,
                     FirmCount = world.Firms.Count(x => x.FactionId == f.Id),
                     StationCount = world.Stations.Count(st => world.GetFirm(st.OwnerFirmId).FactionId == f.Id),
+                    SystemsControlled = territoryCounts.GetValueOrDefault(f.Id),
                     ActiveEmbargoes = world.FactionRelations.Count(r => r.Embargo && (r.FactionAId == f.Id || r.FactionBId == f.Id))
                 }).ToArray(),
+                world.SystemsClaimed,
                 Relations = world.FactionRelations.Select(r => new
                 {
                     r.FactionAId,

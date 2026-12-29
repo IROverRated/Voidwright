@@ -2307,4 +2307,57 @@ Test("Slice 17 WorldSave round-trip preserves PriceHistory and report exposes ad
         Assert(re.PriceHistory.SelectMany(s=>s.MeanBuyPrices).SequenceEqual(econ.PriceHistory.SelectMany(s=>s.MeanBuyPrices)),"PriceHistory means round-trip deterministically");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 18 GetSystemOwnerFactionId scores stations, population, turrets and patrols with lowest-id tie-break",()=>{
+    var cfg=new Settings(Seed:42,Systems:4,Spacing:12,Radius:300,Routing:"prim");
+    var systems=new[]{ new StarSystem(0,-110,0,[new Star("K")],2,85,null,"A"), new StarSystem(1,0,0,[new Star("G")],3,50,null,"B"), new StarSystem(2,110,0,[new Star("F")],4,25,null,"C"), new StarSystem(3,220,0,[new Star("K")],2,40,null,"D") };
+    var map=new Map(Map.CurrentVersion,cfg,systems,new[]{ new Lane(0,1,"lane"), new Lane(1,2,"lane"), new Lane(2,3,"lane") },[],[]);
+    Checks.Validate(map);
+    var w=new EconomyWorld{ ScenarioName="sovereignty", Seed=42, Map=map, Tick=1, LaborPoolCredits=1000 };
+    w.Firms.Add(new Firm{ Id=0, Name="A", FactionId=1, Credits=1000 });
+    w.Firms.Add(new Firm{ Id=1, Name="B", FactionId=2, Credits=1000 });
+    w.Stations.Add(new Station{ Id=0, Name="S0", SystemId=0, OwnerFirmId=0, Population=10 }); // 20
+    var turret=new Station{ Id=1, Name="S1", SystemId=0, OwnerFirmId=1, Population=0 }; turret.InstalledModules.Add("defense_turret"); w.Stations.Add(turret); // 25
+    w.Stations.Add(new Station{ Id=2, Name="S2", SystemId=1, OwnerFirmId=0, Population=0 }); // 10
+    w.Stations.Add(new Station{ Id=3, Name="S3", SystemId=2, OwnerFirmId=0, Population=0 }); // 10
+    w.Stations.Add(new Station{ Id=4, Name="S4", SystemId=2, OwnerFirmId=1, Population=0 }); // 10 tie
+    w.Patrols.Add(new PatrolShip{ Id=0, Name="P0", OwnerFirmId=1, FactionId=2, HomeSystemId=1, CurrentSystemId=1, TargetSystemId=1, Fuel=20 }); // +5 to faction 2 in sys 1
+    Assert(Simulator.GetSystemOwnerFactionId(w,0)==2,"turret+station score wins system 0");
+    Assert(Simulator.GetSystemOwnerFactionId(w,1)==1,"station 10 beats patrol 5 in system 1");
+    Assert(Simulator.GetSystemOwnerFactionId(w,2)==1,"tie breaks to lowest FactionId");
+    Assert(Simulator.GetSystemOwnerFactionId(w,3)==0,"no presence is unclaimed");
+    Assert(Simulator.GetSystemOwnerFactionId(w,0)==Simulator.GetSystemOwnerFactionId(w,0),"deterministic repeat");
+    var counts=Simulator.ComputeFactionTerritoryCounts(w);
+    Assert(counts.Count==2 && counts[1]==2 && counts[2]==1,$"territory counts 1:2, 2:1 got {string.Join(",",counts.Select(kv=>$"{kv.Key}:{kv.Value}"))}");
+});
+Test("Slice 18 firm expansion into unclaimed system logs system_claimed and increments SystemsClaimed",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var firm=w.Firms[0]; firm.FactionId=1;
+    var mine=w.Stations[0];
+    mine.Capacity[Commodity.Metal]=100; mine.Capacity[Commodity.HullParts]=100;
+    w.Inventory.Founding[Commodity.Metal]+=10; w.Inventory.Founding[Commodity.HullParts]+=10;
+    mine.Stock[Commodity.Metal]=10; mine.Stock[Commodity.HullParts]=10;
+    firm.StartingCredits=1000; firm.Credits=4000; w.InitialTotalCredits=w.LaborPoolCredits+w.Firms.Sum(f=>f.Credits);
+    Assert(w.SystemsClaimed==0,"starts unclaimed");
+    Assert(Simulator.TryExpandFirm(w,firm),"expansion succeeds");
+    Assert(w.SystemsClaimed==1,"SystemsClaimed incremented");
+    Assert(w.Events.Any(e=>e.Kind=="system_claimed"),"system_claimed logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 18 territory reporting and WorldSave round-trip preserve SystemsClaimed",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(aw,10,verifyEveryTick:true);
+    var econ=aw.Economy; econ.SystemsClaimed=4;
+    string json=JsonSerializer.Serialize(EconomyReporting.BuildReport(econ,10,true));
+    using var doc=JsonDocument.Parse(json);
+    var fac=doc.RootElement.GetProperty("Factions");
+    Assert(fac.GetProperty("SystemsClaimed").GetInt32()==4,"report SystemsClaimed");
+    Assert(fac.GetProperty("List").EnumerateArray().All(f=>f.TryGetProperty("SystemsControlled",out _)),"per-faction SystemsControlled in report");
+    var counts=Simulator.ComputeFactionTerritoryCounts(econ);
+    foreach(var f in fac.GetProperty("List").EnumerateArray())
+        Assert(f.GetProperty("SystemsControlled").GetInt32()==counts.GetValueOrDefault(f.GetProperty("Id").GetInt32()),"SystemsControlled matches ComputeFactionTerritoryCounts");
+    string path=TempFile();
+    try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy;
+        Assert(re.SystemsClaimed==4,"SystemsClaimed round-trips through WorldSave");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

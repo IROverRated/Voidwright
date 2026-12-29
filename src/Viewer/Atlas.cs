@@ -1630,24 +1630,15 @@ public partial class Atlas : Node2D
             }
         }
 
-        // Faction territory rings: one ring per faction owning stations
-        // in a system (concentric when several factions share it).
-        var factionSystems = new Dictionary<int, HashSet<int>>();
-        foreach (var st in econ.Stations)
+        // Faction territory rings: one ring per system, colored by the
+        // sovereign faction (Slice 18 sovereignty scoring).
+        foreach (var sys in m.Systems)
         {
-            if (st.OwnerFirmId < 0 || st.OwnerFirmId >= econ.Firms.Count) continue;
-            int fid = econ.Firms[st.OwnerFirmId].FactionId;
+            int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
             if (fid <= 0) continue;
-            (factionSystems.TryGetValue(st.SystemId, out var set) ? set : factionSystems[st.SystemId] = []).Add(fid);
-        }
-        foreach (var (sysId, fids) in factionSystems)
-        {
-            if (sysId < 0 || sysId >= m.Systems.Length) continue;
-            var sp = Pos(m.Systems[sysId]);
+            var sp = Pos(sys);
             if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
-            int ring = 0;
-            foreach (int fid in fids.OrderBy(f => f))
-                DrawArc(sp, 13f + ring++ * 3.5f, 0, MathF.Tau, 28, new Color(FactionColor(econ, fid), 0.55f), 1.5f, true);
+            DrawArc(sp, 13f, 0, MathF.Tau, 28, new Color(FactionColor(econ, fid), 0.55f), 1.5f, true);
         }
 
         // Patrol markers: diamond chevrons interpolated along the
@@ -1706,6 +1697,13 @@ public partial class Atlas : Node2D
             $"PROCUREMENT  Active {activeOrders} · Deliveries {econ.ProcurementDeliveries} · Spent {econ.ProcurementCreditsSpent:N0} cr\n" +
             $"DIPLOMACY  Tariff/Embargo pairs {tariffPairs.Count} ({pairSummary}) · Events {econ.DiplomaticEventsCount}\n" +
             $"SECURITY  Patrols {econ.Patrols.Count} · RaidsPrevented {econ.RaidsPrevented} · BlockadesCleared {econ.BlockadesCleared} · PatrolsLost {econ.PatrolsLost}";
+        if (econ.Factions.Count > 0)
+        {
+            var counts = Simulator.ComputeFactionTerritoryCounts(econ);
+            string terr = counts.Count == 0 ? "none" : string.Join(" · ", counts.OrderBy(kv => kv.Key).Select(kv =>
+                $"{(econ.Factions.FirstOrDefault(f => f.Id == kv.Key)?.Code ?? econ.Factions.FirstOrDefault(f => f.Id == kv.Key)?.Name ?? kv.Key.ToString())} {kv.Value}"));
+            text += $"\nTERRITORY: {terr} · Claimed {econ.SystemsClaimed}";
+        }
         var top = EconomyReporting.ComputeTopTradeOpportunities(econ, 3);
         if (top.Count > 0)
             text += "\nTOP TRADES  " + string.Join(" · ", top.Select(o => $"{o.Commodity}: S{o.SourceStationId}→S{o.DestStationId} (+{o.UnitMargin}cr, {o.JumpDistance}j)"));

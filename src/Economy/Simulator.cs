@@ -2,6 +2,41 @@ namespace Voidwright.Economy;
 
 public static class Simulator
 {
+    // Slice 18: deterministic faction sovereignty per system. Stations
+    // score 10 + Population (+15 for a defense turret); patrols score 5.
+    // Highest score wins, ties break to the lowest FactionId; 0 = unclaimed.
+    public static int GetSystemOwnerFactionId(EconomyWorld world, int systemId)
+    {
+        var scores = new Dictionary<int, int>();
+        foreach (var st in world.Stations)
+        {
+            if (st.SystemId != systemId || st.OwnerFirmId < 0 || st.OwnerFirmId >= world.Firms.Count) continue;
+            int fid = world.Firms[st.OwnerFirmId].FactionId;
+            if (fid <= 0) continue;
+            scores[fid] = scores.GetValueOrDefault(fid) + 10 + st.Population + (st.InstalledModules.Contains("defense_turret") ? 15 : 0);
+        }
+        foreach (var p in world.Patrols)
+        {
+            if (p.CurrentSystemId != systemId || p.FactionId <= 0) continue;
+            scores[p.FactionId] = scores.GetValueOrDefault(p.FactionId) + 5;
+        }
+        int best = 0, bestScore = 0;
+        foreach (var (fid, score) in scores.OrderBy(kv => kv.Key))
+            if (score > bestScore) { best = fid; bestScore = score; }
+        return best;
+    }
+
+    public static Dictionary<int, int> ComputeFactionTerritoryCounts(EconomyWorld world)
+    {
+        var counts = new Dictionary<int, int>();
+        foreach (var sys in world.Map.Systems)
+        {
+            int owner = GetSystemOwnerFactionId(world, sys.Id);
+            if (owner > 0) counts[owner] = counts.GetValueOrDefault(owner) + 1;
+        }
+        return counts;
+    }
+
     public static long TotalReservedCashForFirm(EconomyWorld world, int firmId)
     {
         if (world.ReservedCashByFirm.Count > 0)
@@ -647,9 +682,15 @@ public static class Simulator
                 st2.Demands.Add(new DemandRule { Commodity = Commodity.Supplies, TargetStock = 50, ConsumePerCycle = 2, TicksPerCycle = 5 });
                 break;
         }
+        bool wasUnclaimed = GetSystemOwnerFactionId(world, systemId) == 0;
         world.Stations.Add(st2);
         world.Expansions++;
         world.Events.Add(new SimEvent(world.Tick, "firm_expansion", $"{firm.Name} built {st2.Name} in system {systemId} ({st2.Role})."));
+        if (wasUnclaimed && firm.FactionId > 0 && GetSystemOwnerFactionId(world, systemId) == firm.FactionId)
+        {
+            world.SystemsClaimed++;
+            world.Events.Add(new SimEvent(world.Tick, "system_claimed", $"{firm.Name} claimed system {systemId} for faction {firm.FactionId} with {st2.Name}."));
+        }
         return true;
     }
 
