@@ -1,7 +1,26 @@
 namespace Voidwright.Economy;
 
+// Slice 27: corporate net-worth leaderboard entry. NetWorth =
+// Credits + StockValue + StationCount * 800.
+public sealed record FirmValuation(int FirmId, string Name, string Kind, int FactionId, long Credits, long StockValue, int StationCount, long NetWorth, bool Bankrupt);
+
 public static class EconomyReporting
 {
+    // Slice 27: deterministic corporate net-worth leaderboard. Stock
+    // value sums BasePrice * qty over every station owned by the firm.
+    public static List<FirmValuation> ComputeFirmLeaderboard(EconomyWorld world)
+    {
+        var valuations = new List<FirmValuation>(world.Firms.Count);
+        foreach (var firm in world.Firms)
+        {
+            var owned = world.Stations.Where(st => st.OwnerFirmId == firm.Id).ToArray();
+            long stockValue = owned.Sum(st => st.Stock.Sum(kv => (long)kv.Value * CommodityCatalog.BasePrice(kv.Key)));
+            long netWorth = firm.Credits + stockValue + owned.Length * 800L;
+            valuations.Add(new FirmValuation(firm.Id, firm.Name, firm.Kind, firm.FactionId, firm.Credits, stockValue, owned.Length, netWorth, firm.Bankrupt));
+        }
+        return valuations.OrderByDescending(v => v.NetWorth).ThenBy(v => v.FirmId).ToList();
+    }
+
     // Slice 17: deterministic trade-route advisor. Pairs active sell
     // quotes with active buy quotes of the same commodity at different
     // stations, respecting embargoes/tariffs and safe pathfinding.
@@ -195,6 +214,8 @@ public static class EconomyReporting
                 TotalDeliveries = world.TotalDeliveries
             },
             PriceHistoryCount = world.PriceHistory.Count,
+            CorporateLeaderboard = ComputeFirmLeaderboard(world).Take(5).ToArray(),
+            RationingStations = world.Stations.Count(st => st.RationingActive),
             TopTradeOpportunities = ComputeTopTradeOpportunities(world, 5).ToArray(),
             Commodities = commodities,
             Firms = world.Firms.Select(f => new
@@ -218,6 +239,7 @@ public static class EconomyReporting
                 st.SystemId,
                 st.Role,
                 st.Population,
+                st.RationingActive,
                 Stock = st.Stock.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
                 Production = st.Production.Select(p => new
                 {

@@ -122,6 +122,10 @@ public sealed class Station
     // Endogenous population: grows when Supplies and Fuel are stocked,
     // shrinks on shortage. Drives civic spending weight (not mass/money).
     public int Population { get; set; }
+    // Slice 27: emergency rationing flag for colony stations (Demands
+    // present) with zero Supplies or zero Fuel. Refreshed every tick by
+    // Simulator.StepDemandAndCivicFlow; does not alter population formulas.
+    public bool RationingActive { get; set; }
     public List<DemandRule> Demands { get; } = new();
     public List<MarketQuote> Quotes { get; } = new();
 

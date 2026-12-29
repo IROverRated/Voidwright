@@ -2598,4 +2598,51 @@ Test("Slice 24 Kinetic attacker prefers shielded enemy at equal distance",()=>{
     Assert(shielded.ShieldsUp && !shielded.IsOverloaded,"shielded candidate has shields up");
     Assert(CombatEngine.PickTarget(w,attacker)==shielded,"Kinetic attacker prefers shielded enemy at equal distance");
 });
+Test("Slice 27 ComputeFirmLeaderboard values stock at base price, adds 800 per station, ranks by NetWorth then FirmId",()=>{
+    var w=new EconomyWorld{ ScenarioName="leaderboard", Seed=42, Tick=1 };
+    w.Firms.Add(new Firm{ Id=0, Name="Alpha", Kind="mining", FactionId=1, Credits=1000 });
+    w.Firms.Add(new Firm{ Id=1, Name="Beta", Kind="refining", FactionId=2, Credits=5000 });
+    w.Firms.Add(new Firm{ Id=2, Name="Gamma", Kind="civic", FactionId=1, Credits=1000 });
+    w.Firms.Add(new Firm{ Id=3, Name="Delta", Kind="civic", FactionId=2, Credits=1000, Bankrupt=true });
+    var s0=new Station{ Id=0, Name="S0", SystemId=0, OwnerFirmId=0 }; s0.Stock[Commodity.Ore]=10; s0.Stock[Commodity.Fuel]=2; w.Stations.Add(s0);
+    w.Stations.Add(new Station{ Id=1, Name="S1", SystemId=0, OwnerFirmId=2 });
+    w.Stations.Add(new Station{ Id=2, Name="S2", SystemId=0, OwnerFirmId=3 });
+    var board=EconomyReporting.ComputeFirmLeaderboard(w);
+    Assert(board.Count==4,"all firms valued");
+    Assert(board[0].FirmId==1 && board[0].NetWorth==5000 && board[0].StockValue==0 && board[0].StationCount==0,"cash-only firm ranks first on NetWorth");
+    Assert(board[1].FirmId==0 && board[1].StockValue==10*10+2*16 && board[1].StationCount==1 && board[1].NetWorth==1000+132+800,$"stock+station value exact, got {board[1]}");
+    Assert(board[2].FirmId==2 && board[2].NetWorth==1800 && board[3].FirmId==3 && board[3].NetWorth==1800 && board[3].Bankrupt,"NetWorth tie breaks to ascending FirmId");
+    Assert(board[1].Name=="Alpha" && board[1].Kind=="mining" && board[1].FactionId==1 && board[1].Credits==1000,"valuation carries firm identity");
+    Assert(EconomyReporting.ComputeFirmLeaderboard(w).SequenceEqual(board),"deterministic repeat");
+});
+Test("Slice 27 RationingActive toggles on Supplies/Fuel shortage, clears on resupply, survives WorldSave",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var colony=w.Stations.First(st=>st.Demands.Count>0);
+    colony.Stock[Commodity.Supplies]=0; colony.Stock[Commodity.Fuel]=0;
+    Simulator.Step(w);
+    Assert(colony.RationingActive,"rationing on when both Supplies and Fuel are zero");
+    colony.Stock[Commodity.Supplies]=10; colony.Stock[Commodity.Fuel]=0;
+    Simulator.Step(w);
+    Assert(colony.RationingActive,"rationing on Fuel-only shortage");
+    colony.Stock[Commodity.Supplies]=0; colony.Stock[Commodity.Fuel]=10;
+    Simulator.Step(w);
+    Assert(colony.RationingActive,"rationing on Supplies-only shortage");
+    colony.Stock[Commodity.Supplies]=10; colony.Stock[Commodity.Fuel]=10;
+    Simulator.Step(w);
+    Assert(!colony.RationingActive,"rationing clears when resupplied");
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    var target=aw.Economy.Stations.First(st=>st.Demands.Count>0); target.RationingActive=true;
+    string path=TempFile();
+    try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy.GetStation(target.Id); Assert(re.RationingActive,"RationingActive round-trips through WorldSave"); } finally { if(File.Exists(path)) File.Delete(path); }
+});
+Test("Slice 27 report exposes CorporateLeaderboard top 5 and RationingStations",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,10,verifyEveryTick:true);
+    var econ=aw.Economy; econ.Stations.First(st=>st.Demands.Count>0).RationingActive=true;
+    string json=JsonSerializer.Serialize(EconomyReporting.BuildReport(econ,10,true));
+    using var doc=JsonDocument.Parse(json);
+    var board=doc.RootElement.GetProperty("CorporateLeaderboard");
+    Assert(board.GetArrayLength()==Math.Min(5,econ.Firms.Count),"CorporateLeaderboard is top 5");
+    long prev=long.MaxValue; foreach(var entry in board.EnumerateArray()){ long nw=entry.GetProperty("NetWorth").GetInt64(); Assert(nw<=prev,"leaderboard sorted by NetWorth descending"); prev=nw; Assert(entry.TryGetProperty("StockValue",out _) && entry.TryGetProperty("StationCount",out _),"leaderboard entries carry stock/station fields"); }
+    Assert(doc.RootElement.GetProperty("RationingStations").GetInt32()==econ.Stations.Count(st=>st.RationingActive),"RationingStations matches flagged stations");
+});
 Console.WriteLine($"{passed} tests passed");

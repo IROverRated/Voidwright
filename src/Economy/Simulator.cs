@@ -1262,6 +1262,12 @@ public static class Simulator
                     TryTransfer(world, EconomyWorld.LaborPoolAccountId, fid, share, "Household civic spending");
             }
         }
+        // Slice 27: emergency rationing for colony stations (stations
+        // with demands). Refreshed every tick, independent of the
+        // 10-tick population step below; population formulas unchanged.
+        foreach (var st in world.Stations)
+            if (st.Demands.Count > 0)
+                st.RationingActive = st.GetStock(Commodity.Supplies) == 0 || st.GetStock(Commodity.Fuel) == 0;
         // Population dynamics: grow when Supplies and Fuel are stocked,
         // shrink on shortage. One step per 10 ticks, capped at 100.
         if (world.Tick % 10 == 0)
