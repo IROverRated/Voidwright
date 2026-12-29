@@ -1,13 +1,15 @@
-# Economy Simulation — Design for the Next 3 Slices
+# Economy Simulation — Completed Slices 2–19
 
-Status: draft, 2026-12-28. Branch: `task/full-economy-sim`.
-Scope: `src/Economy/`, `src/Cli/`, `src/Persistence/`, `tests/Tests/` only.
-Guardrails (non-negotiable): exact conservation via `EconomyChecks.Reconcile`
-every tick; determinism (identical seed + settings → identical replays);
-`.\voidwright.cmd test` after every change; commit only with all tests
-passing, 0 warnings/errors.
+Status: completed through Slice 19 (Slice 20: CLI flags, docs & full
+verification). Branch: `task/full-economy-sim`.
+Scope: `src/Economy/`, `src/Combat/`, `src/Cli/`, `src/Viewer/`,
+`src/Persistence/`, `tests/Tests/`.
+Guardrails (non-negotiable): exact conservation via
+`EconomyChecks.Reconcile` every tick; determinism (identical seed +
+settings → identical replays); `.\voidwright.cmd test` after every
+change; commit only with all tests passing, 0 warnings/errors.
 
-## Where we are (slice 1, shipped `f01aae2`)
+## Where we are (Slice 1, shipped `f01aae2`)
 
 - Endogenous `Station.Population`: grows when Supplies+Fuel stocked,
   shrinks only when both are empty; colonies only (stations with demands).
@@ -15,60 +17,121 @@ passing, 0 warnings/errors.
 - Insolvency: 50 consecutive ticks at 0 credits → production pauses,
   quotes withdrawn, haulers lay up; cash clears insolvency.
 
-## Playtest findings that shape these slices
+## Completed slices
 
-1. **Insolvency is real but one-way.** Mining firms go bankrupt in normal
-   2,000-tick runs (they earn little vs wage bills) and never recover:
-   civic spending only reaches firms owning demand stations. Slice 2 must
-   give bankrupt firms a recovery path (asset auction / LaborPool bailout).
-2. **Population is alive but modest** (max 10–73 across seeds). It is a
-   signal, not yet a driver: demand consumption does not scale with it.
-3. **Mining is unprofitable at current prices.** Ore sell prices vs miner
-   wages do not cover costs. This is a tuning question, not a bug — do not
-   "fix" it by weakening insolvency.
+### Slice 2 — Firm expansion and recovery (`b7dc145`)
 
-## Slice 2 — Firm expansion and recovery
+Firms with surplus cash build new stations (deterministic site selection,
+physical inputs plus a cash payment to the LaborPool — no free stations).
+Bankrupt firms with no cash for 200 ticks are auctioned to the
+highest-cash firm of the same kind, or bailed out by the LaborPool when
+no buyer exists. Counters: `Expansions`, `Auctions`, `Bailouts`.
 
-Minimal playable slice: firms with surplus cash build new stations; firms
-that go bankrupt can be bought out / bailed out.
+### Slice 3 — Government procurement (`c74a088`)
 
-- **Expansion trigger:** firm cash > 3× its starting capital and it owns
-  fewer stations than a kind-specific cap. Deterministic site selection
-  (hash of firm id + tick) among unpopulated systems in the largest
-  connected component.
-- **Cost:** construction consumes physical inputs (Metal, HullParts) from
-  the firm's stations plus a cash payment to the LaborPool — conservation
-  exact, no free stations.
-- **Recovery:** a bankrupt firm with no cash for 200 ticks is auctioned:
-  its stations transfer to the highest-cash firm of the same kind, which
-  pays a fraction of the station's stock value. If no buyer exists, the
-  LaborPool bails it out with a small grant (visible in the log).
-- **Acceptance:** a 2,000-tick run shows at least one expansion and one
-  recovery (or auction) across seeds 42/101/777; conservation exact;
-  `WorldSave` round-trip clean.
+A civic budget posts periodic buy orders for Fuel/Supplies/Metal at a
+premium over market through the same contract/reservation machinery as
+normal trades (no special-case payment path), creating demand shocks
+haulers compete for. Telemetry: `ProcurementOrdersIssued`,
+`ProcurementDeliveries`, `ProcurementUnitsDelivered`,
+`ProcurementCreditsSpent`.
 
-## Slice 3 — Government procurement
+### Slice 4 — Factions and diplomacy (`a97baf7`)
 
-- A civic firm budget (LaborPool share) posts periodic buy orders for
-  Fuel/Supplies/Metal at a premium over market, creating demand shocks
-  that haulers compete for.
-- Procurement orders use the same contract/reservation machinery as
-  normal trades (no special-case payment path).
-- **Acceptance:** procurement deliveries appear in telemetry; a
-  disruption scenario shows procurement outbidding normal demand;
-  conservation exact.
+Firms belong to factions; factions set tariffs and embargoes that modify
+quote prices between faction-owned stations. Embargoes measurably reduce
+cross-faction deliveries; lifting them restores them. Save round-trip
+preserves factions and relations.
 
-## Slice 4 — Factions and diplomacy (deferred until firms have lifecycle)
+### Slice 5 — Dynamic diplomacy and trade wars (`80dab93`)
 
-- Only after slices 2–3: firms belong to factions; factions set trade
-  tariffs / embargoes that modify quote prices between faction-owned
-  stations. No `Faction` type exists today; do not build diplomacy on
-  firms that cannot expand, die, or recover.
-- **Acceptance:** an embargo measurably reduces cross-faction deliveries
-  in a headless run; lifting it restores them.
+Relations evolve over time (standing, tariffs, embargoes) and can drive
+trade wars, rather than being static configuration.
+
+### Slice 6 — Patrols and piracy (`0a70c5f`)
+
+Faction patrols, shipyard warships and piracy pressure: haulers can be
+intercepted at a rate set by `EconomyWorld.PiracyRate`, and patrols
+prevent raids. Telemetry: `PatrolsBuilt`, `PatrolsLost`,
+`RaidsPrevented`, `PiracyIncidents`.
+
+### Slice 7 — Flux, shields and venting (`dd63642`)
+
+Soft/hard flux, shield toggle, active venting and overload for combat
+ships, feeding the economy-combat loop.
+
+### Slice 8 — Patrol replacement and repair loop (`cb039b8`)
+
+Lost patrols raise replacement demand fulfilled by shipyards; damaged
+ships are repaired through conserved economy inputs.
+
+### Slice 9 — Viewer telemetry (`324653b`)
+
+Flux HUD, faction overlays, patrol markers and observatory telemetry in
+the Godot viewer.
+
+### Slice 10 — Combat readiness, supplies recovery, salvage (`babf70b`)
+
+Combat readiness, supplies-based recovery, and conserved post-battle
+salvage (`TotalSalvageUnitsRecovered`, `Inventory.Salvaged`).
+
+### Slice 11 — Player standing, tariffs and commissions (`189c02d`)
+
+Player faction standing, tariff handling and commissions.
+
+### Slice 12 — Modular station upgrades (`67e08cd`)
+
+X4-style modular station upgrades (e.g. storage/production modules)
+built through conserved inputs. Counter: `StationModulesBuilt`.
+
+### Slice 13 — Dynamic galaxy events and crisis chains (`dc38952`)
+
+`EnableGalaxyEvents` gates dynamic galaxy events and crisis chains
+(`GalaxyEventsTriggered`, `ActiveGalaxyEvents`), surfaced in reporting
+under `GalaxyEvents`.
+
+### Slice 14 — Damage types and armor reduction (`385c6d6`)
+
+Starsector-style damage types with armor reduction.
+
+### Slice 15 — Ship systems (`aea836d`)
+
+Starsector ship systems: BurnDrive, FortressShield, PhaseCloak and
+FlareLauncher.
+
+### Slice 16 — Player escort fleet (`40ca5b7`)
+
+Player escort fleet and shipyard purchase.
+
+### Slice 17 — Price history and trade advisor (`8205e8e`)
+
+Rolling galaxy-wide price history (`PriceHistory`, sampled every 20
+ticks) and a deterministic trade-route profit advisor
+(`TopTradeOpportunities` in reports).
+
+### Slice 18 — Faction sovereignty (`bb87a5a`)
+
+Faction territory sovereignty and border expansion: expansions can claim
+unclaimed systems (`SystemsClaimed`), and territory counts are reported
+per faction.
+
+### Slice 19 — Officer skills and captain combat XP (`4fd9a42`)
+
+Officer skills and captain combat XP.
+
+## Slice 20 — CLI flags, docs & full verification
+
+`simulate` accepts `--piracy <0..1>` (sets `world.PiracyRate`) and
+`--events <true|false>` (sets `world.EnableGalaxyEvents`), validated
+with nonzero exit and a stderr diagnostic on invalid values. This
+document summarizes Slices 2–19 as completed. Verification: full test
+suite, smoke (`Atlas OK`), and a combined 2,000-tick
+`--piracy 0.05 --events true` frontier run exercising expansions,
+recoveries, procurement, diplomacy, patrols/piracy and galaxy events
+together under exact conservation.
 
 ## Explicitly deferred
 
-- Loans, tax, insurance, asset auctions beyond slice 2's simple version.
-- Player-facing economy UI (Viewer) — headless telemetry first.
+- Loans, tax, insurance, asset auctions beyond Slice 2's simple version.
+- Player-facing economy UI beyond the Slice 9 viewer telemetry.
 - Price discovery beyond the current band/starved model.

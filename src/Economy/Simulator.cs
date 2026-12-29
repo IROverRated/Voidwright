@@ -39,8 +39,9 @@ public static class Simulator
 
     public static long TotalReservedCashForFirm(EconomyWorld world, int firmId)
     {
-        if (world.ReservedCashByFirm.Count > 0)
-            return world.ReservedCashByFirm.GetValueOrDefault(firmId);
+        // Live scan: contracts created during a Step change ReservedCash
+        // after the tick-start rebuild, and spends guarded by
+        // AvailableCash must see those reservations immediately.
         long sum = 0;
         for (int i = 0; i < world.Stations.Count; i++)
             if (world.Stations[i].OwnerFirmId == firmId)
@@ -520,7 +521,7 @@ public static class Simulator
         if (station.InstalledModules.Contains(moduleId)) return false;
         var owner = world.GetFirm(station.OwnerFirmId);
         if (owner.Bankrupt) return false;
-        if (owner.Credits < spec.CreditCost) return false;
+        if (AvailableCash(world, owner.Id) < spec.CreditCost) return false;
         var owned = world.Stations.Where(s => s.OwnerFirmId == owner.Id).OrderBy(s => s.Id).ToArray();
         if (owned.Sum(s => s.AvailableToSell(Commodity.Metal)) < spec.MetalCost) return false;
         if (owned.Sum(s => s.AvailableToSell(Commodity.HullParts)) < spec.HullPartsCost) return false;
@@ -700,7 +701,7 @@ public static class Simulator
         var owned = world.Stations.Where(s => s.OwnerFirmId == firm.Id).OrderBy(s => s.Id).ToArray();
         long stockValue = owned.Sum(st => st.Stock.Sum(kv => (long)kv.Value * CommodityCatalog.BasePrice(kv.Key)));
         long price = Math.Max(AuctionMinPrice, stockValue / 2);
-        var buyer = world.Firms.Where(f => f.Id != firm.Id && f.Kind == firm.Kind && !f.Bankrupt && f.Credits >= price)
+        var buyer = world.Firms.Where(f => f.Id != firm.Id && f.Kind == firm.Kind && !f.Bankrupt && AvailableCash(world, f.Id) >= price)
             .OrderByDescending(f => f.Credits).ThenBy(f => f.Id).FirstOrDefault();
         if (buyer != null && TryTransfer(world, buyer.Id, firm.Id, price, $"{buyer.Name} auction purchase of {firm.Name} stations"))
         {
@@ -860,7 +861,11 @@ public static class Simulator
             RecoverPatrolReadiness(world, patrol);
             var owner = world.GetFirm(patrol.OwnerFirmId);
             if (!owner.Bankrupt)
-                TryTransfer(world, patrol.OwnerFirmId, EconomyWorld.LaborPoolAccountId, patrol.WagePerTick, $"{patrol.Name} crew wages", isWage: true);
+            {
+                long wage = Math.Min(patrol.WagePerTick, AvailableCash(world, patrol.OwnerFirmId));
+                if (wage > 0)
+                    TryTransfer(world, patrol.OwnerFirmId, EconomyWorld.LaborPoolAccountId, wage, $"{patrol.Name} crew wages", isWage: true);
+            }
             if (patrol.Fuel < 10) TryRefuelPatrol(world, patrol);
             ClearBlockadesAt(world, patrol);
             if (owner.Bankrupt || patrol.Fuel <= 0) continue;

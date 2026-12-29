@@ -866,7 +866,6 @@ Test("Slice 15 hull systems assigned by class with duration/cooldown/flux cost",
 Test("Slice 15 BurnDrive boosts thrust and FortressShield halves hard flux from shield hits",()=>{
     CombatWorld Mk(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,isPlayer:true); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"BurnDrive activates"); CombatEngine.Step(w,new PlayerFlightInput(Thrust:true,Brake:false,TurnLeft:false,TurnRight:false,Fire:false)); return w; }
     var plain=Mk(false); var burned=Mk(true);
-    double sp(double v)=>Math.Sqrt(v*v);
     Assert(Math.Sqrt(burned.Ships[0].Vx* burned.Ships[0].Vx+burned.Ships[0].Vy* burned.Ships[0].Vy) > 1.5*Math.Sqrt(plain.Ships[0].Vx*plain.Ships[0].Vx+plain.Ships[0].Vy*plain.Ships[0].Vy),"BurnDrive thrust >1.5x");
     double HitHardFlux(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"patrol_frigate",0,0,0,FleetOrder.Hold); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"Fortress activates"); w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="energy", X=0, Y=0, Vx=100, Vy=0, Damage=20, DamageType=DamageType.Energy, Radius=3, RemainingTicks=30 }); CombatEngine.Step(w); return s.HardFlux; }
     Assert(HitHardFlux(true) < 0.6*HitHardFlux(false),"FortressShield halves hard flux");

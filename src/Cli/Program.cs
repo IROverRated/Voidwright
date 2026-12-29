@@ -18,7 +18,8 @@ if (args.Length == 0 || args[0] is "--help" or "help")
     inspect   --input map.json [--out converted.json]
     topology  [--input map.json] [--out report.json]
     simulate  [--scenario minimal|frontier] [--ticks 240] [--seed 42] [--systems 15]
-              [--disrupt-tick 0] [--restore-tick 0] [--raid-tick 0] [--trace false] [--out report.json]
+              [--disrupt-tick 0] [--restore-tick 0] [--raid-tick 0] [--trace false]
+              [--piracy 0.0] [--events false] [--out report.json]
     combat    [--scenario convoy|skirmish] [--mode continuous|arena] [--ships 45]
               [--seed 42] [--ticks 900] [--out report.json]
     autonomy  [--ticks 300] [--cap 18] [--seed 42] [--systems 15] [--crisis-tick 120]
@@ -294,6 +295,10 @@ try
         int restoreTick = Number("restore-tick", 0);
         int raidTick = Number("raid-tick", 0);
         double attritionRate = Real("attrition-rate", -1);
+        bool piracySupplied = opts.ContainsKey("--piracy");
+        bool eventsSupplied = opts.ContainsKey("--events");
+        double piracyRate = Real("piracy", -1);
+        bool events = Flag("events", false);
         bool trace = Flag("trace", false);
         CheckRemaining();
         if (ticks is <1 or >100000)
@@ -304,6 +309,13 @@ try
             throw new ArgumentException("--restore-tick must be greater than --disrupt-tick.");
 
         var world = Scenarios.Create(scenario, seed, systems);
+        if (piracySupplied)
+        {
+            if (!double.IsFinite(piracyRate) || piracyRate < 0 || piracyRate > 1)
+                throw new ArgumentException("--piracy must be a finite number between 0 and 1.");
+            world.PiracyRate = piracyRate;
+        }
+        if (eventsSupplied) world.EnableGalaxyEvents = events;
         if (attritionRate >= 0)
         {
             if (attritionRate > 1) throw new ArgumentException("--attrition-rate must be between 0 and 1.");
