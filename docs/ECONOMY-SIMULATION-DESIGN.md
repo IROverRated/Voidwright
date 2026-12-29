@@ -1,7 +1,7 @@
-# Economy Simulation — Completed Slices 2–25
+# Economy Simulation — Completed Slices 2–29
 
-Status: completed through Slice 25 (Slice 26: warning cleanup, docs
-refresh, 2,000-seed validation & benchmarks). Branch:
+Status: completed through Slice 29 (grand X4 × Starsector end-to-end
+integration test and docs finalization). Branch:
 `task/full-economy-sim`.
 Scope: `src/Economy/`, `src/Combat/`, `src/Cli/`, `src/Viewer/`,
 `src/Persistence/`, `tests/Tests/`.
@@ -167,6 +167,46 @@ Campaign HUD shows combat readiness, escorts, hull-mod count, combat
 XP/skills and commission faction; active galaxy events render as
 pulsing map badges (BOOM/PIRATES/FAIR/STRIKE) with an events line in
 the telemetry panel.
+
+### Slice 26 — Warning cleanup, docs refresh & verification (`86775fb`)
+
+Fixed the CS8629 nullable warning in the test suite, refreshed this
+document for Slices 21–25, and re-verified with the full test suite,
+smoke (`Atlas OK`), 2,000-seed validation and benchmarks.
+
+### Slice 27 — Corporate leaderboard & colony rationing (`e39ba73`)
+
+`ComputeFirmLeaderboard` values each firm as cash + stock at base
+price + 800 per owned station, ranked by NetWorth then FirmId, and
+exposed as the top-5 `CorporateLeaderboard` in reports. Colony
+stations (those with demands) set `RationingActive` every tick when
+Supplies or Fuel stock is zero, clearing on resupply; the flag
+round-trips through `WorldSave` and is counted as `RationingStations`.
+
+### Slice 28 — Fragmentation PD missile interception (`7663020`)
+
+Fragmentation point-defence turrets auto-intercept incoming missiles
+(`MissilesIntercepted` counter); ships without PD take the full hit.
+
+### Slice 29 — Grand X4 × Starsector end-to-end integration test
+
+One deterministic test (`TestGrandX4StarsectorIntegration` in
+`tests/Tests/Program.cs`) exercises the full stack together: a
+`frontier` world (seed 42, `PiracyRate = 0.05`,
+`EnableGalaxyEvents = true`, player enabled) stepped 200 ticks with
+`EconomyChecks.Reconcile` every tick; docking at a stocked faction
+station, building standing to >= 25, accepting a commission
+(`AcceptCommission`), installing a hull mod (`InstallHullMod`) and
+buying an escort (`BuyEscortShip`) with `Reconcile` after each action;
+100 further ticks paying a commission stipend
+(`TotalStipendsReceived > 0`); a combat encounter with the flagship
+applying `InstalledHullMods` and captain `Skills`, `SpawnPlayerEscorts`
+and 2 enemy raiders, stepped to completion (or 300 ticks) and applied
+via `ApplyOutcomeToEconomy` — verifying CR decay, XP award, salvage
+conservation and `RecoverPlayerReadiness` with Supplies; then a
+`WorldSave` save/reload with 50 further ticks on both worlds asserting
+identical deterministic continuation and `Reconcile`. Verification:
+254 tests passed, smoke `Atlas OK`, 0 warnings/errors.
 
 ## Explicitly deferred
 

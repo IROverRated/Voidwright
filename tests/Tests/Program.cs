@@ -2666,4 +2666,69 @@ Test("Slice 27 report exposes CorporateLeaderboard top 5 and RationingStations",
     long prev=long.MaxValue; foreach(var entry in board.EnumerateArray()){ long nw=entry.GetProperty("NetWorth").GetInt64(); Assert(nw<=prev,"leaderboard sorted by NetWorth descending"); prev=nw; Assert(entry.TryGetProperty("StockValue",out _) && entry.TryGetProperty("StationCount",out _),"leaderboard entries carry stock/station fields"); }
     Assert(doc.RootElement.GetProperty("RationingStations").GetInt32()==econ.Stations.Count(st=>st.RationingActive),"RationingStations matches flagged stations");
 });
+Test("Slice 29 grand X4 x Starsector integration: frontier economy, commission, hull mod, escort, combat, save continuation",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:30);
+    var w=aw.Economy;
+    w.PiracyRate=0.05; w.EnableGalaxyEvents=true;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Grand",startingCredits:4000);
+    p.CombatReadiness=1.0; p.GunnerySkill=2; p.ShieldsSkill=1; p.HelmSkill=1;
+    Simulator.Run(w,200,verifyEveryTick:true);
+    Assert(w.Tick==200,"200 ticks stepped");
+    // Docked (by EnablePlayer) at a stocked faction station.
+    var st=w.GetStation(p.DockedStationId!.Value);
+    int factionId=w.GetFirm(st.OwnerFirmId).FactionId;
+    Assert(factionId>0,$"docked station belongs to a faction, got {factionId}");
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+10; w.Inventory.Founding[c]+=10; }
+    EconomyChecks.Reconcile(w);
+    p.AdjustStanding(factionId,30);
+    Assert(p.GetStanding(factionId)>=25,$"standing >=25, got {p.GetStanding(factionId)}");
+    Assert(PlayerActions.AcceptCommission(w,factionId).Ok,"commission accepted");
+    EconomyChecks.Reconcile(w);
+    Assert(PlayerActions.InstallHullMod(w,"hardened_shields").Ok,"hull mod installed");
+    EconomyChecks.Reconcile(w);
+    Assert(PlayerActions.BuyEscortShip(w,"patrol_frigate","Grand-1").Ok,"escort bought");
+    EconomyChecks.Reconcile(w);
+    Assert(p.Escorts.Count==1 && p.InstalledHullMods.Contains("hardened_shields"),"escort and hull mod present");
+    Simulator.Run(w,100,verifyEveryTick:true);
+    Assert(p.TotalStipendsReceived>0,$"commission stipend paid, got {p.TotalStipendsReceived}");
+    // Combat: flagship with hull mods + skills, escorts, 2 raiders.
+    p.CombatReadiness=1.0;
+    var battle=new CombatWorld{ ScenarioName="grand", Mode=CombatMode.Arena, Seed=42, RngState=42 };
+    var flagship=CombatEngine.SpawnShip(battle,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.ApplyHullModsToShip(flagship,p.InstalledHullMods);
+    flagship.Skills.Gunnery=p.GunnerySkill; flagship.Skills.Shields=p.ShieldsSkill; flagship.Skills.Helm=p.HelmSkill;
+    CombatEngine.SpawnPlayerEscorts(battle,w,flagship);
+    CombatEngine.SpawnShip(battle,"Raider-1",1,"raider_corvette",200,0,Math.PI,FleetOrder.Attack);
+    CombatEngine.SpawnShip(battle,"Raider-2",1,"raider_corvette",200,60,Math.PI,FleetOrder.Attack);
+    Assert(battle.Ships.Count==4,$"flagship + escort + 2 raiders, got {battle.Ships.Count}");
+    for(int i=0;i<300 && !CombatEngine.IsBattleOver(battle);i++) CombatEngine.Step(battle);
+    int xpBefore=p.CombatXp, salvageBefore=w.TotalSalvageUnitsRecovered;
+    double crBefore=p.CombatReadiness;
+    CombatEngine.ApplyOutcomeToEconomy(battle,w);
+    Assert(p.CombatReadiness<crBefore || p.CombatReadiness==0.0,$"CR decayed after combat, {crBefore}->{p.CombatReadiness}");
+    Assert(p.CombatXp>=xpBefore,"XP not lost");
+    if(battle.Ships.Any(s=>s.Team==1 && !s.Alive && !s.Retreated)) Assert(p.CombatXp>xpBefore,"XP awarded for destroyed enemies");
+    Assert(w.TotalSalvageUnitsRecovered>=salvageBefore,"salvage counter monotonic");
+    EconomyChecks.Reconcile(w);
+    // Supplies-based recovery after combat.
+    p.Cargo[Commodity.Supplies]=p.GetCargo(Commodity.Supplies)+2; w.Inventory.Founding[Commodity.Supplies]+=2;
+    double crPreRecovery=p.CombatReadiness; int suppliesBefore=p.GetCargo(Commodity.Supplies);
+    Assert(Simulator.RecoverPlayerReadiness(w),"readiness recovery fires with Supplies");
+    Assert(p.CombatReadiness>crPreRecovery && p.GetCargo(Commodity.Supplies)==suppliesBefore-1,"recovery consumed 1 Supplies and restored CR");
+    EconomyChecks.Reconcile(w);
+    // Save / reload, then identical 50-tick continuation on both.
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path);
+        var reloaded=WorldSave.Load(path); var re=reloaded.Economy;
+        EconomyChecks.Reconcile(re);
+        Simulator.Run(w,50,verifyEveryTick:true);
+        Simulator.Run(re,50,verifyEveryTick:true);
+        Assert(w.Tick==re.Tick && w.Tick==350,$"both worlds at tick 350, got {w.Tick}/{re.Tick}");
+        Assert(w.TotalDeliveries==re.TotalDeliveries && w.PiracyIncidents==re.PiracyIncidents && w.GalaxyEventsTriggered==re.GalaxyEventsTriggered && w.TotalSalvageUnitsRecovered==re.TotalSalvageUnitsRecovered,"deterministic continuation counters");
+        Assert(Math.Abs(w.Player!.CombatReadiness-re.Player!.CombatReadiness)<1e-9 && w.Player.TotalStipendsReceived==re.Player.TotalStipendsReceived && w.Player.Escorts.Count==re.Player.Escorts.Count && w.Player.InstalledHullMods.SequenceEqual(re.Player.InstalledHullMods),"player state identical after continuation");
+        foreach(var c in CommodityCatalog.All) Assert(w.Stations.Sum(s=>s.GetStock(c))==re.Stations.Sum(s=>s.GetStock(c)),$"station stock totals identical for {c}");
+        EconomyChecks.Reconcile(w); EconomyChecks.Reconcile(re);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");
