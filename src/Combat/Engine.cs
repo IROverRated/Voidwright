@@ -607,7 +607,46 @@ public static class CombatEngine
             return;
         }
 
+        if (s.Order == FleetOrder.Flank)
+        {
+            var flankTarget = PickTarget(world, s);
+            if (flankTarget != null)
+            {
+                double dx = flankTarget.X - s.X, dy = flankTarget.Y - s.Y;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                double desired = 0.70 * EffectiveWeaponRange(s);
+                if (d < 1e-6)
+                {
+                    SteerTowardsAngle(s, Math.PI / 2, thrust: true);
+                }
+                else
+                {
+                    double rx = dx / d, ry = dy / d; // unit vector ship -> target
+                    // Tangential (CCW) orbital vector plus radial distance maintenance:
+                    // too far -> steer inward, too close -> steer outward.
+                    double tx = ry, ty = -rx; // CCW tangential vector
+                    double radialCorrection = Math.Clamp((d - desired) / Math.Max(desired, 1.0), -1.0, 1.0);
+                    double heading = Math.Atan2(ty + ry * radialCorrection, tx + rx * radialCorrection);
+                    SteerTowardsAngle(s, heading, thrust: true);
+                }
+            }
+            else { s.Vx *= 0.95; s.Vy *= 0.95; }
+            FireTurrets(world, s, flankTarget, manualPrimaryFire: null);
+            return;
+        }
+
+        if (s.Order == FleetOrder.Intercept)
+        {
+            var interceptTarget = PickTarget(world, s);
+            if (interceptTarget != null)
+                SteerTowardsAngle(s, Math.Atan2(interceptTarget.Y - s.Y, interceptTarget.X - s.X), thrust: true);
+            else { s.Vx *= 0.95; s.Vy *= 0.95; }
+            FireTurrets(world, s, interceptTarget, manualPrimaryFire: null);
+            return;
+        }
+
         // Default Attack AI (freighters slowly evade while escorts/raiders engage)
+        enemy = PickTarget(world, s);
         if (enemy != null)
         {
             double dx = enemy.X - s.X, dy = enemy.Y - s.Y;
@@ -822,6 +861,69 @@ public static class CombatEngine
                 world.Events.Add(new CombatEvent(world.Tick, "ShipDestroyed", $"{ship.Name} destroyed{cargoMsg}."));
             }
         }
+    }
+
+    /// <summary>Weapon-role-aware AI target selection. Intercept picks the
+    /// lightest hull (MaxHull, then distance, then Id); other orders score
+    /// by effective distance with HighExplosive/Kinetic role bonuses,
+    /// tie-broken by lowest enemy Id.</summary>
+    public static CombatShip? PickTarget(CombatWorld world, CombatShip self)
+    {
+        if (self.Order == FleetOrder.Intercept)
+        {
+            CombatShip? best = null;
+            foreach (var other in world.Ships)
+            {
+                if (!other.Alive || other.Retreated || other.Team == self.Team) continue;
+                if (other.IsSystemActive && other.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
+                if (best == null
+                    || other.Hull.MaxHull < best.Hull.MaxHull
+                    || (other.Hull.MaxHull == best.Hull.MaxHull && Dist(self.X, self.Y, other.X, other.Y) < Dist(self.X, self.Y, best.X, best.Y) - 1e-9)
+                    || (other.Hull.MaxHull == best.Hull.MaxHull && Math.Abs(Dist(self.X, self.Y, other.X, other.Y) - Dist(self.X, self.Y, best.X, best.Y)) <= 1e-9 && other.Id < best.Id))
+                    best = other;
+            }
+            return best;
+        }
+
+        DamageType? dominant = DominantDamageType(self);
+        CombatShip? bestTarget = null;
+        double bestScore = double.PositiveInfinity;
+        foreach (var other in world.Ships)
+        {
+            if (!other.Alive || other.Retreated || other.Team == self.Team) continue;
+            if (other.IsSystemActive && other.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
+            double score = Dist(self.X, self.Y, other.X, other.Y);
+            if (dominant == DamageType.HighExplosive && (other.IsOverloaded || other.Venting || !other.ShieldsUp))
+                score *= 0.65;
+            else if (dominant == DamageType.Kinetic && other.ShieldsUp && !other.IsOverloaded && !other.Venting)
+                score *= 0.75;
+            if (bestTarget == null || score < bestScore - 1e-9
+                || (Math.Abs(score - bestScore) <= 1e-9 && other.Id < bestTarget.Id))
+            { bestScore = score; bestTarget = other; }
+        }
+        return bestTarget;
+    }
+
+    static DamageType? DominantDamageType(CombatShip s)
+    {
+        var counts = new Dictionary<DamageType, int>();
+        int total = 0;
+        foreach (var t in s.Turrets)
+        {
+            if (t.Def.WeaponKind == "pd") continue;
+            counts[t.Def.DamageType] = counts.GetValueOrDefault(t.Def.DamageType) + 1;
+            total++;
+        }
+        foreach (var kv in counts)
+            if (kv.Value * 2 > total) return kv.Key;
+        return null;
+    }
+
+    static double EffectiveWeaponRange(CombatShip s)
+    {
+        double max = 0;
+        foreach (var t in s.Turrets) max = Math.Max(max, t.Def.Range);
+        return max > 0 ? max : 280;
     }
 
     static CombatShip? FindNearestEnemy(CombatWorld world, CombatShip self)

@@ -21,7 +21,9 @@ public enum FleetOrder
     Attack,
     Escort,
     Retreat,
-    Hold
+    Hold,
+    Flank,
+    Intercept
 }
 
 public enum ShipSystemKind

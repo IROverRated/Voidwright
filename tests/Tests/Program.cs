@@ -2549,4 +2549,52 @@ Test("Slice 23 ConfigureFreighterOrder sets standing order, clamps range, logs e
     Assert(EnterpriseActions.ConfigureFreighterOrder(camp,h.Id,null,3,null).Ok);
     Assert(h.HomeSystemId==null && h.MaxJumpRange==3 && h.AllowedCommodities.Count==0,"clearing order resets filters");
 });
+Test("Slice 24 Flank orbits stationary target tangentially at ~70% weapon range",()=>{
+    var w=new CombatWorld{ScenarioName="flank",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",0,0,Math.PI,FleetOrder.Hold);
+    foreach(var t in target.Turrets) t.Cooldown=10000;
+    var attacker=CombatEngine.SpawnShip(w,"Flanker",0,"interceptor",200,0,0,FleetOrder.Flank);
+    for(int i=0;i<30;i++) CombatEngine.Step(w);
+    double d=Math.Sqrt(attacker.X*attacker.X+attacker.Y*attacker.Y);
+    double around=Math.Atan2(attacker.Y,attacker.X);
+    Assert(attacker.Alive,"flanker survives flank test");
+    Assert(around>0.3,$"flanker moved tangentially around target (angle {around:F2})");
+    Assert(Math.Abs(attacker.Y)>30,"flanker gained tangential displacement");
+    Assert(d>120 && d<320,$"flanker maintained orbit near 70% of 320 range (d={d:F1})");
+});
+Test("Slice 24 Intercept picks lightest hull over closer heavier hull",()=>{
+    var w=new CombatWorld{ScenarioName="intercept",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var attacker=CombatEngine.SpawnShip(w,"Interceptor",0,"interceptor",0,0,0,FleetOrder.Intercept);
+    var heavy=CombatEngine.SpawnShip(w,"Heavy",1,"patrol_frigate",100,0,Math.PI,FleetOrder.Hold);
+    var light=CombatEngine.SpawnShip(w,"Light",1,"interceptor",0,400,Math.PI,FleetOrder.Hold);
+    Assert(light.Hull.MaxHull<heavy.Hull.MaxHull,"light hull is lighter");
+    Assert(CombatEngine.PickTarget(w,attacker)==light,"Intercept prefers lightest hull despite greater distance");
+    CombatEngine.Step(w);
+    Assert(attacker.Angle>0.05,$"Intercept steers toward light hull (angle {attacker.Angle:F3})");
+});
+Test("Slice 24 HighExplosive attacker prefers overloaded/unshielded enemy at equal distance",()=>{
+    var w=new CombatWorld{ScenarioName="he-role",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var attacker=new CombatShip{Id=0,Name="HE",Team=0,Hull=HullCatalog.Interceptor,X=0,Y=0,Order=FleetOrder.Attack,Turrets=new TurretState[]{
+        new(){Def=new HardpointDef("HE1",0,0,0,1.0,"ballistic",10,320,560,8,5,DamageType.HighExplosive)},
+        new(){Def=new HardpointDef("HE2",0,0,0,1.0,"ballistic",10,320,560,8,5,DamageType.HighExplosive)},
+        new(){Def=new HardpointDef("E1",0,0,0,1.0,"energy",10,320,560,8,5,DamageType.Energy)}}};
+    w.Ships.Add(attacker); w.NextShipId=1;
+    var shielded=CombatEngine.SpawnShip(w,"Shielded",1,"interceptor",200,0,Math.PI,FleetOrder.Hold);
+    var exposed=CombatEngine.SpawnShip(w,"Exposed",1,"interceptor",200,0,Math.PI,FleetOrder.Hold);
+    exposed.OverloadTicks=10; exposed.ShieldsUp=false;
+    Assert(CombatEngine.PickTarget(w,attacker)==exposed,"HE attacker prefers overloaded enemy at equal distance");
+});
+Test("Slice 24 Kinetic attacker prefers shielded enemy at equal distance",()=>{
+    var w=new CombatWorld{ScenarioName="kinetic-role",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var attacker=new CombatShip{Id=0,Name="Kin",Team=0,Hull=HullCatalog.Interceptor,X=0,Y=0,Order=FleetOrder.Attack,Turrets=new TurretState[]{
+        new(){Def=new HardpointDef("K1",0,0,0,1.0,"ballistic",10,320,560,8,5,DamageType.Kinetic)},
+        new(){Def=new HardpointDef("K2",0,0,0,1.0,"ballistic",10,320,560,8,5,DamageType.Kinetic)},
+        new(){Def=new HardpointDef("E1",0,0,0,1.0,"energy",10,320,560,8,5,DamageType.Energy)}}};
+    w.Ships.Add(attacker); w.NextShipId=1;
+    var exposed=CombatEngine.SpawnShip(w,"Exposed",1,"interceptor",200,0,Math.PI,FleetOrder.Hold);
+    exposed.OverloadTicks=10; exposed.ShieldsUp=false;
+    var shielded=CombatEngine.SpawnShip(w,"Shielded",1,"interceptor",200,0,Math.PI,FleetOrder.Hold);
+    Assert(shielded.ShieldsUp && !shielded.IsOverloaded,"shielded candidate has shields up");
+    Assert(CombatEngine.PickTarget(w,attacker)==shielded,"Kinetic attacker prefers shielded enemy at equal distance");
+});
 Console.WriteLine($"{passed} tests passed");
