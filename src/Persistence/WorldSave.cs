@@ -79,6 +79,8 @@ public static class WorldSave
             DiplomaticEventsCount = envelope.World.Economy.DiplomaticEventsCount,
             AttritionRate = envelope.World.Economy.AttritionRate,
             PatrolsBuilt = envelope.World.Economy.PatrolsBuilt,
+            PatrolsLost = envelope.World.Economy.PatrolsLost,
+            CombatRepairCreditsSpent = envelope.World.Economy.CombatRepairCreditsSpent,
             RaidsPrevented = envelope.World.Economy.RaidsPrevented,
             BlockadesCleared = envelope.World.Economy.BlockadesCleared,
             PiracyIncidents = envelope.World.Economy.PiracyIncidents,

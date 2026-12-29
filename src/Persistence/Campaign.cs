@@ -371,6 +371,8 @@ public static class CampaignEngine
             FuelUnitsPerDistance = oldEcon.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = oldEcon.QuoteMaxAgeTicks,
             PatrolsBuilt = oldEcon.PatrolsBuilt,
+            PatrolsLost = oldEcon.PatrolsLost,
+            CombatRepairCreditsSpent = oldEcon.CombatRepairCreditsSpent,
             RaidsPrevented = oldEcon.RaidsPrevented,
             BlockadesCleared = oldEcon.BlockadesCleared,
             PiracyIncidents = oldEcon.PiracyIncidents,

@@ -99,6 +99,8 @@ public static class EconomyReporting
             {
                 ActivePatrols = world.Patrols.Count,
                 world.PatrolsBuilt,
+                world.PatrolsLost,
+                world.CombatRepairCreditsSpent,
                 world.RaidsPrevented,
                 world.BlockadesCleared,
                 world.PiracyIncidents,

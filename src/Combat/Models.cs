@@ -57,6 +57,7 @@ public sealed class CombatShip
 
     // Optional economy link for continuity handoff
     public int? LinkedHaulerId { get; init; }
+    public int? LinkedPatrolId { get; init; }
     public Commodity? CargoKind { get; set; }
     public int CargoQty { get; set; }
 }

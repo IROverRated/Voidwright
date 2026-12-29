@@ -19,7 +19,8 @@ public static class CombatEngine
         int? escortTargetId = null,
         int? linkedHaulerId = null,
         Commodity? cargoKind = null,
-        int cargoQty = 0)
+        int cargoQty = 0,
+        int? linkedPatrolId = null)
     {
         var hull = HullCatalog.Get(hullId);
         var ship = new CombatShip
@@ -39,6 +40,7 @@ public static class CombatEngine
             IsPlayerControlled = isPlayer,
             EscortTargetId = escortTargetId,
             LinkedHaulerId = linkedHaulerId,
+            LinkedPatrolId = linkedPatrolId,
             CargoKind = cargoKind,
             CargoQty = cargoQty,
             Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, AimAngle = angle + hp.NeutralAngle }).ToArray()
@@ -195,6 +197,37 @@ public static class CombatEngine
                 economy.Events.Add(new SimEvent(economy.Tick, "CombatCargoLost",
                     $"{s.Name} destroyed with {s.CargoQty - intercepted} {s.CargoKind.Value} not held by any economy hauler."));
             totalDestroyed += Math.Max(intercepted, s.CargoQty);
+        }
+        // Patrol handoff: destroyed linked patrols leave the economy
+        // fleet (fuel conserved in DestroyedInTransit); damaged survivors
+        // pay conserved hull-repair credits to the LaborPool.
+        foreach (var s in battle.Ships)
+        {
+            if (!s.LinkedPatrolId.HasValue) continue;
+            int pid = s.LinkedPatrolId.Value;
+            var patrol = economy.Patrols.FirstOrDefault(p => p.Id == pid)
+                ?? (pid >= 0 && pid < economy.Patrols.Count ? economy.Patrols[pid] : null);
+            if (patrol == null) continue;
+            if (!s.Alive && !s.Retreated)
+            {
+                economy.Inventory.DestroyedInTransit[Commodity.Fuel] += patrol.Fuel;
+                economy.Patrols.Remove(patrol);
+                economy.PatrolsLost++;
+                economy.Events.Add(new SimEvent(economy.Tick, "patrol_lost_in_combat",
+                    $"{patrol.Name} ({s.Name}) lost in combat; {patrol.Fuel} Fuel destroyed in transit."));
+            }
+            else if (s.Alive && s.Hull.MaxHull > 0 && s.HullHp < s.Hull.MaxHull)
+            {
+                long repairCost = Math.Max(1, (long)Math.Ceiling((1.0 - s.HullHp / s.Hull.MaxHull) * 150.0));
+                if (patrol.OwnerFirmId < 0 || patrol.OwnerFirmId >= economy.Firms.Count) continue;
+                long amount = Math.Min(economy.GetFirm(patrol.OwnerFirmId).Credits, repairCost);
+                if (Simulator.TryTransfer(economy, patrol.OwnerFirmId, EconomyWorld.LaborPoolAccountId, amount, "combat_hull_repair"))
+                {
+                    economy.CombatRepairCreditsSpent += amount;
+                    economy.Events.Add(new SimEvent(economy.Tick, "patrol_repaired",
+                        $"{patrol.Name} ({s.Name}) repaired for {amount} cr (hull {s.HullHp}/{s.Hull.MaxHull})."));
+                }
+            }
         }
         EconomyChecks.Reconcile(economy);
         return totalDestroyed;

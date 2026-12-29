@@ -1705,4 +1705,51 @@ Test("Slice 6 patrol telemetry and WorldSave round-trip preserve patrols, fuel a
         Assert(re.PatrolsBuilt==2 && re.RaidsPrevented==2 && re.BlockadesCleared==1 && re.PiracyIncidents==4 && re.PiracyRate==0.25,"patrol counters and rate round-trip");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 8 destroyed linked patrol is removed, fuel conserved, and shipyard builds replacement",()=>{
+    var w=Scenarios.Create("frontier",42,30); w.PiracyRate=0.5;
+    var yard=w.Stations.First(s=>s.Role=="shipyard");
+    w.Inventory.Founding[Commodity.Fuel]+=20;
+    w.Patrols.Add(new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=yard.OwnerFirmId,FactionId=1,HomeSystemId=yard.SystemId,CurrentSystemId=yard.SystemId,TargetSystemId=yard.SystemId,Fuel=20,FuelCapacity=60,WagePerTick=2});
+    long fuelDestroyedBefore=w.Inventory.DestroyedInTransit[Commodity.Fuel];
+    var battle=new CombatWorld{ ScenarioName="patrol-loss", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var ship=CombatEngine.SpawnShip(battle,"PAT-0",0,"patrol_frigate",0,0,0,FleetOrder.Hold,linkedPatrolId:0);
+    ship.Alive=false;
+    CombatEngine.ApplyOutcomeToEconomy(battle,w);
+    Assert(w.Patrols.Count==0,"destroyed patrol removed from economy");
+    Assert(w.Inventory.DestroyedInTransit[Commodity.Fuel]==fuelDestroyedBefore+20,"patrol fuel conserved in DestroyedInTransit");
+    Assert(w.PatrolsLost==1,"PatrolsLost incremented");
+    Assert(w.Events.Any(e=>e.Kind=="patrol_lost_in_combat"),"patrol_lost_in_combat logged");
+    EconomyChecks.Reconcile(w);
+    int builtBefore=w.PatrolsBuilt;
+    Simulator.Step(w); EconomyChecks.Reconcile(w);
+    Assert(w.Patrols.Count==1 && w.PatrolsBuilt>builtBefore,"shipyard builds replacement patrol when PiracyRate>0 and inputs stocked");
+});
+Test("Slice 8 damaged surviving linked patrol pays conserved hull repair credits",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var yard=w.Stations.First(s=>s.Role=="shipyard");
+    w.Inventory.Founding[Commodity.Fuel]+=20;
+    w.Patrols.Add(new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=yard.OwnerFirmId,FactionId=1,HomeSystemId=yard.SystemId,CurrentSystemId=yard.SystemId,TargetSystemId=yard.SystemId,Fuel=20,FuelCapacity=60,WagePerTick=2});
+    var owner=w.GetFirm(yard.OwnerFirmId); long firmBefore=owner.Credits, poolBefore=w.LaborPoolCredits;
+    var battle=new CombatWorld{ ScenarioName="patrol-damage", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var ship=CombatEngine.SpawnShip(battle,"PAT-0",0,"patrol_frigate",0,0,0,FleetOrder.Hold,linkedPatrolId:0);
+    ship.HullHp=ship.Hull.MaxHull*0.5;
+    long expected=Math.Min(firmBefore,(long)Math.Ceiling(0.5*150.0));
+    CombatEngine.ApplyOutcomeToEconomy(battle,w);
+    Assert(w.Patrols.Count==1,"damaged patrol survives");
+    Assert(owner.Credits==firmBefore-expected && w.LaborPoolCredits==poolBefore+expected,"repair credits conserved to LaborPool");
+    Assert(w.CombatRepairCreditsSpent==expected,"CombatRepairCreditsSpent incremented");
+    Assert(w.Events.Any(e=>e.Kind=="patrol_repaired"),"patrol_repaired logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 8 PatrolsLost and CombatRepairCreditsSpent round-trip through WorldSave and telemetry",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,5,verifyEveryTick:true);
+    aw.Economy.PatrolsLost=3; aw.Economy.CombatRepairCreditsSpent=1234;
+    var report=EconomyReporting.BuildReport(aw.Economy,10,true); string json=JsonSerializer.Serialize(report);
+    using var doc=JsonDocument.Parse(json);
+    Assert(doc.RootElement.TryGetProperty("Patrols",out var pat) && pat.GetProperty("PatrolsLost").GetInt32()==3 && pat.GetProperty("CombatRepairCreditsSpent").GetInt64()==1234,"patrol telemetry includes loss/repair counters");
+    string path=TempFile();
+    try{ WorldSave.Save(aw,path); var reloaded=WorldSave.Load(path);
+        Assert(reloaded.Economy.PatrolsLost==3 && reloaded.Economy.CombatRepairCreditsSpent==1234,"counters round-trip through WorldSave");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

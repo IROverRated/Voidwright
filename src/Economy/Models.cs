@@ -365,6 +365,8 @@ public sealed class EconomyWorld
     public List<Miner> Miners { get; } = new();
     public List<PatrolShip> Patrols { get; } = new();
     public int PatrolsBuilt { get; set; }
+    public int PatrolsLost { get; set; }
+    public long CombatRepairCreditsSpent { get; set; }
     public int RaidsPrevented { get; set; }
     public int BlockadesCleared { get; set; }
     public int PiracyIncidents { get; set; }
