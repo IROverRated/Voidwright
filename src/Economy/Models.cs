@@ -291,6 +291,7 @@ public sealed class PatrolShip
     public int FuelCapacity { get; init; } = 60;
     public double Speed { get; init; } = 25.0;
     public int WagePerTick { get; init; } = 2;
+    public double CombatReadiness { get; set; } = 1.0;
     public int PatrolsCompleted { get; set; }
     public int RaidsPrevented { get; set; }
     public int BlockadesCleared { get; set; }
@@ -318,6 +319,9 @@ public sealed class CommodityLedger
     public Dictionary<Commodity, long> ConsumedByRecipe { get; } = new();
     public Dictionary<Commodity, long> ConsumedByDemand { get; } = new();
     public Dictionary<Commodity, long> DestroyedInTransit { get; } = new();
+    // Slice 10: physical units recovered as post-battle salvage from
+    // destroyed enemy ships into the player hold. Supply side of Reconcile.
+    public Dictionary<Commodity, long> Salvaged { get; } = new();
 
     public CommodityLedger()
     {
@@ -329,6 +333,7 @@ public sealed class CommodityLedger
             ConsumedByRecipe[c] = 0;
             ConsumedByDemand[c] = 0;
             DestroyedInTransit[c] = 0;
+            Salvaged[c] = 0;
         }
     }
 }
@@ -366,6 +371,8 @@ public sealed class EconomyWorld
     public List<PatrolShip> Patrols { get; } = new();
     public int PatrolsBuilt { get; set; }
     public int PatrolsLost { get; set; }
+    // Slice 10: total physical units recovered as post-battle salvage.
+    public int TotalSalvageUnitsRecovered { get; set; }
     public long CombatRepairCreditsSpent { get; set; }
     public int RaidsPrevented { get; set; }
     public int BlockadesCleared { get; set; }

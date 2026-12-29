@@ -78,6 +78,7 @@ public static class WorldSave
             EmbargoBlockedContracts = envelope.World.Economy.EmbargoBlockedContracts,
             DiplomaticEventsCount = envelope.World.Economy.DiplomaticEventsCount,
             AttritionRate = envelope.World.Economy.AttritionRate,
+            TotalSalvageUnitsRecovered = envelope.World.Economy.TotalSalvageUnitsRecovered,
             PatrolsBuilt = envelope.World.Economy.PatrolsBuilt,
             PatrolsLost = envelope.World.Economy.PatrolsLost,
             CombatRepairCreditsSpent = envelope.World.Economy.CombatRepairCreditsSpent,
@@ -115,6 +116,7 @@ public static class WorldSave
             reloadedEcon.Inventory.ConsumedByRecipe[c] = envelope.World.Economy.Inventory.ConsumedByRecipe.GetValueOrDefault(c);
             reloadedEcon.Inventory.ConsumedByDemand[c] = envelope.World.Economy.Inventory.ConsumedByDemand.GetValueOrDefault(c);
             reloadedEcon.Inventory.DestroyedInTransit[c] = envelope.World.Economy.Inventory.DestroyedInTransit.GetValueOrDefault(c);
+            reloadedEcon.Inventory.Salvaged[c] = envelope.World.Economy.Inventory.Salvaged.GetValueOrDefault(c);
         }
         foreach (var kv in envelope.World.Economy.PriceStats)
             reloadedEcon.PriceStats[kv.Key] = kv.Value;

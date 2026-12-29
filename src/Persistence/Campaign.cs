@@ -370,6 +370,7 @@ public static class CampaignEngine
             DiplomaticEventsCount = oldEcon.DiplomaticEventsCount,
             FuelUnitsPerDistance = oldEcon.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = oldEcon.QuoteMaxAgeTicks,
+            TotalSalvageUnitsRecovered = oldEcon.TotalSalvageUnitsRecovered,
             PatrolsBuilt = oldEcon.PatrolsBuilt,
             PatrolsLost = oldEcon.PatrolsLost,
             CombatRepairCreditsSpent = oldEcon.CombatRepairCreditsSpent,
@@ -398,6 +399,7 @@ public static class CampaignEngine
             econ.Inventory.ConsumedByRecipe[c] = oldEcon.Inventory.ConsumedByRecipe.GetValueOrDefault(c);
             econ.Inventory.ConsumedByDemand[c] = oldEcon.Inventory.ConsumedByDemand.GetValueOrDefault(c);
             econ.Inventory.DestroyedInTransit[c] = oldEcon.Inventory.DestroyedInTransit.GetValueOrDefault(c);
+            econ.Inventory.Salvaged[c] = oldEcon.Inventory.Salvaged.GetValueOrDefault(c);
         }
         foreach (var kv in oldEcon.PriceStats) econ.PriceStats[kv.Key] = kv.Value;
 

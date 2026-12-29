@@ -165,6 +165,7 @@ public static class Simulator
         StepMiners(world);
         StepShipyards(world);
         StepPatrols(world);
+        RecoverPlayerReadiness(world);
         StepAttrition(world);
 
         // 5. Update insolvency status: 50 consecutive ticks at 0 credits
@@ -570,10 +571,23 @@ public static class Simulator
         }
     }
 
+    // Slice 10: consume 1 cargo Supplies to restore +0.20 player CR.
+    public static bool RecoverPlayerReadiness(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null || p.CombatReadiness >= 1.0 || p.GetCargo(Commodity.Supplies) <= 0) return false;
+        p.Cargo[Commodity.Supplies] = p.GetCargo(Commodity.Supplies) - 1;
+        if (p.Cargo[Commodity.Supplies] == 0) p.Cargo.Remove(Commodity.Supplies);
+        world.Inventory.ConsumedByDemand[Commodity.Supplies] += 1;
+        p.CombatReadiness = Math.Clamp(p.CombatReadiness + 0.20, 0.0, 1.0);
+        return true;
+    }
+
     public static void StepPatrols(EconomyWorld world)
     {
         foreach (var patrol in world.Patrols.OrderBy(p => p.Id).ToArray())
         {
+            RecoverPatrolReadiness(world, patrol);
             var owner = world.GetFirm(patrol.OwnerFirmId);
             if (!owner.Bankrupt)
                 TryTransfer(world, patrol.OwnerFirmId, EconomyWorld.LaborPoolAccountId, patrol.WagePerTick, $"{patrol.Name} crew wages", isWage: true);
@@ -610,6 +624,24 @@ public static class Simulator
     }
 
     static bool IsAdjacent(EconomyWorld world, int a, int b) => world.Map.Lanes.Any(l => (l.A == a && l.B == b) || (l.A == b && l.B == a));
+
+    // Slice 10: at a station in the patrol's current system, consume 1
+    // Supplies to restore +0.20 CR. Foreign stations are paid at the
+    // sell price; own-firm stations supply without a credit transfer.
+    static void RecoverPatrolReadiness(EconomyWorld world, PatrolShip patrol)
+    {
+        if (patrol.CombatReadiness >= 1.0) return;
+        var depot = world.Stations.Where(st => st.SystemId == patrol.CurrentSystemId && st.AvailableToSell(Commodity.Supplies) > 0).OrderBy(st => st.Id).FirstOrDefault();
+        if (depot == null) return;
+        if (depot.OwnerFirmId != patrol.OwnerFirmId)
+        {
+            int price = Pricing.SellPrice(Commodity.Supplies, depot.GetStock(Commodity.Supplies), depot.GetCapacity(Commodity.Supplies));
+            if (!TryTransfer(world, patrol.OwnerFirmId, depot.OwnerFirmId, price, $"{patrol.Name} CR resupply at {depot.Name}")) return;
+        }
+        depot.Stock[Commodity.Supplies] = depot.GetStock(Commodity.Supplies) - 1;
+        world.Inventory.ConsumedByDemand[Commodity.Supplies] += 1;
+        patrol.CombatReadiness = Math.Clamp(patrol.CombatReadiness + 0.20, 0.0, 1.0);
+    }
 
     static void TryRefuelPatrol(EconomyWorld world, PatrolShip patrol)
     {

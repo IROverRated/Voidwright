@@ -1752,4 +1752,81 @@ Test("Slice 8 PatrolsLost and CombatRepairCreditsSpent round-trip through WorldS
         Assert(reloaded.Economy.PatrolsLost==3 && reloaded.Economy.CombatRepairCreditsSpent==1234,"counters round-trip through WorldSave");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 10 combat decays player and patrol CR and awards bounded conserved salvage",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Salvage",startingCredits:4000);
+    p.CombatReadiness=1.0; p.Fuel=60; p.FuelCapacity=70; p.CargoCapacity=16;
+    var yard=w.Stations.First(s=>s.Role=="shipyard");
+    w.Inventory.Founding[Commodity.Fuel]+=20;
+    w.Patrols.Add(new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=yard.OwnerFirmId,FactionId=1,HomeSystemId=yard.SystemId,CurrentSystemId=yard.SystemId,TargetSystemId=yard.SystemId,Fuel=20,FuelCapacity=60,WagePerTick=2,CombatReadiness=1.0});
+    var battle=new CombatWorld{ ScenarioName="salvage", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    CombatEngine.SpawnShip(battle,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    CombatEngine.SpawnShip(battle,"PAT-0",0,"patrol_frigate",0,0,0,FleetOrder.Hold,linkedPatrolId:0);
+    var e1=CombatEngine.SpawnShip(battle,"R1",1,"raider_corvette",120,0,Math.PI);
+    var e2=CombatEngine.SpawnShip(battle,"R2",1,"raider_corvette",120,60,Math.PI);
+    e1.Alive=false; e2.Alive=false;
+    CombatEngine.ApplyOutcomeToEconomy(battle,w);
+    Assert(Math.Abs(p.CombatReadiness-0.85)<1e-9,$"player CR decayed to 0.85, got {p.CombatReadiness}");
+    Assert(Math.Abs(w.Patrols[0].CombatReadiness-0.88)<1e-9,$"patrol CR decayed to 0.88, got {w.Patrols[0].CombatReadiness}");
+    Assert(p.GetCargo(Commodity.Metal)==4 && p.GetCargo(Commodity.Supplies)==2 && p.Fuel==64,"salvage: 2 wrecks yield 4 Metal, 4 Fuel, 2 Supplies");
+    Assert(w.Inventory.Salvaged[Commodity.Metal]==4 && w.Inventory.Salvaged[Commodity.Fuel]==4 && w.Inventory.Salvaged[Commodity.Supplies]==2,"Salvaged ledger exact");
+    Assert(w.TotalSalvageUnitsRecovered==10,"TotalSalvageUnitsRecovered counts units");
+    EconomyChecks.Reconcile(w);
+    // Bounded: tiny hold and nearly full tank take only what fits.
+    var w2=Scenarios.Create("frontier",42,30);
+    var p2=PlayerActions.EnablePlayer(w2,"Capt. Bounded",startingCredits:4000);
+    p2.CombatReadiness=1.0; p2.Fuel=69; p2.FuelCapacity=70; p2.CargoCapacity=3;
+    w2.Inventory.Founding[Commodity.Fuel]+=9; // account for test-seeded extra tank fuel
+    var b2=new CombatWorld{ ScenarioName="salvage-bounded", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    CombatEngine.SpawnShip(b2,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    var dead=CombatEngine.SpawnShip(b2,"R1",1,"raider_corvette",120,0,Math.PI); dead.Alive=false;
+    CombatEngine.ApplyOutcomeToEconomy(b2,w2);
+    Assert(p2.GetCargo(Commodity.Metal)==2 && p2.GetCargo(Commodity.Supplies)==1 && p2.Fuel==70,"salvage bounded by cargo space and fuel tank");
+    Assert(w2.Inventory.Salvaged[Commodity.Metal]==2 && w2.Inventory.Salvaged[Commodity.Fuel]==1 && w2.Inventory.Salvaged[Commodity.Supplies]==1 && w2.TotalSalvageUnitsRecovered==4,"bounded salvage ledger exact");
+    EconomyChecks.Reconcile(w2);
+});
+Test("Slice 10 supply-based CR recovery consumes Supplies with exact conservation",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Recovery",startingCredits:4000);
+    p.CombatReadiness=0.5; p.Cargo[Commodity.Supplies]=2;
+    w.Inventory.Founding[Commodity.Supplies]+=2; // account for test-seeded cargo
+    long consumedBefore=w.Inventory.ConsumedByDemand[Commodity.Supplies];
+    Assert(Simulator.RecoverPlayerReadiness(w),"player recovery should fire");
+    Assert(Math.Abs(p.CombatReadiness-0.7)<1e-9 && p.GetCargo(Commodity.Supplies)==1,"player CR +0.20 for 1 Supplies");
+    Assert(w.Inventory.ConsumedByDemand[Commodity.Supplies]==consumedBefore+1,"player recovery booked to ConsumedByDemand");
+    EconomyChecks.Reconcile(w);
+    // Patrol at a station with Supplies.
+    var st=w.Stations.First(s=>s.GetCapacity(Commodity.Supplies)>0);
+    w.Inventory.Founding[Commodity.Supplies]+=5; st.Stock[Commodity.Supplies]=st.GetStock(Commodity.Supplies)+5;
+    w.Inventory.Founding[Commodity.Fuel]+=20; // account for test-seeded patrol fuel
+    w.Patrols.Add(new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=st.OwnerFirmId,FactionId=1,HomeSystemId=st.SystemId,CurrentSystemId=st.SystemId,TargetSystemId=st.SystemId,Fuel=20,FuelCapacity=60,WagePerTick=2,CombatReadiness=0.5});
+    long consumed2=w.Inventory.ConsumedByDemand[Commodity.Supplies];
+    int suppliesTotalBefore=w.Stations.Sum(s=>s.GetStock(Commodity.Supplies));
+    Simulator.StepPatrols(w);
+    Assert(Math.Abs(w.Patrols[0].CombatReadiness-0.7)<1e-9,$"patrol CR +0.20, got {w.Patrols[0].CombatReadiness}");
+    Assert(w.Stations.Sum(s=>s.GetStock(Commodity.Supplies))==suppliesTotalBefore-1 && w.Inventory.ConsumedByDemand[Commodity.Supplies]==consumed2+1,"patrol recovery consumed 1 station Supplies, booked to ConsumedByDemand");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 10 WorldSave round-trip preserves CR, salvage counter and Salvaged ledger",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,5,verifyEveryTick:true);
+    var econ=aw.Economy;
+    var p=PlayerActions.EnablePlayer(econ,"Capt. Save",startingCredits:4000);
+    p.CombatReadiness=0.42; p.Cargo[Commodity.Metal]=3; p.Cargo[Commodity.Supplies]=2; p.Fuel+=1;
+    econ.Inventory.Salvaged[Commodity.Metal]=3; econ.Inventory.Salvaged[Commodity.Supplies]=2; econ.Inventory.Salvaged[Commodity.Fuel]=1;
+    econ.TotalSalvageUnitsRecovered=6;
+    econ.Inventory.Founding[Commodity.Fuel]+=17; // account for test-seeded patrol fuel
+    econ.Patrols.Add(new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=econ.Firms[0].Id,FactionId=1,HomeSystemId=0,CurrentSystemId=0,TargetSystemId=0,Fuel=17,FuelCapacity=60,WagePerTick=2,CombatReadiness=0.33});
+    var report=EconomyReporting.BuildReport(econ,10,true); string json=JsonSerializer.Serialize(report);
+    using var doc=JsonDocument.Parse(json);
+    Assert(doc.RootElement.TryGetProperty("Salvage",out var salv) && salv.GetProperty("TotalSalvageUnitsRecovered").GetInt32()==6 && salv.GetProperty("PlayerCombatReadiness").GetDouble()==0.42,"reporting includes salvage telemetry and player CR");
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path); var reloaded=WorldSave.Load(path); var re=reloaded.Economy;
+        Assert(re.Player!=null && Math.Abs(re.Player.CombatReadiness-0.42)<1e-9,"player CR round-trips");
+        Assert(re.TotalSalvageUnitsRecovered==6,"TotalSalvageUnitsRecovered round-trips");
+        Assert(re.Inventory.Salvaged[Commodity.Metal]==3 && re.Inventory.Salvaged[Commodity.Supplies]==2 && re.Inventory.Salvaged[Commodity.Fuel]==1,"Salvaged ledger round-trips");
+        Assert(re.Patrols.Count==1 && Math.Abs(re.Patrols[0].CombatReadiness-0.33)<1e-9,"patrol CR round-trips");
+        EconomyChecks.Reconcile(re);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

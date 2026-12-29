@@ -28,6 +28,7 @@ public static class EconomyReporting
                 ConsumedByRecipe = world.Inventory.ConsumedByRecipe[c],
                 ConsumedByDemand = world.Inventory.ConsumedByDemand[c],
                 DestroyedInTransit = world.Inventory.DestroyedInTransit[c],
+                Salvaged = world.Inventory.Salvaged[c],
                 FinalOnHand = onHand,
                 MinBuyPrice = hasPrice ? ps!.Min : (int?)null,
                 MeanBuyPrice = hasPrice ? Math.Round((double)ps!.Sum / ps.Count, 2) : (double?)null,
@@ -94,6 +95,12 @@ public static class EconomyReporting
                 world.TariffCreditsCollected,
                 world.EmbargoBlockedContracts,
                 world.DiplomaticEventsCount
+            },
+            Salvage = new
+            {
+                world.TotalSalvageUnitsRecovered,
+                PlayerCombatReadiness = world.Player?.CombatReadiness,
+                SalvagedByCommodity = CommodityCatalog.All.ToDictionary(c => c.ToString(), c => world.Inventory.Salvaged[c])
             },
             Patrols = new
             {

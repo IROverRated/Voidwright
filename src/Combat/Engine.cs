@@ -208,6 +208,8 @@ public static class CombatEngine
             var patrol = economy.Patrols.FirstOrDefault(p => p.Id == pid)
                 ?? (pid >= 0 && pid < economy.Patrols.Count ? economy.Patrols[pid] : null);
             if (patrol == null) continue;
+            if (s.Alive)
+                patrol.CombatReadiness = Math.Clamp(patrol.CombatReadiness - 0.12, 0.0, 1.0);
             if (!s.Alive && !s.Retreated)
             {
                 economy.Inventory.DestroyedInTransit[Commodity.Fuel] += patrol.Fuel;
@@ -227,6 +229,43 @@ public static class CombatEngine
                     economy.Events.Add(new SimEvent(economy.Tick, "patrol_repaired",
                         $"{patrol.Name} ({s.Name}) repaired for {amount} cr (hull {s.HullHp}/{s.Hull.MaxHull})."));
                 }
+            }
+        }
+        // Slice 10: player CR decay and conserved post-battle salvage.
+        if (battle.Ships.Any(s => s.IsPlayerControlled) && economy.Player != null)
+        {
+            var player = economy.Player;
+            player.CombatReadiness = Math.Clamp(player.CombatReadiness - 0.15, 0.0, 1.0);
+            foreach (var s in battle.Ships)
+            {
+                if (s.Team != 1 || s.Alive || s.Retreated) continue;
+                // Deterministic per-wreck yield, bounded by free cargo
+                // space (Fuel by tank room). Only units actually taken
+                // enter the hold and the Salvaged ledger, so Reconcile
+                // stays exact; overflow is lost, never conjured.
+                int metal = Math.Min(2, player.CargoFree);
+                if (metal > 0)
+                {
+                    player.Cargo[Commodity.Metal] = player.GetCargo(Commodity.Metal) + metal;
+                    economy.Inventory.Salvaged[Commodity.Metal] += metal;
+                    economy.TotalSalvageUnitsRecovered += metal;
+                }
+                int fuel = Math.Min(2, player.FuelCapacity - player.Fuel);
+                if (fuel > 0)
+                {
+                    player.Fuel += fuel;
+                    economy.Inventory.Salvaged[Commodity.Fuel] += fuel;
+                    economy.TotalSalvageUnitsRecovered += fuel;
+                }
+                int supplies = Math.Min(1, player.CargoFree);
+                if (supplies > 0)
+                {
+                    player.Cargo[Commodity.Supplies] = player.GetCargo(Commodity.Supplies) + supplies;
+                    economy.Inventory.Salvaged[Commodity.Supplies] += supplies;
+                    economy.TotalSalvageUnitsRecovered += supplies;
+                }
+                economy.Events.Add(new SimEvent(economy.Tick, "salvage_recovered",
+                    $"Salvaged {s.Name}: {metal} Metal, {fuel} Fuel, {supplies} Supplies."));
             }
         }
         EconomyChecks.Reconcile(economy);

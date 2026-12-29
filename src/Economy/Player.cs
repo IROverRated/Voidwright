@@ -32,6 +32,7 @@ public sealed class PlayerShip
     public double CruiseSpeed { get; set; } = 55.0;
     public double ThrustAccel { get; set; } = 260.0;
     public double TurnSpeed { get; set; } = 3.2;
+    public double CombatReadiness { get; set; } = 1.0;
     public int CargoTier { get; set; } = 1;
     public int EngineTier { get; set; } = 1;
     public int FuelTankTier { get; set; } = 1;

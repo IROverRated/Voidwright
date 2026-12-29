@@ -114,6 +114,7 @@ public static class EconomyChecks
             long expected = world.Inventory.Founding[com]
                 + world.Inventory.Extracted[com]
                 + world.Inventory.Produced[com]
+                + world.Inventory.Salvaged[com]
                 - world.Inventory.ConsumedByRecipe[com]
                 - world.Inventory.ConsumedByDemand[com]
                 - world.Inventory.DestroyedInTransit[com];
