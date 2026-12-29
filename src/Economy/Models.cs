@@ -394,6 +394,10 @@ public sealed class EconomyWorld
     public int BlockadesCleared { get; set; }
     public int PiracyIncidents { get; set; }
     public double PiracyRate { get; set; }
+    // Slice 21: most recent piracy hotspot (destination system of the
+    // last successful raid). -1 = none recorded; old saves default to -1.
+    public int LastPiracySystemId { get; set; } = -1;
+    public int LastPiracyTick { get; set; } = -1;
     public List<ReserveState> Reserves { get; } = new();
 
     [JsonIgnore] public Dictionary<(int SystemId, Commodity Commodity), ReserveState> ReserveIndex { get; } = new();

@@ -88,6 +88,8 @@ public static class WorldSave
             BlockadesCleared = envelope.World.Economy.BlockadesCleared,
             PiracyIncidents = envelope.World.Economy.PiracyIncidents,
             PiracyRate = envelope.World.Economy.PiracyRate,
+            LastPiracySystemId = envelope.World.Economy.LastPiracySystemId,
+            LastPiracyTick = envelope.World.Economy.LastPiracyTick,
             FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks,
             EnableGalaxyEvents = envelope.World.Economy.EnableGalaxyEvents,

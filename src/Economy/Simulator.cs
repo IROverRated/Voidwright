@@ -867,16 +867,13 @@ public static class Simulator
                     TryTransfer(world, patrol.OwnerFirmId, EconomyWorld.LaborPoolAccountId, wage, $"{patrol.Name} crew wages", isWage: true);
             }
             if (patrol.Fuel < 10) TryRefuelPatrol(world, patrol);
-            ClearBlockadesAt(world, patrol);
-            if (owner.Bankrupt || patrol.Fuel <= 0) continue;
+            if (owner.Bankrupt || patrol.Fuel <= 0) { ClearBlockadesAt(world, patrol); continue; }
             if (patrol.CurrentSystemId == patrol.TargetSystemId)
             {
-                var neighbors = AdjacentSystems(world, patrol.CurrentSystemId);
-                if (neighbors.Count == 0) continue;
-                uint h = (uint)(world.Seed * 374761393 + world.Tick * 668265263 + patrol.Id * 974634211);
-                h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
-                patrol.TargetSystemId = neighbors[(int)(h % (uint)neighbors.Count)];
+                ChoosePatrolTarget(world, patrol);
+                if (patrol.CurrentSystemId == patrol.TargetSystemId) { ClearBlockadesAt(world, patrol); continue; }
             }
+            else ClearBlockadesAt(world, patrol);
             if (patrol.TargetSystemId == patrol.CurrentSystemId || !IsAdjacent(world, patrol.CurrentSystemId, patrol.TargetSystemId)) continue;
             patrol.Fuel--;
             world.Inventory.ConsumedByDemand[Commodity.Fuel] += 1;
@@ -885,6 +882,62 @@ public static class Simulator
             patrol.PatrolsCompleted++;
             ClearBlockadesAt(world, patrol);
         }
+    }
+
+    // Slice 21: smart patrol targeting. Priority: (1) active disruption
+    // adjacent to current system -> its other endpoint; (2) recent piracy
+    // hotspot (<=120 ticks) via a safe path -> next hop; (3) busiest
+    // adjacent lane by LaneTransitLog traffic in last 100 ticks;
+    // (4) deterministic hash fallback. All tie-breaks hash (Seed, Tick,
+    // patrol.Id) so replay is exact.
+    static void ChoosePatrolTarget(EconomyWorld world, PatrolShip patrol)
+    {
+        int cur = patrol.CurrentSystemId;
+        foreach (var d in world.Disruptions)
+        {
+            if (!d.IsActiveAt(world.Tick)) continue;
+            if (d.SystemA != cur && d.SystemB != cur) continue;
+            int other = d.SystemA == cur ? d.SystemB : d.SystemA;
+            if (IsAdjacent(world, cur, other)) { patrol.TargetSystemId = other; return; }
+        }
+        if (world.LastPiracySystemId >= 0 && world.LastPiracySystemId != cur
+            && world.Tick - world.LastPiracyTick <= 120)
+        {
+            var path = Pathfinding.ShortestSafePath(world, cur, world.LastPiracySystemId);
+            if (path != null && path.Systems.Length >= 2) { patrol.TargetSystemId = path.Systems[1]; return; }
+        }
+        var neighbors = AdjacentSystems(world, cur);
+        if (neighbors.Count == 0) return;
+        int bestCount = 0;
+        foreach (int n in neighbors)
+        {
+            int count = 0;
+            foreach (var e in world.LaneTransitLog)
+                if (world.Tick - e.Tick <= 100 && ((e.From == cur && e.To == n) || (e.From == n && e.To == cur))) count++;
+            if (count > bestCount) bestCount = count;
+        }
+        if (bestCount > 0)
+        {
+            var tied = new List<int>();
+            foreach (int n in neighbors)
+            {
+                int count = 0;
+                foreach (var e in world.LaneTransitLog)
+                    if (world.Tick - e.Tick <= 100 && ((e.From == cur && e.To == n) || (e.From == n && e.To == cur))) count++;
+                if (count == bestCount) tied.Add(n);
+            }
+            patrol.TargetSystemId = tied.Count == 1 ? tied[0]
+                : tied[(int)(PatrolTargetHash(world, patrol.Id) % (uint)tied.Count)];
+            return;
+        }
+        patrol.TargetSystemId = neighbors[(int)(PatrolTargetHash(world, patrol.Id) % (uint)neighbors.Count)];
+    }
+
+    static uint PatrolTargetHash(EconomyWorld world, int patrolId)
+    {
+        uint h = (uint)(world.Seed * 374761393 + world.Tick * 668265263 + patrolId * 974634211);
+        h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+        return h;
     }
 
     static List<int> AdjacentSystems(EconomyWorld world, int systemId)
@@ -974,6 +1027,8 @@ public static class Simulator
         }
         int idx = world.Haulers.IndexOf(h);
         if (idx < 0) return;
+        world.LastPiracySystemId = toSys;
+        world.LastPiracyTick = world.Tick;
         world.PiracyIncidents++;
         InterceptHauler(world, idx, "Piracy raid");
     }

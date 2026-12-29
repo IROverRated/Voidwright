@@ -2406,4 +2406,34 @@ Test("Slice 19 WorldSave and Campaign round-trip preserve XP and skills; StartEn
     var battle=CampaignEngine.StartEncounter(camp,"skill check",raiderCount:1); var flagship=battle.Ships.First(s=>s.IsPlayerControlled); Assert(flagship.Skills.Gunnery==3 && flagship.Skills.Shields==2 && flagship.Skills.Helm==1,"StartEncounter copies captain skills");
     string cpath=TempFile(); try{ CampaignEngine.Save(camp,cpath); var lp=CampaignEngine.Load(cpath).World.Economy.Player!; Assert(lp.CombatXp==350 && lp.GunnerySkill==3 && lp.ShieldsSkill==2 && lp.HelmSkill==1 && lp.UnspentSkillPoints==2 && lp.TotalSkillPointsEarned==3,"Campaign preserves XP/skills"); } finally { if(File.Exists(cpath)) File.Delete(cpath); }
 });
+Test("Slice 21 patrol responds to recent piracy hotspot and prevents subsequent raids",()=>{
+    var w=Scenarios.Create("frontier",42,30); w.PiracyRate=1.0;
+    for(int i=0;i<30 && w.PiracyIncidents==0;i++){ Simulator.Step(w); EconomyChecks.Reconcile(w); }
+    Assert(w.PiracyIncidents>=1,"expected a piracy incident to seed a hotspot");
+    Assert(w.LastPiracySystemId>=0 && w.LastPiracyTick>0,$"hotspot recorded, got sys={w.LastPiracySystemId} tick={w.LastPiracyTick}");
+    int hotspot=w.LastPiracySystemId;
+    var lane=w.Map.Lanes.First(l=>l.A==hotspot||l.B==hotspot);
+    int neighbor=lane.A==hotspot?lane.B:lane.A;
+    w.Inventory.Founding[Commodity.Fuel]+=20;
+    var patrol=new PatrolShip{Id=900,Name="PAT-HOT",OwnerFirmId=w.Firms[0].Id,FactionId=1,HomeSystemId=neighbor,CurrentSystemId=neighbor,TargetSystemId=neighbor,Fuel=20,FuelCapacity=60,WagePerTick=2};
+    w.Patrols.Add(patrol);
+    w.Tick++; Simulator.StepPatrols(w); EconomyChecks.Reconcile(w);
+    Assert(patrol.CurrentSystemId==hotspot,$"patrol should step toward hotspot {hotspot}, got {patrol.CurrentSystemId}");
+    for(int i=0;i<10 && w.RaidsPrevented==0;i++){ patrol.CurrentSystemId=hotspot; patrol.TargetSystemId=hotspot; Simulator.Step(w); EconomyChecks.Reconcile(w); }
+    Assert(w.RaidsPrevented>=1,$"hotspot patrol should prevent a raid, got {w.RaidsPrevented}");
+});
+Test("Slice 21 combined stress: frontier piracy+events 1000 ticks seeds 42 and 101, exact conservation and replay",()=>{
+    EconomyWorld Run(int seed){ var w=Scenarios.Create("frontier",seed,30); w.PiracyRate=0.05; w.EnableGalaxyEvents=true; Simulator.Run(w,1000,verifyEveryTick:true); return w; }
+    foreach(int seed in new[]{42,101}){
+        var w=Run(seed);
+        Assert(w.Tick==1000,$"seed {seed} reached 1000 ticks");
+        Assert(w.PatrolsBuilt>0 || w.Patrols.Count>0,$"seed {seed} built/active patrols");
+        Assert(w.GalaxyEventsTriggered>0,$"seed {seed} triggered galaxy events");
+        Assert(w.ProcurementOrdersIssued>0,$"seed {seed} issued procurement");
+        Assert(w.TotalDeliveries>0,$"seed {seed} delivered goods");
+        EconomyChecks.Reconcile(w);
+    }
+    var a=Run(42); var b=Run(42);
+    Assert(a.TotalDeliveries==b.TotalDeliveries && a.RaidsPrevented==b.RaidsPrevented && a.PiracyIncidents==b.PiracyIncidents && a.BlockadesCleared==b.BlockadesCleared && a.LastPiracySystemId==b.LastPiracySystemId && a.LastPiracyTick==b.LastPiracyTick,"deterministic replay of combined stress run");
+});
 Console.WriteLine($"{passed} tests passed");
