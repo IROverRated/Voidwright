@@ -180,6 +180,28 @@ public static class Simulator
         StepFirmLifecycle(world);
         StepCommissionStipend(world);
         if (world.Tick % DiplomacyIntervalTicks == 0) StepDiplomacy(world);
+        if (world.Tick > 0 && world.Tick % 20 == 0) SamplePriceHistory(world);
+    }
+
+    // Slice 17: mean buy price per commodity across active buy quotes.
+    public static void SamplePriceHistory(EconomyWorld world)
+    {
+        var sums = new Dictionary<Commodity, double>();
+        var counts = new Dictionary<Commodity, int>();
+        foreach (var st in world.Stations)
+            foreach (var q in st.Quotes)
+            {
+                if (q.IsSell || q.AvailableQty <= 0) continue;
+                if (world.Tick - q.IssuedTick > q.MaxAgeTicks) continue;
+                sums[q.Commodity] = sums.GetValueOrDefault(q.Commodity) + q.UnitPrice;
+                counts[q.Commodity] = counts.GetValueOrDefault(q.Commodity) + 1;
+            }
+        var means = new Dictionary<string, double>();
+        foreach (var c in CommodityCatalog.All)
+            if (counts.TryGetValue(c, out int n) && n > 0)
+                means[c.ToString()] = sums[c] / n;
+        world.PriceHistory.Add(new PriceSnapshot(world.Tick, means));
+        while (world.PriceHistory.Count > 60) world.PriceHistory.RemoveAt(0);
     }
 
     // ---- Slice 13: dynamic galaxy events ----

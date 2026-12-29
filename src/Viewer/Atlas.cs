@@ -1701,11 +1701,15 @@ public partial class Atlas : Node2D
         string pairSummary = tariffPairs.Count == 0 ? "none"
             : string.Join(", ", tariffPairs.Take(4).Select(r =>
                 $"{econ.Factions.FirstOrDefault(f => f.Id == r.FactionAId)?.Code ?? r.FactionAId.ToString()}-{econ.Factions.FirstOrDefault(f => f.Id == r.FactionBId)?.Code ?? r.FactionBId.ToString()} {(r.Embargo ? "embargo" : $"tariff {r.TariffBps}bps")}"));
-        return $"OBSERVATORY TELEMETRY\n" +
+        string text = $"OBSERVATORY TELEMETRY\n" +
             $"FIRMS  Expansions {econ.Expansions} · Auctions {econ.Auctions} · Bailouts {econ.Bailouts} · Bankrupt {bankrupt}\n" +
             $"PROCUREMENT  Active {activeOrders} · Deliveries {econ.ProcurementDeliveries} · Spent {econ.ProcurementCreditsSpent:N0} cr\n" +
             $"DIPLOMACY  Tariff/Embargo pairs {tariffPairs.Count} ({pairSummary}) · Events {econ.DiplomaticEventsCount}\n" +
             $"SECURITY  Patrols {econ.Patrols.Count} · RaidsPrevented {econ.RaidsPrevented} · BlockadesCleared {econ.BlockadesCleared} · PatrolsLost {econ.PatrolsLost}";
+        var top = EconomyReporting.ComputeTopTradeOpportunities(econ, 3);
+        if (top.Count > 0)
+            text += "\nTOP TRADES  " + string.Join(" · ", top.Select(o => $"{o.Commodity}: S{o.SourceStationId}→S{o.DestStationId} (+{o.UnitMargin}cr, {o.JumpDistance}j)"));
+        return text;
     }
 
     void DrawHudPill(Vector2 pos, string text, Color textColor, Color borderColor, int fontSize = 11)

@@ -2,6 +2,58 @@ namespace Voidwright.Economy;
 
 public static class EconomyReporting
 {
+    // Slice 17: deterministic trade-route advisor. Pairs active sell
+    // quotes with active buy quotes of the same commodity at different
+    // stations, respecting embargoes/tariffs and safe pathfinding.
+    public static List<TradeOpportunity> ComputeTopTradeOpportunities(EconomyWorld world, int maxResults = 5)
+    {
+        if (maxResults <= 0) return [];
+        bool IsActive(MarketQuote q) => q.AvailableQty > 0 && world.Tick - q.IssuedTick <= q.MaxAgeTicks;
+        var sells = world.Stations.SelectMany(st => st.Quotes).Where(q => q.IsSell && IsActive(q))
+            .OrderBy(q => q.StationId).ThenBy(q => q.Commodity).ThenBy(q => q.UnitPrice).ToArray();
+        var buys = world.Stations.SelectMany(st => st.Quotes).Where(q => !q.IsSell && IsActive(q))
+            .OrderBy(q => q.StationId).ThenBy(q => q.Commodity).ThenBy(q => q.UnitPrice).ToArray();
+        var results = new List<TradeOpportunity>();
+        foreach (var sell in sells)
+        {
+            var source = world.GetStation(sell.StationId);
+            foreach (var buy in buys)
+            {
+                if (buy.Commodity != sell.Commodity || buy.StationId == sell.StationId) continue;
+                var dest = world.GetStation(buy.StationId);
+                int fA = world.GetFirm(source.OwnerFirmId).FactionId;
+                int fB = world.GetFirm(dest.OwnerFirmId).FactionId;
+                int tariffBps = 0;
+                if (fA != 0 && fB != 0 && fA != fB)
+                {
+                    var rel = world.GetRelation(fA, fB);
+                    if (rel.Embargo) continue;
+                    tariffBps = rel.TariffBps;
+                }
+                var path = Pathfinding.ShortestSafePath(world, sell.SystemId, buy.SystemId);
+                if (path == null) continue;
+                int tariff = tariffBps > 0 ? (int)((long)buy.UnitPrice * tariffBps / 10000) : 0;
+                int unitMargin = buy.UnitPrice - sell.UnitPrice - tariff;
+                if (unitMargin <= 0) continue;
+                results.Add(new TradeOpportunity(
+                    sell.Commodity, sell.StationId, source.Name, sell.SystemId,
+                    buy.StationId, dest.Name, buy.SystemId,
+                    sell.UnitPrice, buy.UnitPrice, unitMargin,
+                    Math.Min(sell.AvailableQty, buy.AvailableQty), path.Systems.Length - 1));
+            }
+        }
+        return results
+            .OrderByDescending(o => (long)o.UnitMargin * Math.Min(o.AvailableQty, 20))
+            .ThenBy(o => o.JumpDistance)
+            .ThenBy(o => o.SourceStationId)
+            .ThenBy(o => o.DestStationId)
+            .ThenBy(o => o.Commodity)
+            .ThenBy(o => o.BuyPrice)
+            .ThenBy(o => o.SellPrice)
+            .Take(maxResults)
+            .ToList();
+    }
+
     public static object BuildReport(EconomyWorld world, double elapsedMs, bool includeTrace)
     {
         EconomyChecks.Reconcile(world);
@@ -139,6 +191,8 @@ public static class EconomyReporting
                 ElectronicsProduced = world.Inventory.Produced[Commodity.Electronics],
                 TotalDeliveries = world.TotalDeliveries
             },
+            PriceHistoryCount = world.PriceHistory.Count,
+            TopTradeOpportunities = ComputeTopTradeOpportunities(world, 5).ToArray(),
             Commodities = commodities,
             Firms = world.Firms.Select(f => new
             {

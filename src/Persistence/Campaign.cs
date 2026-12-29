@@ -407,6 +407,7 @@ public static class CampaignEngine
             econ.Inventory.Salvaged[c] = oldEcon.Inventory.Salvaged.GetValueOrDefault(c);
         }
         foreach (var kv in oldEcon.PriceStats) econ.PriceStats[kv.Key] = kv.Value;
+        if (oldEcon.PriceHistory != null) econ.PriceHistory.AddRange(oldEcon.PriceHistory);
 
         env.Campaign.World.Economy = econ;
         PersistenceChecks.Validate(env.Campaign.World);

@@ -2253,4 +2253,58 @@ Test("Slice 16 WorldSave round-trip preserves Player.Escorts",()=>{
         Assert(re.Escorts[1].Id==2 && re.Escorts[1].HullId=="interceptor","second escort preserved");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 17 PriceHistory samples every 20 ticks and caps at 60",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    Simulator.Run(w,40,verifyEveryTick:false);
+    Assert(w.PriceHistory.Count==2,$"expected 2 snapshots after 40 ticks, got {w.PriceHistory.Count}");
+    Assert(w.PriceHistory[0].Tick==20 && w.PriceHistory[1].Tick==40,"snapshots at ticks 20 and 40");
+    Assert(w.PriceHistory.All(s=>s.MeanBuyPrices.Count>0),"snapshots carry mean buy prices");
+    var w2=Scenarios.MinimalCycle(42);
+    Simulator.Run(w2,1220,verifyEveryTick:false);
+    Assert(w2.PriceHistory.Count==60,$"history capped at 60, got {w2.PriceHistory.Count}");
+    Assert(w2.PriceHistory[0].Tick==40 && w2.PriceHistory[^1].Tick==1220,"oldest snapshot dropped when capped");
+});
+Test("Slice 17 ComputeTopTradeOpportunities ranks deterministically, deducts tariffs, excludes embargoes",()=>{
+    var cfg=new Settings(Seed:42,Systems:3,Spacing:12,Radius:300,Routing:"prim");
+    var systems=new[]{ new StarSystem(0,-110,0,[new Star("K")],2,85,null,"A"), new StarSystem(1,0,0,[new Star("G")],3,50,null,"B"), new StarSystem(2,110,0,[new Star("F")],4,25,null,"C") };
+    var map=new Map(Map.CurrentVersion,cfg,systems,new[]{ new Lane(0,1,"lane"), new Lane(1,2,"lane") },[],[]);
+    Checks.Validate(map);
+    var w=new EconomyWorld{ ScenarioName="advisor", Seed=42, Map=map, Tick=10, LaborPoolCredits=1000 };
+    w.Firms.Add(new Firm{ Id=0, Name="Src", FactionId=1, Credits=1000 });
+    w.Firms.Add(new Firm{ Id=1, Name="Mid", FactionId=2, Credits=1000 });
+    w.Firms.Add(new Firm{ Id=2, Name="Dst", FactionId=1, Credits=1000 });
+    w.Stations.Add(new Station{ Id=0, Name="SrcSt", SystemId=0, OwnerFirmId=0 });
+    w.Stations.Add(new Station{ Id=1, Name="MidSt", SystemId=1, OwnerFirmId=1 });
+    w.Stations.Add(new Station{ Id=2, Name="DstSt", SystemId=2, OwnerFirmId=2 });
+    w.Stations[0].Quotes.Add(new MarketQuote(0,0,Commodity.Ore,IsSell:true,UnitPrice:10,AvailableQty:30,IssuedTick:10,MaxAgeTicks:12));
+    w.Stations[1].Quotes.Add(new MarketQuote(1,1,Commodity.Ore,IsSell:false,UnitPrice:30,AvailableQty:10,IssuedTick:10,MaxAgeTicks:12));
+    w.Stations[2].Quotes.Add(new MarketQuote(2,2,Commodity.Ore,IsSell:false,UnitPrice:25,AvailableQty:30,IssuedTick:10,MaxAgeTicks:12));
+    w.SetTariff(1,2,1000);
+    var top=EconomyReporting.ComputeTopTradeOpportunities(w,5);
+    Assert(top.Count==2,$"expected 2 opportunities, got {top.Count}");
+    Assert(top[0].DestStationId==2 && top[0].UnitMargin==15 && top[0].JumpDistance==2 && top[0].AvailableQty==30,"same-faction route ranks first on qty-capped score (15*20 > 17*10)");
+    Assert(top[1].DestStationId==1 && top[1].UnitMargin==17 && top[1].JumpDistance==1,"tariff deducted: 30-10-3=17");
+    Assert(EconomyReporting.ComputeTopTradeOpportunities(w,5).SequenceEqual(top),"deterministic repeat");
+    w.SetEmbargo(1,2,true);
+    var afterEmbargo=EconomyReporting.ComputeTopTradeOpportunities(w,5);
+    Assert(afterEmbargo.Count==1 && afterEmbargo[0].DestStationId==2,"embargoed cross-faction pair excluded");
+    Simulator.AddDisruption(w,0,1,0,100,"blocked"); Simulator.AddDisruption(w,1,2,0,100,"blocked"); w.PathCache.Clear(); w.AdjacencyCache=null; w.AdjacencyTick=-1;
+    Assert(EconomyReporting.ComputeTopTradeOpportunities(w,5).Count==0,"unreachable pairs excluded");
+});
+Test("Slice 17 WorldSave round-trip preserves PriceHistory and report exposes advisor",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(aw,25,verifyEveryTick:true);
+    var econ=aw.Economy;
+    Assert(econ.PriceHistory.Count>=1,"history sampled before save");
+    string json=JsonSerializer.Serialize(EconomyReporting.BuildReport(econ,10,true));
+    using var doc=JsonDocument.Parse(json);
+    Assert(doc.RootElement.GetProperty("PriceHistoryCount").GetInt32()==econ.PriceHistory.Count,"report PriceHistoryCount");
+    Assert(doc.RootElement.TryGetProperty("TopTradeOpportunities",out _),"report includes TopTradeOpportunities");
+    string path=TempFile();
+    try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy;
+        Assert(re.PriceHistory.Count==econ.PriceHistory.Count,"PriceHistory count round-trips");
+        Assert(re.PriceHistory.Select(s=>s.Tick).SequenceEqual(econ.PriceHistory.Select(s=>s.Tick)),"PriceHistory ticks round-trip");
+        Assert(re.PriceHistory.SelectMany(s=>s.MeanBuyPrices).SequenceEqual(econ.PriceHistory.SelectMany(s=>s.MeanBuyPrices)),"PriceHistory means round-trip deterministically");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

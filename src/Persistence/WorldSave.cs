@@ -125,6 +125,8 @@ public static class WorldSave
         }
         foreach (var kv in envelope.World.Economy.PriceStats)
             reloadedEcon.PriceStats[kv.Key] = kv.Value;
+        if (envelope.World.Economy.PriceHistory != null)
+            reloadedEcon.PriceHistory.AddRange(envelope.World.Economy.PriceHistory);
 
         envelope.World.Economy = reloadedEcon;
         PersistenceChecks.Validate(envelope.World);

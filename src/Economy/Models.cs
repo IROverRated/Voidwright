@@ -362,6 +362,10 @@ public sealed record EconomyCheckpoint(
 
 public sealed record PriceStat(int Min, int Max, long Sum, int Count);
 
+public sealed record PriceSnapshot(int Tick, Dictionary<string, double> MeanBuyPrices);
+
+public sealed record TradeOpportunity(Commodity Commodity, int SourceStationId, string SourceStationName, int SourceSystemId, int DestStationId, string DestStationName, int DestSystemId, int BuyPrice, int SellPrice, int UnitMargin, int AvailableQty, int JumpDistance);
+
 public sealed class EconomyWorld
 {
     public const int LaborPoolAccountId = -1;
@@ -404,6 +408,10 @@ public sealed class EconomyWorld
 
     // Rolling price observations per commodity
     public Dictionary<Commodity, PriceStat> PriceStats { get; } = new();
+    // Slice 17: rolling galaxy-wide mean buy-price snapshots, sampled
+    // every 20 ticks and capped at 60 entries. Additive save field;
+    // old saves deserialize with an empty history.
+    public List<PriceSnapshot> PriceHistory { get; } = new();
     [JsonIgnore] public QuoteIndexData QuoteIndex { get; set; } = new();
 
     // Per-tick path cache (disruptions are static within a Step). Cleared
