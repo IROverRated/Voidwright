@@ -1829,4 +1829,89 @@ Test("Slice 10 WorldSave round-trip preserves CR, salvage counter and Salvaged l
         EconomyChecks.Reconcile(re);
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 11 trading improves standing and hostile standing blocks docking",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction{Id=1,Name="Test Hegemony",Code="TH"});
+    w.GetFirm(w.Stations[1].OwnerFirmId).FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Standing",startingCredits:4000);
+    Assert(p.GetStanding(1)==0,"default standing is 0");
+    Assert(PlayerActions.BuyCommodity(w,Commodity.Ore,1).Ok,"buy at faction station succeeds");
+    Assert(p.GetStanding(1)==1,$"trade improves standing, got {p.GetStanding(1)}");
+    p.AdjustStanding(1,-51); Assert(p.GetStanding(1)==-50,"standing clamped/set to -50");
+    Assert(PlayerActions.JumpToSystem(w,0).Ok,"jump to mine system");
+    w.GetFirm(w.Stations[0].OwnerFirmId).FactionId=1;
+    var dock=PlayerActions.Dock(w,0);
+    Assert(!dock.Ok && dock.Message=="Hostile faction refuses docking.","hostile faction refuses docking: "+dock.Message);
+    Assert(p.DockedStationId!=0,"failed hostile dock does not dock");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 11 negative standing applies conserved 10% tariff to LaborPool",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction{Id=1,Name="Test Hegemony",Code="TH"});
+    w.GetFirm(w.Stations[1].OwnerFirmId).FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Tariff",startingCredits:4000);
+    p.AdjustStanding(1,-10);
+    long poolBefore=w.LaborPoolCredits;
+    int unit=PlayerActions.GetStationSellPrice(w.Stations[1],Commodity.Ore);
+    var buy=PlayerActions.BuyCommodity(w,Commodity.Ore,2);
+    Assert(buy.Ok,buy.Message);
+    long expected=Math.Max(1,(2L*unit)/10);
+    Assert(w.LaborPoolCredits==poolBefore+expected,$"buy tariff {expected} to LaborPool, pool {poolBefore}->{w.LaborPoolCredits}");
+    Assert(w.MoneyLedger.Any(e=>e.Reason=="player_faction_tariff" && e.ToAccountId==EconomyWorld.LaborPoolAccountId && e.Amount==expected),"tariff ledger entry");
+    Assert(p.GetStanding(1)==-9,"standing improves after tariffed trade");
+    EconomyChecks.Reconcile(w);
+    // Sell side: give cargo, set negative standing again, sell at faction station.
+    p.Cargo[Commodity.Ore]=p.GetCargo(Commodity.Ore)+1; w.Inventory.Founding[Commodity.Ore]+=1;
+    p.AdjustStanding(1,-20);
+    poolBefore=w.LaborPoolCredits;
+    int sellUnit=PlayerActions.GetStationBuyPrice(w.Stations[1],Commodity.Ore);
+    Assert(PlayerActions.SellCommodity(w,Commodity.Ore,1).Ok,"sell at faction station succeeds");
+    Assert(w.LaborPoolCredits==poolBefore+Math.Max(1,sellUnit/10),"sell tariff to LaborPool");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 11 commission requires +25, pays conserved stipend, stops on resignation",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction{Id=1,Name="Test Hegemony",Code="TH"});
+    var p=PlayerActions.EnablePlayer(w,"Capt. Commission",startingCredits:4000);
+    p.AdjustStanding(1,24);
+    Assert(!PlayerActions.AcceptCommission(w,1).Ok,"commission rejected below +25");
+    Assert(!PlayerActions.AcceptCommission(w,99).Ok,"commission rejected for unknown faction");
+    p.AdjustStanding(1,1);
+    var acc=PlayerActions.AcceptCommission(w,1);
+    Assert(acc.Ok,acc.Message); Assert(p.CommissionFactionId==1,"commission set");
+    Assert(w.Events.Any(e=>e.Kind=="player_commission"),"commission event logged");
+    long poolDelta=10000-w.LaborPoolCredits; w.LaborPoolCredits=10000; w.InitialTotalCredits+=poolDelta;
+    p.LastStipendTick=w.Tick-100;
+    long creditsBefore=PlayerActions.GetPlayerFirm(w).Credits;
+    Simulator.Step(w); EconomyChecks.Reconcile(w);
+    Assert(p.TotalStipendsReceived==250,$"stipend total 250, got {p.TotalStipendsReceived}");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==creditsBefore+250,"player firm received exactly 250 stipend");
+    Assert(w.Events.Any(e=>e.Kind=="commission_stipend"),"stipend event logged");
+    Assert(PlayerActions.ResignCommission(w).Ok,"resignation succeeds");
+    Assert(p.CommissionFactionId==null && w.Events.Any(e=>e.Kind=="player_commission_resigned"),"resignation clears and logs");
+    p.LastStipendTick=w.Tick-100;
+    Simulator.Step(w); EconomyChecks.Reconcile(w);
+    Assert(p.TotalStipendsReceived==250,"no stipend after resignation");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 11 WorldSave and Campaign round-trip standing and commission state",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,5,verifyEveryTick:true);
+    var econ=aw.Economy;
+    var p=PlayerActions.EnablePlayer(econ,"Capt. Save11",startingCredits:4000);
+    p.AdjustStanding(1,30); p.AdjustStanding(2,-60); p.CommissionFactionId=1; p.LastStipendTick=123; p.TotalStipendsReceived=500;
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path); var reloaded=WorldSave.Load(path); var rp=reloaded.Economy.Player!;
+        Assert(rp.GetStanding(1)==30 && rp.GetStanding(2)==-60 && rp.GetStanding(3)==0,"standing round-trips");
+        Assert(rp.CommissionFactionId==1 && rp.LastStipendTick==123 && rp.TotalStipendsReceived==500,"commission state round-trips");
+        EconomyChecks.Reconcile(reloaded.Economy);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    var cp=camp.World.Economy.Player!; cp.AdjustStanding(1,40); cp.CommissionFactionId=1; cp.LastStipendTick=77; cp.TotalStipendsReceived=250;
+    string cpath=TempFile();
+    try{
+        CampaignEngine.Save(camp,cpath); var loaded=CampaignEngine.Load(cpath); var lp=loaded.World.Economy.Player!;
+        Assert(lp.GetStanding(1)==40 && lp.CommissionFactionId==1 && lp.LastStipendTick==77 && lp.TotalStipendsReceived==250,"campaign standing/commission round-trips");
+    } finally { if(File.Exists(cpath)) File.Delete(cpath); }
+});
 Console.WriteLine($"{passed} tests passed");

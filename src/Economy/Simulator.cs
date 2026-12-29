@@ -177,7 +177,22 @@ public static class Simulator
             f.Bankrupt = f.CashStarvedTicks >= 50;
         }
         StepFirmLifecycle(world);
+        StepCommissionStipend(world);
         if (world.Tick % DiplomacyIntervalTicks == 0) StepDiplomacy(world);
+    }
+
+    static void StepCommissionStipend(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p?.CommissionFactionId is not int cid || cid <= 0) return;
+        if (world.Tick - p.LastStipendTick < 100) return;
+        long stipend = Math.Min(world.LaborPoolCredits, 250);
+        if (stipend <= 0) return;
+        if (!TryTransfer(world, EconomyWorld.LaborPoolAccountId, p.FirmId, stipend, "commission_stipend")) return;
+        p.LastStipendTick = world.Tick;
+        p.TotalStipendsReceived += stipend;
+        p.AddLog(world.Tick, $"Commission stipend +{stipend} cr from faction {cid}.");
+        world.Events.Add(new SimEvent(world.Tick, "commission_stipend", $"{p.ShipName} received commission stipend of {stipend} cr from faction {cid}."));
     }
 
     // ---- Slice 5: dynamic diplomacy ----

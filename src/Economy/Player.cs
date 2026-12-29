@@ -40,7 +40,15 @@ public sealed class PlayerShip
     public int JobsCompleted { get; set; }
     public int TradesCompleted { get; set; }
     public int JumpsCompleted { get; set; }
+    public Dictionary<int, int> FactionStanding { get; } = new();
+    public int? CommissionFactionId { get; set; }
+    public int LastStipendTick { get; set; }
+    public long TotalStipendsReceived { get; set; }
     public List<string> Log { get; } = new();
+
+    public int GetStanding(int factionId) => FactionStanding.GetValueOrDefault(factionId);
+    public void AdjustStanding(int factionId, int delta) =>
+        FactionStanding[factionId] = Math.Clamp(GetStanding(factionId) + delta, -100, 100);
 
     public int GetCargo(Commodity c) => Cargo.GetValueOrDefault(c);
     public int CargoUsed => Cargo.Values.Sum();
@@ -110,6 +118,9 @@ public static class PlayerActions
         var st = world.GetStation(stationId);
         if (st.SystemId != p.CurrentSystemId)
             return (false, $"{st.Name} is not in the current system.");
+        int ownerFaction = world.GetFirm(st.OwnerFirmId).FactionId;
+        if (ownerFaction > 0 && p.GetStanding(ownerFaction) <= -50)
+            return (false, "Hostile faction refuses docking.");
         p.DockedStationId = stationId;
         p.AddLog(world.Tick, $"Docked at {st.Name}.");
         return (true, $"Docked at {st.Name}.");
@@ -173,6 +184,18 @@ public static class PlayerActions
         return Pricing.BuyPrice(c, st.GetStock(c), target, starved);
     }
 
+    static bool TariffApplies(EconomyWorld world, PlayerShip p, Station st, out int factionId)
+    {
+        factionId = world.GetFirm(st.OwnerFirmId).FactionId;
+        return factionId > 0 && p.GetStanding(factionId) < 0 && p.CommissionFactionId != factionId;
+    }
+
+    static void OnFactionTrade(PlayerShip p, Station st, EconomyWorld world)
+    {
+        int factionId = world.GetFirm(st.OwnerFirmId).FactionId;
+        if (factionId > 0) p.AdjustStanding(factionId, +1);
+    }
+
     public static (bool Ok, string Message) BuyCommodity(EconomyWorld world, Commodity c, int requestedQty)
     {
         var p = world.Player ?? throw new InvalidOperationException("No player ship.");
@@ -188,15 +211,25 @@ public static class PlayerActions
         var playerFirm = world.GetFirm(p.FirmId);
         int afford = (int)Math.Min(int.MaxValue, playerFirm.Credits / Math.Max(1, unitPrice));
         int qty = Math.Min(requestedQty, Math.Min(avail, Math.Min(p.CargoFree, afford)));
+        bool tariff = TariffApplies(world, p, st, out _);
+        while (qty > 0 && tariff)
+        {
+            long t = (long)qty * unitPrice;
+            if (playerFirm.Credits >= t + Math.Max(1, t / 10)) break;
+            qty--;
+        }
         if (qty <= 0) return (false, $"Insufficient credits for {c} ({unitPrice} cr/unit).");
 
         long total = (long)qty * unitPrice;
         if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, total, $"{p.ShipName} bought {qty} {c} at {st.Name}"))
             return (false, "Credit transfer failed.");
+        if (tariff && !Simulator.TryTransfer(world, p.FirmId, EconomyWorld.LaborPoolAccountId, Math.Max(1, total / 10), "player_faction_tariff"))
+            return (false, "Tariff transfer failed.");
 
         st.Stock[c] = st.GetStock(c) - qty;
         p.Cargo[c] = p.GetCargo(c) + qty;
         p.TradesCompleted++;
+        OnFactionTrade(p, st, world);
         Pricing.RefreshQuotes(world);
         p.AddLog(world.Tick, $"Bought {qty} {c} at {st.Name} for {total} cr ({unitPrice}/u).");
         return (true, $"Bought {qty} {c} for {total} cr.");
@@ -225,11 +258,18 @@ public static class PlayerActions
         long total = (long)qty * unitPrice;
         if (!Simulator.TryTransfer(world, st.OwnerFirmId, p.FirmId, total, $"{p.ShipName} sold {qty} {c} to {st.Name}"))
             return (false, "Buyer payment failed.");
+        if (TariffApplies(world, p, st, out _))
+        {
+            long tariff = Math.Min(Math.Max(1, total / 10), world.GetFirm(p.FirmId).Credits);
+            if (tariff > 0 && !Simulator.TryTransfer(world, p.FirmId, EconomyWorld.LaborPoolAccountId, tariff, "player_faction_tariff"))
+                return (false, "Tariff transfer failed.");
+        }
 
         p.Cargo[c] = onBoard - qty;
         if (p.Cargo[c] == 0) p.Cargo.Remove(c);
         st.Stock[c] = st.GetStock(c) + qty;
         p.TradesCompleted++;
+        OnFactionTrade(p, st, world);
         Pricing.RefreshQuotes(world);
 
         string bonusNote = "";
@@ -278,6 +318,31 @@ public static class PlayerActions
         Pricing.RefreshQuotes(world);
         p.AddLog(world.Tick, $"Refueled +{qty} Fuel at {st.Name} for {total} cr.");
         return (true, $"Refueled +{qty} Fuel for {total} cr.");
+    }
+
+    public static (bool Ok, string Message) AcceptCommission(EconomyWorld world, int factionId)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (!world.Factions.Any(f => f.Id == factionId))
+            return (false, $"Faction {factionId} does not exist.");
+        if (p.GetStanding(factionId) < 25)
+            return (false, $"Standing with faction {factionId} is {p.GetStanding(factionId)}; commission requires +25.");
+        p.CommissionFactionId = factionId;
+        p.LastStipendTick = world.Tick;
+        p.AddLog(world.Tick, $"Accepted commission from faction {factionId}.");
+        world.Events.Add(new SimEvent(world.Tick, "player_commission", $"{p.ShipName} accepted a commission from faction {factionId} (standing {p.GetStanding(factionId)})."));
+        return (true, $"Commission accepted from faction {factionId}.");
+    }
+
+    public static (bool Ok, string Message) ResignCommission(EconomyWorld world)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (!p.CommissionFactionId.HasValue) return (false, "No active commission.");
+        int factionId = p.CommissionFactionId.Value;
+        p.CommissionFactionId = null;
+        p.AddLog(world.Tick, $"Resigned commission from faction {factionId}.");
+        world.Events.Add(new SimEvent(world.Tick, "player_commission_resigned", $"{p.ShipName} resigned commission from faction {factionId}."));
+        return (true, $"Commission from faction {factionId} resigned.");
     }
 
     public static List<PlayerJob> GetAvailableJobs(EconomyWorld world)
