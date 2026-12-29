@@ -156,6 +156,7 @@ public static class Simulator
         world.PathCache.Clear();
         RebuildPendingPickups(world);
         RebuildReservedCashByFirm(world);
+        if (world.EnableGalaxyEvents) StepGalaxyEvents(world);
         Reserves.RegrowAll(world);
         StepProduction(world);
         StepDemandAndCivicFlow(world);
@@ -179,6 +180,113 @@ public static class Simulator
         StepFirmLifecycle(world);
         StepCommissionStipend(world);
         if (world.Tick % DiplomacyIntervalTicks == 0) StepDiplomacy(world);
+    }
+
+    // ---- Slice 13: dynamic galaxy events ----
+    public const int GalaxyEventIntervalTicks = 150;
+    public const int GalaxyEventMaxActive = 2;
+    static readonly string[] GalaxyEventKinds = ["resource_boom", "pirate_surge", "trade_fair", "industrial_strike"];
+    static int GalaxyEventDuration(string kind) => kind switch { "resource_boom" => 120, "pirate_surge" => 120, "trade_fair" => 100, "industrial_strike" => 80, _ => 100 };
+    static uint GalaxyEventHash(int seed, int tick) { uint h = (uint)(seed * 374761393 + tick * 668265263); h ^= h >> 13; h *= 1274126177u; h ^= h >> 16; return h; }
+
+    public static void StepGalaxyEvents(EconomyWorld world)
+    {
+        world.ActiveGalaxyEvents.RemoveAll(ev => !ev.IsActiveAt(world.Tick));
+        foreach (var ev in world.ActiveGalaxyEvents.ToArray())
+        {
+            if (ev.Kind == "resource_boom")
+            {
+                foreach (var r in world.Reserves.Where(r => r.SystemId == ev.SystemId)) r.Regrow();
+            }
+            else if (ev.Kind == "industrial_strike" && ev.StationId >= 0 && ev.EndTick > world.Tick)
+            {
+                var st = world.Stations.FirstOrDefault(s => s.Id == ev.StationId);
+                if (st != null && st.GetCapacity(Commodity.Supplies) > 0 && st.GetStock(Commodity.Supplies) > st.GetCapacity(Commodity.Supplies) / 2.0)
+                {
+                    ev.EndTick = world.Tick;
+                    world.Events.Add(new SimEvent(world.Tick, "galaxy_event_resolved", $"Industrial strike {ev.Id} at station {ev.StationId} resolved early: Supplies stocked above 50% capacity."));
+                }
+            }
+        }
+        if (world.Tick > 0 && world.Tick % GalaxyEventIntervalTicks == 0 && world.ActiveGalaxyEvents.Count < GalaxyEventMaxActive)
+        {
+            uint hash = GalaxyEventHash(world.Seed, world.Tick);
+            string kind = GalaxyEventKinds[(int)(hash % (uint)GalaxyEventKinds.Length)];
+            switch (kind)
+            {
+                case "resource_boom":
+                {
+                    var systems = world.Reserves.Select(r => r.SystemId).Distinct().OrderBy(id => id).ToArray();
+                    if (systems.Length > 0) TriggerGalaxyEvent(world, kind, systems[(int)(hash % (uint)systems.Length)]);
+                    break;
+                }
+                case "pirate_surge":
+                {
+                    var endpoints = world.Map.Lanes.SelectMany(l => new[] { l.A, l.B }).Distinct().OrderBy(id => id).ToArray();
+                    if (endpoints.Length > 0) TriggerGalaxyEvent(world, kind, endpoints[(int)(hash % (uint)endpoints.Length)]);
+                    break;
+                }
+                case "trade_fair":
+                {
+                    var eligible = world.Stations.Where(st => st.Demands.Count > 0 && !world.GetFirm(st.OwnerFirmId).Bankrupt).OrderBy(st => st.Id).ToArray();
+                    if (eligible.Length > 0) TriggerGalaxyEvent(world, kind, eligible[(int)(hash % (uint)eligible.Length)].SystemId, eligible[(int)(hash % (uint)eligible.Length)].Id);
+                    break;
+                }
+                default:
+                {
+                    var eligible = world.Stations.Where(st => st.Production.Count > 0).OrderBy(st => st.GetCapacity(Commodity.Supplies) > 0 ? (double)st.GetStock(Commodity.Supplies) / st.GetCapacity(Commodity.Supplies) : 0.0).ThenBy(st => st.Id).ToArray();
+                    if (eligible.Length > 0) TriggerGalaxyEvent(world, kind, eligible[(int)(hash % (uint)eligible.Length)].SystemId, eligible[(int)(hash % (uint)eligible.Length)].Id);
+                    break;
+                }
+            }
+        }
+    }
+
+    public static GalaxyEvent? TriggerGalaxyEvent(EconomyWorld world, string kind, int systemId, int stationId = -1)
+    {
+        if (!GalaxyEventKinds.Contains(kind)) return null;
+        Station? station = stationId >= 0 ? world.Stations.FirstOrDefault(s => s.Id == stationId) : null;
+        if (kind == "trade_fair")
+        {
+            station ??= world.Stations.Where(st => st.SystemId == systemId && st.Demands.Count > 0 && !world.GetFirm(st.OwnerFirmId).Bankrupt).OrderBy(st => st.Id).FirstOrDefault();
+            if (station == null) return null;
+            Commodity? best = null; double bestFill = double.MaxValue;
+            foreach (var c in new[] { Commodity.Fuel, Commodity.Supplies, Commodity.Metal })
+            {
+                if (station.GetCapacity(c) <= 0 || station.AvailableSpace(c) <= 0) continue;
+                double fill = (double)station.GetStock(c) / station.GetCapacity(c);
+                if (fill < bestFill) { bestFill = fill; best = c; }
+            }
+            if (best == null) return null;
+            int price = Pricing.ProcurementBasePrice(best.Value, ProcurementPriceMultiplier);
+            long budget = Math.Min(Math.Min(world.LaborPoolCredits / 8, ProcurementMaxBudget), (long)ProcurementMaxQuantity * price);
+            int qty = (int)Math.Min(Math.Min(ProcurementMaxQuantity, station.AvailableSpace(best.Value)), budget / Math.Max(1, price));
+            if (qty <= 0) return null;
+            if (!TryTransfer(world, EconomyWorld.LaborPoolAccountId, station.OwnerFirmId, (long)qty * price, $"Trade fair procurement budget for {station.Name}")) return null;
+            int nextId = world.ProcurementOrders.Count == 0 ? 0 : world.ProcurementOrders.Max(o => o.Id) + 1;
+            world.ProcurementOrders.Add(new ProcurementOrder { Id = nextId, StationId = station.Id, Commodity = best.Value, QuantityRequested = qty, PriceMultiplier = ProcurementPriceMultiplier, UnitPrice = price, IssuedTick = world.Tick, ExpiryTick = world.Tick + ProcurementLifetimeTicks });
+            world.ProcurementOrdersIssued++;
+            systemId = station.SystemId;
+        }
+        else if (kind == "industrial_strike" && station == null)
+        {
+            station = world.Stations.Where(st => st.Production.Count > 0).OrderBy(st => st.GetCapacity(Commodity.Supplies) > 0 ? (double)st.GetStock(Commodity.Supplies) / st.GetCapacity(Commodity.Supplies) : 0.0).ThenBy(st => st.Id).FirstOrDefault();
+            if (station != null) systemId = station.SystemId;
+        }
+        else if (kind == "pirate_surge")
+        {
+            var lanes = world.Map.Lanes.Where(l => l.A == systemId || l.B == systemId).OrderBy(l => l.A).ThenBy(l => l.B).ToArray();
+            if (lanes.Length > 0)
+            {
+                var lane = lanes[(int)(GalaxyEventHash(world.Seed, world.Tick) % (uint)lanes.Length)];
+                AddDisruption(world, lane.A, lane.B, world.Tick, world.Tick + GalaxyEventDuration(kind), "Pirate surge");
+            }
+        }
+        var ev = new GalaxyEvent { Id = world.GalaxyEventsTriggered, Kind = kind, SystemId = systemId, StationId = station?.Id ?? -1, StartTick = world.Tick, EndTick = world.Tick + GalaxyEventDuration(kind), Detail = kind switch { "resource_boom" => $"Resource boom in system {systemId}", "pirate_surge" => $"Pirate surge near system {systemId}", "trade_fair" => $"Trade fair at station {station?.Id ?? -1}", _ => $"Industrial strike at station {station?.Id ?? -1}" } };
+        world.ActiveGalaxyEvents.Add(ev);
+        world.GalaxyEventsTriggered++;
+        world.Events.Add(new SimEvent(world.Tick, "galaxy_event", $"Galaxy event {ev.Id} ({kind}) started in system {ev.SystemId} station {ev.StationId} until t={ev.EndTick}: {ev.Detail}"));
+        return ev;
     }
 
     static void StepCommissionStipend(EconomyWorld world)
@@ -895,6 +1003,12 @@ public static class Simulator
                 if (world.GetFirm(st.OwnerFirmId).Bankrupt)
                 {
                     rule.Status = "Paused: Owner insolvent";
+                    continue;
+                }
+                // Slice 13: industrial strike halves output (skip odd ticks).
+                if (world.Tick % 2 == 1 && world.ActiveGalaxyEvents.Any(ev => ev.Kind == "industrial_strike" && ev.StationId == st.Id && ev.IsActiveAt(world.Tick)))
+                {
+                    rule.Status = "Paused: Industrial strike";
                     continue;
                 }
                 // Verify room for outputs

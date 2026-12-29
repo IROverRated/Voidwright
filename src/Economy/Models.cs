@@ -302,6 +302,18 @@ public sealed record LedgerEntry(int Tick, int FromAccountId, int ToAccountId, l
 
 public sealed record SimEvent(int Tick, string Kind, string Detail);
 
+public sealed class GalaxyEvent
+{
+    public int Id { get; set; }
+    public string Kind { get; set; } = "";
+    public int SystemId { get; set; }
+    public int StationId { get; set; } = -1;
+    public int StartTick { get; set; }
+    public int EndTick { get; set; }
+    public string Detail { get; set; } = "";
+    public bool IsActiveAt(int tick) => tick >= StartTick && tick < EndTick;
+}
+
 public sealed record RouteDisruption(int SystemA, int SystemB, int StartTick, int? EndTick, string Reason)
 {
     public bool Matches(int a, int b) =>
@@ -418,6 +430,9 @@ public sealed class EconomyWorld
     public int ShipsDestroyed { get; set; }
     public int ShipyardCycles { get; set; }
     // Government procurement (Slice 3).
+    public List<GalaxyEvent> ActiveGalaxyEvents { get; } = new();
+    public int GalaxyEventsTriggered { get; set; }
+    public bool EnableGalaxyEvents { get; set; }
     public List<ProcurementOrder> ProcurementOrders { get; } = new();
     public int ProcurementOrdersIssued { get; set; }
     public int ProcurementDeliveries { get; set; }

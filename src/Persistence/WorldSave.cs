@@ -88,7 +88,9 @@ public static class WorldSave
             PiracyIncidents = envelope.World.Economy.PiracyIncidents,
             PiracyRate = envelope.World.Economy.PiracyRate,
             FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
-            QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks
+            QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks,
+            EnableGalaxyEvents = envelope.World.Economy.EnableGalaxyEvents,
+            GalaxyEventsTriggered = envelope.World.Economy.GalaxyEventsTriggered
         };
         if (envelope.World.Economy.Factions != null) reloadedEcon.Factions.AddRange(envelope.World.Economy.Factions);
         if (envelope.World.Economy.FactionRelations != null) reloadedEcon.FactionRelations.AddRange(envelope.World.Economy.FactionRelations);
@@ -105,6 +107,8 @@ public static class WorldSave
         foreach (var r in reloadedEcon.Reserves) reloadedEcon.ReserveIndex[(r.SystemId, r.Commodity)] = r;
         if (envelope.World.Economy.ProcurementOrders != null)
             reloadedEcon.ProcurementOrders.AddRange(envelope.World.Economy.ProcurementOrders);
+        if (envelope.World.Economy.ActiveGalaxyEvents != null)
+            reloadedEcon.ActiveGalaxyEvents.AddRange(envelope.World.Economy.ActiveGalaxyEvents);
         reloadedEcon.Disruptions.AddRange(envelope.World.Economy.Disruptions);
         reloadedEcon.MoneyLedger.AddRange(envelope.World.Economy.MoneyLedger);
         reloadedEcon.Events.AddRange(envelope.World.Economy.Events);

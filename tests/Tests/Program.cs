@@ -2007,4 +2007,62 @@ Test("Slice 12 WorldSave and Campaign round-trip InstalledModules and StationMod
         Assert(loaded.World.Economy.Stations[0].InstalledModules.Contains("defense_turret"),"campaign InstalledModules round-trips");
     } finally { if(File.Exists(cpath)) File.Delete(cpath); }
 });
+Test("Slice 13 resource_boom boosts reserve regrowth",()=>{
+    var w=Scenarios.Create("frontier",42,15); w.EnableGalaxyEvents=true;
+    var r=w.Reserves.First(); r.Remaining=Math.Max(0,r.Max-10); int before=r.Remaining; w.Tick=10;
+    var ev=Simulator.TriggerGalaxyEvent(w,"resource_boom",r.SystemId); Assert(ev!=null && ev.IsActiveAt(10),"boom active");
+    Simulator.StepGalaxyEvents(w); Assert(r.Remaining>before && r.Remaining<=r.Max,$"boom regrew {before}->{r.Remaining}"); Assert(w.GalaxyEventsTriggered==1,"counter incremented");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 13 pirate_surge creates lane disruption",()=>{
+    var w=Scenarios.Create("frontier",42,15); w.EnableGalaxyEvents=true; w.Tick=5;
+    var ev=Simulator.TriggerGalaxyEvent(w,"pirate_surge",w.Map.Lanes[0].A); Assert(ev!=null,"surge created");
+    Assert(w.Disruptions.Any(d=>d.Reason=="Pirate surge" && d.IsActiveAt(w.Tick)),"disruption active");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 13 trade_fair posts conserved procurement order",()=>{
+    var w=Scenarios.Create("frontier",42,15); w.EnableGalaxyEvents=true; w.Tick=5;
+    var st=w.Stations.First(s=>s.Demands.Count>0 && (s.AvailableSpace(Commodity.Fuel)>0||s.AvailableSpace(Commodity.Supplies)>0||s.AvailableSpace(Commodity.Metal)>0));
+    w.LaborPoolCredits+=10000; w.InitialTotalCredits+=10000; int before=w.ProcurementOrders.Count; long poolBefore=w.LaborPoolCredits;
+    var ev=Simulator.TriggerGalaxyEvent(w,"trade_fair",st.SystemId,st.Id); Assert(ev!=null,"fair created");
+    Assert(w.ProcurementOrders.Count==before+1 && w.ProcurementOrders[^1].IsActive(w.Tick),"order posted");
+    Assert(w.LaborPoolCredits<poolBefore,"funded from LaborPool");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 13 industrial_strike slows production and resolves early",()=>{
+    var w=Scenarios.Create("frontier",42,15); w.EnableGalaxyEvents=true;
+    var st=w.Stations.First(s=>s.Production.Count>0); var rule=st.Production[0];
+    w.Tick=10; var ev=Simulator.TriggerGalaxyEvent(w,"industrial_strike",st.SystemId,st.Id); Assert(ev!=null,"strike created");
+    rule.ProgressTicks=rule.TicksPerCycle-1; Simulator.Step(w); // tick 11 (odd): progress skipped
+    Assert(rule.ProgressTicks==rule.TicksPerCycle-1,"odd tick progress skipped");
+    // Early resolve when Supplies > 50% capacity.
+    if(st.GetCapacity(Commodity.Supplies)<=0) st.Capacity[Commodity.Supplies]=100;
+    int add=st.GetCapacity(Commodity.Supplies)*3/4 - st.GetStock(Commodity.Supplies); if(add>0){ st.Stock[Commodity.Supplies]=st.GetStock(Commodity.Supplies)+add; w.Inventory.Founding[Commodity.Supplies]+=add; }
+    w.Tick=20; Simulator.StepGalaxyEvents(w);
+    Assert(ev.EndTick==20 && w.Events.Any(e=>e.Kind=="galaxy_event_resolved"),"strike resolved early");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 13 deterministic 600-tick galaxy-events replay",()=>{
+    EconomyWorld Make(){ var w=Scenarios.Create("frontier",42,15); w.EnableGalaxyEvents=true; return w; }
+    var w1=Make(); var w2=Make(); Simulator.Run(w1,600,verifyEveryTick:true); Simulator.Run(w2,600,verifyEveryTick:true);
+    Assert(w1.GalaxyEventsTriggered>0,"events triggered"); Assert(w1.GalaxyEventsTriggered==w2.GalaxyEventsTriggered,"same trigger count");
+    Assert(JsonSerializer.Serialize(w1.ActiveGalaxyEvents)==JsonSerializer.Serialize(w2.ActiveGalaxyEvents),"identical active events");
+    Assert(w1.Events.Count(e=>e.Kind=="galaxy_event")==w2.Events.Count(e=>e.Kind=="galaxy_event"),"identical event logs");
+    EconomyChecks.Reconcile(w1); EconomyChecks.Reconcile(w2);
+});
+Test("Slice 13 WorldSave and Campaign round-trip galaxy events",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); var econ=aw.Economy; econ.EnableGalaxyEvents=true; econ.Tick=10;
+    Simulator.TriggerGalaxyEvent(econ,"resource_boom",econ.Stations[0].SystemId);
+    var st=econ.Stations.First(s=>s.Production.Count>0); Simulator.TriggerGalaxyEvent(econ,"industrial_strike",st.SystemId,st.Id);
+    string path=TempFile(); try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy;
+        Assert(re.EnableGalaxyEvents && re.GalaxyEventsTriggered==2 && re.ActiveGalaxyEvents.Count==2,"world save preserves events");
+        Assert(re.ActiveGalaxyEvents.Any(e=>e.Kind=="resource_boom") && re.ActiveGalaxyEvents.Any(e=>e.Kind=="industrial_strike"),"kinds preserved");
+        EconomyChecks.Reconcile(re);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18); var ce=camp.World.Economy; ce.EnableGalaxyEvents=true; ce.Tick=10;
+    Simulator.TriggerGalaxyEvent(ce,"resource_boom",ce.Stations[0].SystemId);
+    string cpath=TempFile(); try{ CampaignEngine.Save(camp,cpath); var loaded=CampaignEngine.Load(cpath);
+        Assert(loaded.World.Economy.EnableGalaxyEvents && loaded.World.Economy.GalaxyEventsTriggered==1 && loaded.World.Economy.ActiveGalaxyEvents.Count==1,"campaign preserves events");
+    } finally { if(File.Exists(cpath)) File.Delete(cpath); }
+});
 Console.WriteLine($"{passed} tests passed");

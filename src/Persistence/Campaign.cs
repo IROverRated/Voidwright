@@ -378,7 +378,9 @@ public static class CampaignEngine
             BlockadesCleared = oldEcon.BlockadesCleared,
             PiracyIncidents = oldEcon.PiracyIncidents,
             PiracyRate = oldEcon.PiracyRate,
-            StationModulesBuilt = oldEcon.StationModulesBuilt
+            StationModulesBuilt = oldEcon.StationModulesBuilt,
+            EnableGalaxyEvents = oldEcon.EnableGalaxyEvents,
+            GalaxyEventsTriggered = oldEcon.GalaxyEventsTriggered
         };
         if (oldEcon.Factions != null) econ.Factions.AddRange(oldEcon.Factions);
         if (oldEcon.FactionRelations != null) econ.FactionRelations.AddRange(oldEcon.FactionRelations);
@@ -387,6 +389,7 @@ public static class CampaignEngine
         econ.Haulers.AddRange(oldEcon.Haulers);
         econ.Miners.AddRange(oldEcon.Miners);
         if (oldEcon.Patrols != null) econ.Patrols.AddRange(oldEcon.Patrols);
+        if (oldEcon.ActiveGalaxyEvents != null) econ.ActiveGalaxyEvents.AddRange(oldEcon.ActiveGalaxyEvents);
         econ.Reserves.AddRange(oldEcon.Reserves);
         econ.Disruptions.AddRange(oldEcon.Disruptions);
         econ.MoneyLedger.AddRange(oldEcon.MoneyLedger);

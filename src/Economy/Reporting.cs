@@ -55,6 +55,13 @@ public static class EconomyReporting
                 world.CancelledContracts,
                 world.InterceptedShipments
             },
+            GalaxyEvents = new
+            {
+                Enabled = world.EnableGalaxyEvents,
+                Triggered = world.GalaxyEventsTriggered,
+                Active = world.ActiveGalaxyEvents.Count(ev => ev.IsActiveAt(world.Tick)),
+                ActiveEvents = world.ActiveGalaxyEvents.Select(ev => new { ev.Id, ev.Kind, ev.SystemId, ev.StationId, ev.StartTick, ev.EndTick, ev.Detail, Active = ev.IsActiveAt(world.Tick) }).ToArray()
+            },
             Procurement = new
             {
                 OrdersIssued = world.ProcurementOrdersIssued,
