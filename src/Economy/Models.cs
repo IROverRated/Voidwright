@@ -18,8 +18,8 @@ public sealed class ProductionRule
     public string Name { get; init; } = "";
     public CommodityAmount[] Inputs { get; init; } = [];
     public CommodityAmount[] Outputs { get; init; } = [];
-    public int TicksPerCycle { get; init; } = 5;
-    public int OperatingWage { get; init; } = 8;
+    public int TicksPerCycle { get; set; } = 5;
+    public int OperatingWage { get; set; } = 8;
     // Extraction descriptor: when set (or when Inputs is empty), each output
     // is drawn from the finite reserve keyed by (station system, output
     // commodity) instead of being conjured. SourceCommodity is the primary
@@ -433,6 +433,7 @@ public sealed class EconomyWorld
     public int DiplomaticEventsCount { get; set; }
     // Firm lifecycle counters (Slice 2).
     public int Expansions { get; set; }
+    public int StationModulesBuilt { get; set; }
     public int Auctions { get; set; }
     public int Bailouts { get; set; }
     // Per-ship per-tick attrition probability (deterministic hash draw

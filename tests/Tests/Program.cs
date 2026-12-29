@@ -1914,4 +1914,97 @@ Test("Slice 11 WorldSave and Campaign round-trip standing and commission state",
         Assert(lp.GetStanding(1)==40 && lp.CommissionFactionId==1 && lp.LastStipendTick==77 && lp.TotalStipendsReceived==250,"campaign standing/commission round-trips");
     } finally { if(File.Exists(cpath)) File.Delete(cpath); }
 });
+Test("Slice 12 station modules install with conserved inputs, credits and exact stat effects",()=>{
+    // storage_bay: +50% capacity on all existing keys.
+    var w=Scenarios.Create("frontier",42,30); var st=w.Stations.First(s=>s.Production.Count>0);
+    var firm=w.GetFirm(st.OwnerFirmId); firm.Credits+=10000; w.InitialTotalCredits+=10000;
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+20; w.Inventory.Founding[c]+=20; }
+    int capBefore=st.GetCapacity(Commodity.Metal); long poolBefore=w.LaborPoolCredits; long consumedMetalBefore=w.Inventory.ConsumedByRecipe[Commodity.Metal];
+    Assert(Simulator.TryInstallStationModule(w,st,"storage_bay"),"storage_bay installs");
+    Assert(st.InstalledModules.Contains("storage_bay") && w.StationModulesBuilt==1,"module recorded and counted");
+    Assert(st.GetCapacity(Commodity.Metal)==capBefore*3/2,"capacity +50%");
+    Assert(w.Inventory.ConsumedByRecipe[Commodity.Metal]==consumedMetalBefore+4 && w.Inventory.ConsumedByRecipe[Commodity.HullParts]==2,"physical inputs consumed");
+    Assert(w.LaborPoolCredits==poolBefore+300,"credit cost paid to LaborPool");
+    Assert(w.Events.Any(e=>e.Kind=="station_module_built"),"build logged");
+    Assert(!Simulator.TryInstallStationModule(w,st,"storage_bay"),"duplicate install rejected");
+    Assert(!Simulator.TryInstallStationModule(w,st,"unknown_module"),"unknown module rejected");
+    EconomyChecks.Reconcile(w); Simulator.Run(w,5,verifyEveryTick:true);
+    // production_wing: TicksPerCycle -1 (floor 2).
+    var w2=Scenarios.Create("frontier",42,30); var st2=w2.Stations.First(s=>s.Production.Count>0);
+    var f2=w2.GetFirm(st2.OwnerFirmId); f2.Credits+=10000; w2.InitialTotalCredits+=10000;
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st2.Capacity[c]=200; st2.Stock[c]=st2.GetStock(c)+20; w2.Inventory.Founding[c]+=20; }
+    st2.Production[0].TicksPerCycle=5; st2.Production[0].OperatingWage=8;
+    Assert(Simulator.TryInstallStationModule(w2,st2,"production_wing"),"production_wing installs");
+    Assert(st2.Production[0].TicksPerCycle==4,"production sped up by one tick");
+    Assert(w2.Inventory.ConsumedByRecipe[Commodity.Metal]==6 && w2.Inventory.ConsumedByRecipe[Commodity.HullParts]==3 && w2.Inventory.ConsumedByRecipe[Commodity.Electronics]==2,"production_wing inputs consumed");
+    EconomyChecks.Reconcile(w2);
+    // solar_array: OperatingWage *3/4 (floor 1).
+    var w3=Scenarios.Create("frontier",42,30); var st3=w3.Stations.First(s=>s.Production.Count>0);
+    var f3=w3.GetFirm(st3.OwnerFirmId); f3.Credits+=10000; w3.InitialTotalCredits+=10000;
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st3.Capacity[c]=200; st3.Stock[c]=st3.GetStock(c)+20; w3.Inventory.Founding[c]+=20; }
+    st3.Production[0].OperatingWage=8;
+    Assert(Simulator.TryInstallStationModule(w3,st3,"solar_array"),"solar_array installs");
+    Assert(st3.Production[0].OperatingWage==6,"wage reduced by 25%");
+    EconomyChecks.Reconcile(w3);
+    // defense_turret: installs, no production stat change.
+    var w4=Scenarios.Create("frontier",42,30); var st4=w4.Stations.First(s=>s.Production.Count>0);
+    var f4=w4.GetFirm(st4.OwnerFirmId); f4.Credits+=10000; w4.InitialTotalCredits+=10000;
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st4.Capacity[c]=200; st4.Stock[c]=st4.GetStock(c)+20; w4.Inventory.Founding[c]+=20; }
+    int ticksBefore=st4.Production[0].TicksPerCycle;
+    Assert(Simulator.TryInstallStationModule(w4,st4,"defense_turret"),"defense_turret installs");
+    Assert(st4.Production[0].TicksPerCycle==ticksBefore && w4.StationModulesBuilt==1,"turret has no production effect");
+    EconomyChecks.Reconcile(w4);
+    // Missing inputs reject with no state change.
+    var w5=Scenarios.Create("frontier",42,30); var st5=w5.Stations.First(s=>s.Production.Count>0);
+    var f5=w5.GetFirm(st5.OwnerFirmId); f5.Credits+=10000; w5.InitialTotalCredits+=10000;
+    foreach(var s in w5.Stations.Where(s=>s.OwnerFirmId==f5.Id)) foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ w5.Inventory.Founding[c]-=s.GetStock(c); s.Stock[c]=0; }
+    Assert(!Simulator.TryInstallStationModule(w5,st5,"production_wing"),"missing physical inputs reject");
+    Assert(!st5.InstalledModules.Contains("production_wing") && w5.StationModulesBuilt==0,"rejected install changes nothing");
+    EconomyChecks.Reconcile(w5);
+});
+Test("Slice 12 defense_turret suppresses piracy raid on lane touching its system",()=>{
+    var w=Scenarios.Create("frontier",42,30); w.PiracyRate=1.0;
+    var h=w.Haulers[0]; var src=w.Stations.First(s=>s.GetStock(Commodity.Metal)>=7 && s.GetCapacity(Commodity.Metal)>=7); src.Stock[Commodity.Metal]-=7;
+    src.InstalledModules.Add("defense_turret");
+    h.CargoKind=Commodity.Metal; h.CargoQty=7; h.CurrentSystemId=src.SystemId;
+    var lane=w.Map.Lanes.First(l=>l.A==src.SystemId||l.B==src.SystemId); int destSys=lane.A==src.SystemId?lane.B:lane.A;
+    var dst=w.Stations.FirstOrDefault(s=>s.SystemId==destSys && s.AvailableSpace(Commodity.Metal)>=7) ?? w.Stations.First(s=>s.AvailableSpace(Commodity.Metal)>=7);
+    dst.ReservedIn[Commodity.Metal]=dst.GetReservedIn(Commodity.Metal)+7; h.ActiveContract=new TradeContract{SourceStationId=src.Id,DestStationId=dst.Id,Commodity=Commodity.Metal,Quantity=7,Route=[src.SystemId,destSys],RouteStep=0,PickedUp=true,CreatedTick=w.Tick};
+    h.State=HaulerState.HeadingToDropoff;
+    for(int i=0;i<10 && w.RaidsPrevented==0;i++) Simulator.Step(w);
+    Assert(w.RaidsPrevented>=1,"turret should prevent raid");
+    Assert(w.PiracyIncidents==0,"no piracy incident when turret guards endpoint");
+    Assert(w.Events.Any(e=>e.Kind=="turret_prevented_raid"),"turret prevention logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 12 surplus firm opportunistically installs a station module",()=>{
+    var w=Scenarios.Create("frontier",42,30); var st=w.Stations.First(s=>s.Production.Count>0);
+    var firm=w.GetFirm(st.OwnerFirmId); firm.StartingCredits=1000; long delta=3000-firm.Credits; firm.Credits=3000; w.InitialTotalCredits+=delta;
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+20; w.Inventory.Founding[c]+=20; }
+    Simulator.Step(w); EconomyChecks.Reconcile(w);
+    Assert(w.StationModulesBuilt>=1 && w.Stations.Any(s=>s.InstalledModules.Count>0),"surplus firm installed a module");
+});
+Test("Slice 12 WorldSave and Campaign round-trip InstalledModules and StationModulesBuilt",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,5,verifyEveryTick:true);
+    var econ=aw.Economy; var st=econ.Stations.First(s=>s.Production.Count>0);
+    var firm=econ.GetFirm(st.OwnerFirmId); firm.Credits+=10000; econ.InitialTotalCredits+=10000;
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+20; econ.Inventory.Founding[c]+=20; }
+    Assert(Simulator.TryInstallStationModule(econ,st,"storage_bay"),"install before save");
+    var report=EconomyReporting.BuildReport(econ,10,true); string json=JsonSerializer.Serialize(report);
+    using var doc=JsonDocument.Parse(json);
+    Assert(doc.RootElement.GetProperty("FirmLifecycle").GetProperty("StationModulesBuilt").GetInt32()==1,"telemetry includes StationModulesBuilt");
+    string path=TempFile();
+    try{ WorldSave.Save(aw,path); var reloaded=WorldSave.Load(path); var re=reloaded.Economy;
+        Assert(re.StationModulesBuilt==1,"StationModulesBuilt round-trips");
+        Assert(re.Stations[st.Id].InstalledModules.Contains("storage_bay"),"InstalledModules round-trips");
+        EconomyChecks.Reconcile(re);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    camp.World.Economy.StationModulesBuilt=2; camp.World.Economy.Stations[0].InstalledModules.Add("defense_turret");
+    string cpath=TempFile();
+    try{ CampaignEngine.Save(camp,cpath); var loaded=CampaignEngine.Load(cpath);
+        Assert(loaded.World.Economy.StationModulesBuilt==2,"campaign StationModulesBuilt round-trips");
+        Assert(loaded.World.Economy.Stations[0].InstalledModules.Contains("defense_turret"),"campaign InstalledModules round-trips");
+    } finally { if(File.Exists(cpath)) File.Delete(cpath); }
+});
 Console.WriteLine($"{passed} tests passed");

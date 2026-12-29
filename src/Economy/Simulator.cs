@@ -332,6 +332,76 @@ public static class Simulator
                 TryRecoverBankruptFirm(world, f);
         foreach (var f in world.Firms.ToArray())
             TryExpandFirm(world, f);
+        foreach (var f in world.Firms.ToArray())
+            TryUpgradeFirmStations(world, f);
+    }
+
+    static void TryUpgradeFirmStations(EconomyWorld world, Firm firm)
+    {
+        if (firm.Bankrupt || firm.StartingCredits <= 0) return;
+        if (firm.Credits <= 2 * firm.StartingCredits) return;
+        var owned = world.Stations.Where(s => s.OwnerFirmId == firm.Id).OrderBy(s => s.Id).ToArray();
+        var candidates = new List<string> { "storage_bay", "production_wing", "solar_array" };
+        if (world.PiracyRate > 0) candidates.Add("defense_turret");
+        foreach (var st in owned)
+            foreach (var moduleId in candidates)
+                if (TryInstallStationModule(world, st, moduleId)) return;
+    }
+
+    public static bool TryInstallStationModule(EconomyWorld world, Station station, string moduleId)
+    {
+        var spec = StationModules.Find(moduleId);
+        if (spec == null) return false;
+        if (station.InstalledModules.Contains(moduleId)) return false;
+        var owner = world.GetFirm(station.OwnerFirmId);
+        if (owner.Bankrupt) return false;
+        if (owner.Credits < spec.CreditCost) return false;
+        var owned = world.Stations.Where(s => s.OwnerFirmId == owner.Id).OrderBy(s => s.Id).ToArray();
+        if (owned.Sum(s => s.AvailableToSell(Commodity.Metal)) < spec.MetalCost) return false;
+        if (owned.Sum(s => s.AvailableToSell(Commodity.HullParts)) < spec.HullPartsCost) return false;
+        if (owned.Sum(s => s.AvailableToSell(Commodity.Electronics)) < spec.ElectronicsCost) return false;
+        if (!TryTransfer(world, owner.Id, EconomyWorld.LaborPoolAccountId, spec.CreditCost, "station_module_build")) return false;
+        // Consume physical inputs across the firm's stations (mirrors TryExpandFirm).
+        int metalLeft = spec.MetalCost, hullLeft = spec.HullPartsCost, elecLeft = spec.ElectronicsCost;
+        foreach (var st in owned)
+        {
+            if (metalLeft > 0)
+            {
+                int take = Math.Min(metalLeft, st.AvailableToSell(Commodity.Metal));
+                if (take > 0) { st.Stock[Commodity.Metal] = st.GetStock(Commodity.Metal) - take; world.Inventory.ConsumedByRecipe[Commodity.Metal] += take; metalLeft -= take; }
+            }
+            if (hullLeft > 0)
+            {
+                int take = Math.Min(hullLeft, st.AvailableToSell(Commodity.HullParts));
+                if (take > 0) { st.Stock[Commodity.HullParts] = st.GetStock(Commodity.HullParts) - take; world.Inventory.ConsumedByRecipe[Commodity.HullParts] += take; hullLeft -= take; }
+            }
+            if (elecLeft > 0)
+            {
+                int take = Math.Min(elecLeft, st.AvailableToSell(Commodity.Electronics));
+                if (take > 0) { st.Stock[Commodity.Electronics] = st.GetStock(Commodity.Electronics) - take; world.Inventory.ConsumedByRecipe[Commodity.Electronics] += take; elecLeft -= take; }
+            }
+            if (metalLeft <= 0 && hullLeft <= 0 && elecLeft <= 0) break;
+        }
+        if (metalLeft > 0 || hullLeft > 0 || elecLeft > 0) return false; // unreachable given pre-check
+        station.InstalledModules.Add(moduleId);
+        switch (moduleId)
+        {
+            case "storage_bay":
+                foreach (var key in station.Capacity.Keys.ToArray())
+                    station.Capacity[key] = station.Capacity[key] * 3 / 2;
+                break;
+            case "production_wing":
+                foreach (var rule in station.Production)
+                    rule.TicksPerCycle = Math.Max(2, rule.TicksPerCycle - 1);
+                break;
+            case "solar_array":
+                foreach (var rule in station.Production)
+                    rule.OperatingWage = Math.Max(1, rule.OperatingWage * 3 / 4);
+                break;
+        }
+        world.StationModulesBuilt++;
+        world.Events.Add(new SimEvent(world.Tick, "station_module_built", $"{owner.Name} installed {moduleId} on {station.Name}."));
+        return true;
     }
 
     static HashSet<int> LargestComponent(EconomyWorld world)
@@ -704,6 +774,12 @@ public static class Simulator
         {
             guard.RaidsPrevented++; world.RaidsPrevented++;
             world.Events.Add(new SimEvent(world.Tick, "patrol_prevented_raid", $"{guard.Name} prevented a piracy raid on {h.Name} crossing lane {fromSys}-{toSys}."));
+            return;
+        }
+        if (world.Stations.Any(st => (st.SystemId == fromSys || st.SystemId == toSys) && st.InstalledModules.Contains("defense_turret")))
+        {
+            world.RaidsPrevented++;
+            world.Events.Add(new SimEvent(world.Tick, "turret_prevented_raid", $"Station defense turret prevented a piracy raid on {h.Name} crossing lane {fromSys}-{toSys}."));
             return;
         }
         int idx = world.Haulers.IndexOf(h);

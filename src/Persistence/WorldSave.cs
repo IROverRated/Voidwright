@@ -70,6 +70,7 @@ public static class WorldSave
             ProcurementUnitsDelivered = envelope.World.Economy.ProcurementUnitsDelivered,
             ProcurementCreditsSpent = envelope.World.Economy.ProcurementCreditsSpent,
             Expansions = envelope.World.Economy.Expansions,
+            StationModulesBuilt = envelope.World.Economy.StationModulesBuilt,
             Auctions = envelope.World.Economy.Auctions,
             Bailouts = envelope.World.Economy.Bailouts,
             CrossFactionDeliveries = envelope.World.Economy.CrossFactionDeliveries,

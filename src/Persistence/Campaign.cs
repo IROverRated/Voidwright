@@ -377,7 +377,8 @@ public static class CampaignEngine
             RaidsPrevented = oldEcon.RaidsPrevented,
             BlockadesCleared = oldEcon.BlockadesCleared,
             PiracyIncidents = oldEcon.PiracyIncidents,
-            PiracyRate = oldEcon.PiracyRate
+            PiracyRate = oldEcon.PiracyRate,
+            StationModulesBuilt = oldEcon.StationModulesBuilt
         };
         if (oldEcon.Factions != null) econ.Factions.AddRange(oldEcon.Factions);
         if (oldEcon.FactionRelations != null) econ.FactionRelations.AddRange(oldEcon.FactionRelations);

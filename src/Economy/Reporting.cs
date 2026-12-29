@@ -66,6 +66,7 @@ public static class EconomyReporting
             FirmLifecycle = new
             {
                 world.Expansions,
+                world.StationModulesBuilt,
                 world.Auctions,
                 world.Bailouts
             },
