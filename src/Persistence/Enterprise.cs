@@ -56,6 +56,32 @@ public static class EnterpriseActions
         return (true, msg);
     }
 
+    public static (bool Ok, string Message) ConfigureFreighterOrder(CampaignState campaign, int haulerId, int? homeSystemId, int maxJumpRange, IEnumerable<Commodity>? allowedCommodities)
+    {
+        var econ = campaign.World.Economy;
+        var p = econ.Player ?? throw new InvalidOperationException("No player ship.");
+        var hauler = econ.Haulers.FirstOrDefault(h => h.Id == haulerId);
+        if (hauler == null)
+            return (false, $"No freighter with ID {haulerId}.");
+        if (hauler.OwnerFirmId != p.FirmId)
+            return (false, $"{hauler.Name} is not owned by your enterprise.");
+
+        hauler.HomeSystemId = homeSystemId;
+        hauler.MaxJumpRange = Math.Max(0, maxJumpRange);
+        hauler.AllowedCommodities.Clear();
+        if (allowedCommodities != null)
+            foreach (var c in allowedCommodities)
+                if (!hauler.AllowedCommodities.Contains(c)) hauler.AllowedCommodities.Add(c);
+
+        string commodities = hauler.AllowedCommodities.Count == 0 ? "all" : string.Join(", ", hauler.AllowedCommodities);
+        string msg = $"Standing order set for {hauler.Name}: home {(homeSystemId?.ToString() ?? "none")}, max jump range {hauler.MaxJumpRange}, commodities {commodities}.";
+        campaign.LastStatus = msg;
+        p.AddLog(campaign.World.Tick, msg);
+        econ.Events.Add(new SimEvent(campaign.World.Tick, "freighter_order", msg));
+        PersistenceChecks.Validate(campaign.World);
+        return (true, msg);
+    }
+
     public static (bool Ok, string Message) BuildStation(CampaignState state, string role)
     {
         var econ = state.World.Economy;

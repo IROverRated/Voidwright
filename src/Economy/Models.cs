@@ -193,6 +193,13 @@ public sealed class Hauler
     public string StatusReason { get; set; } = "Ready for dispatch.";
     public string? LastOrderSummary { get; set; }
     public List<string> DecisionHistory { get; } = new();
+    // Slice 23 standing orders: null home / 0 range / empty allow-list
+    // mean unfiltered (historical behaviour). NetProfitEarned is the
+    // cumulative (sell - buy) * delivered margin over completed dropoffs.
+    public int? HomeSystemId { get; set; }
+    public int MaxJumpRange { get; set; }
+    public List<Commodity> AllowedCommodities { get; } = new();
+    public long NetProfitEarned { get; set; }
 
     public void RecordDecision(int tick, string entry)
     {

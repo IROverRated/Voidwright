@@ -2493,4 +2493,60 @@ Test("Slice 22 WorldSave and Campaign round-trip preserve InstalledHullMods; Sta
     Assert(Math.Abs(flagship.Armor-flagship.Hull.MaxArmor*1.35)<1e-9,"StartEncounter scales heavy_armor Armor");
     string cpath=TempFile(); try{ CampaignEngine.Save(camp,cpath); var lp=CampaignEngine.Load(cpath).World.Economy.Player!; Assert(lp.InstalledHullMods.SequenceEqual(new[]{"hardened_shields","heavy_armor"}),"Campaign preserves InstalledHullMods"); } finally { if(File.Exists(cpath)) File.Delete(cpath); }
 });
+Test("Slice 23 AllowedCommodities filter: whitelisted-only hauler trades, unlisted-only hauler never dispatches",()=>{
+    var blocked=Scenarios.MinimalCycle(42); var bh=blocked.Haulers[0]; bh.AllowedCommodities.Add(Commodity.Supplies);
+    for(int i=0;i<120;i++){ Simulator.Step(blocked); EconomyChecks.Reconcile(blocked); }
+    Assert(bh.DeliveriesCompleted==0 && bh.ActiveContract==null,"Supplies-only hauler must never dispatch in MinimalCycle");
+    var control=Scenarios.MinimalCycle(42); Simulator.Run(control,120,verifyEveryTick:true);
+    Assert(control.Haulers[0].DeliveriesCompleted>0,"unfiltered control hauler should deliver");
+    var oreOnly=Scenarios.MinimalCycle(42); var oh=oreOnly.Haulers[0]; oh.AllowedCommodities.Add(Commodity.Ore);
+    for(int i=0;i<200 && oh.DeliveriesCompleted==0;i++) Simulator.Step(oreOnly);
+    Assert(oh.DeliveriesCompleted>0,"Ore-only hauler should deliver Ore");
+    Assert(oh.DecisionHistory.Any(e=>e.Contains("Loaded") && e.Contains("Ore")),"Ore-only hauler loaded Ore");
+    Assert(!oh.DecisionHistory.Any(e=>e.Contains("Loaded") && e.Contains("Metal")),"Ore-only hauler must never load Metal");
+});
+Test("Slice 23 HomeSystemId+MaxJumpRange restricts hauler to trades within jump radius",()=>{
+    var w=Scenarios.MinimalCycle(42); var h=w.Haulers[0];
+    h.HomeSystemId=0; h.MaxJumpRange=1; // sys0->sys1 is 1 hop; sys2 is 2 hops
+    for(int i=0;i<200 && h.DeliveriesCompleted==0;i++) Simulator.Step(w);
+    Assert(h.DeliveriesCompleted>0,"range-limited hauler should still deliver within radius");
+    Assert(h.DecisionHistory.Any(e=>e.Contains("Loaded") && e.Contains("Ore")),"range-limited hauler loaded Ore to sys1");
+    Assert(!h.DecisionHistory.Any(e=>e.Contains("Loaded") && e.Contains("Metal")),"range-limited hauler must never load Metal for sys2");
+    Assert(!h.DecisionHistory.Any(e=>e.Contains("Meridian Exchange")),"range-limited hauler must never target sys2 buyer");
+});
+Test("Slice 23 NetProfitEarned accumulates exactly on dropoff and survives WorldSave round-trip",()=>{
+    var w=Scenarios.MinimalCycle(42); var h=w.Haulers[0]; long? expected=null;
+    for(int i=0;i<200 && h.DeliveriesCompleted==0;i++){
+        Simulator.Step(w);
+        if(h.State==HaulerState.HeadingToDropoff && h.ActiveContract!=null) expected=(long)(h.ActiveContract.SellUnitPrice-h.ActiveContract.BuyUnitPrice)*h.ActiveContract.Quantity;
+    }
+    Assert(h.DeliveriesCompleted>0 && expected.HasValue,"hauler should complete a dropoff with a captured contract");
+    Assert(h.NetProfitEarned==expected.Value,$"NetProfitEarned {h.NetProfitEarned} != expected {expected.Value}");
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    for(int i=0;i<200 && aw.Economy.Haulers.All(x=>x.DeliveriesCompleted==0);i++) AutonomyEngine.Step(aw);
+    var delivered=aw.Economy.Haulers.First(x=>x.DeliveriesCompleted>0);
+    delivered.HomeSystemId=delivered.CurrentSystemId; delivered.MaxJumpRange=2; delivered.AllowedCommodities.Add(Commodity.Metal);
+    string path=TempFile(); try{
+        WorldSave.Save(aw,path); var reloaded=WorldSave.Load(path);
+        var rh=reloaded.Economy.Haulers.First(x=>x.Id==delivered.Id);
+        Assert(rh.HomeSystemId==delivered.HomeSystemId && rh.MaxJumpRange==2 && rh.AllowedCommodities.SequenceEqual(new[]{Commodity.Metal}),"standing order fields preserved");
+        Assert(rh.NetProfitEarned==delivered.NetProfitEarned && rh.DeliveriesCompleted==delivered.DeliveriesCompleted,"NetProfitEarned preserved exactly");
+        EconomyChecks.Reconcile(reloaded.Economy);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
+Test("Slice 23 ConfigureFreighterOrder sets standing order, clamps range, logs event, rejects non-owned",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    PlayerActions.GetPlayerFirm(camp.World.Economy).Credits+=12000; camp.World.Economy.InitialTotalCredits+=12000;
+    Assert(EnterpriseActions.CommissionFreighter(camp,"Slice23-Freighter").Ok);
+    var h=camp.World.Economy.Haulers[^1];
+    Assert(!EnterpriseActions.ConfigureFreighterOrder(camp,9999,0,1,null).Ok,"unknown hauler rejected");
+    var foreign=camp.World.Economy.Haulers.First(x=>x.OwnerFirmId!=camp.World.Economy.Player!.FirmId);
+    Assert(!EnterpriseActions.ConfigureFreighterOrder(camp,foreign.Id,0,1,null).Ok,"non-owned hauler rejected");
+    Assert(EnterpriseActions.ConfigureFreighterOrder(camp,h.Id,h.CurrentSystemId,-5,new[]{Commodity.Metal,Commodity.Metal,Commodity.Fuel}).Ok);
+    Assert(h.HomeSystemId==h.CurrentSystemId && h.MaxJumpRange==0,"range clamped to >=0");
+    Assert(h.AllowedCommodities.SequenceEqual(new[]{Commodity.Metal,Commodity.Fuel}),"allow-list deduplicated");
+    Assert(camp.World.Economy.Events.Any(e=>e.Kind=="freighter_order"),"SimEvent logged");
+    Assert(EnterpriseActions.ConfigureFreighterOrder(camp,h.Id,null,3,null).Ok);
+    Assert(h.HomeSystemId==null && h.MaxJumpRange==3 && h.AllowedCommodities.Count==0,"clearing order resets filters");
+});
 Console.WriteLine($"{passed} tests passed");

@@ -1782,8 +1782,18 @@ public static class Simulator
             // Optimistic margin is an upper bound on any exact margin for
             // this candidate; skip once it cannot beat the current best.
             if (best != null && cand.OptimisticMargin <= best.ExpectedMargin) continue;
+            // Slice 23 standing orders: commodity allow-list.
+            if (h.AllowedCommodities.Count > 0 && !h.AllowedCommodities.Contains(cand.Commodity)) continue;
             var src = world.GetStation(cand.SourceStationId);
             var dst = world.GetStation(cand.DestStationId);
+            // Slice 23 standing orders: jump radius from home system.
+            // Both endpoints must be reachable within MaxJumpRange hops.
+            if (h.HomeSystemId.HasValue && h.MaxJumpRange > 0)
+            {
+                var toSrc = Pathfinding.ShortestSafePath(world, h.HomeSystemId.Value, src.SystemId);
+                var toDst = Pathfinding.ShortestSafePath(world, h.HomeSystemId.Value, dst.SystemId);
+                if (toSrc == null || toDst == null || toSrc.Systems.Length - 1 > h.MaxJumpRange || toDst.Systems.Length - 1 > h.MaxJumpRange) continue;
+            }
             int srcAvail = src.AvailableToSell(cand.Commodity);
             if (srcAvail <= 0) continue;
             int dstSpace = dst.AvailableSpace(cand.Commodity);
@@ -2074,6 +2084,7 @@ public static class Simulator
         h.CargoKind = null;
         h.ActiveContract = null;
         h.State = HaulerState.Idle;
+        h.NetProfitEarned += (long)(c.SellUnitPrice - c.BuyUnitPrice) * delivered;
         h.DeliveriesCompleted++;
         h.UnitsDelivered += delivered;
         world.TotalDeliveries++;
