@@ -54,6 +54,14 @@ public static class EconomyReporting
                 world.CancelledContracts,
                 world.InterceptedShipments
             },
+            Procurement = new
+            {
+                OrdersIssued = world.ProcurementOrdersIssued,
+                Deliveries = world.ProcurementDeliveries,
+                UnitsDelivered = world.ProcurementUnitsDelivered,
+                CreditsSpent = world.ProcurementCreditsSpent,
+                ActiveOrders = world.ProcurementOrders.Count(o => o.IsActive(world.Tick))
+            },
             FirmLifecycle = new
             {
                 world.Expansions,

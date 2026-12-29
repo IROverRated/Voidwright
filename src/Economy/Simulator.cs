@@ -159,6 +159,7 @@ public static class Simulator
         Reserves.RegrowAll(world);
         StepProduction(world);
         StepDemandAndCivicFlow(world);
+        StepProcurement(world);
         Pricing.RefreshQuotes(world);
         StepHaulers(world);
         StepMiners(world);
@@ -174,6 +175,53 @@ public static class Simulator
             f.Bankrupt = f.CashStarvedTicks >= 50;
         }
         StepFirmLifecycle(world);
+    }
+
+    // ---- Slice 3: government procurement ----
+    public const int ProcurementIntervalTicks = 60;
+    public const int ProcurementLifetimeTicks = 120;
+    public const int ProcurementMaxQuantity = 20;
+    public const long ProcurementMaxBudget = 2000;
+    public const double ProcurementPriceMultiplier = 1.45;
+
+    static void StepProcurement(EconomyWorld world)
+    {
+        foreach (var order in world.ProcurementOrders)
+            if (!order.Completed && !order.Expired && world.Tick >= order.ExpiryTick)
+            {
+                order.Expired = true;
+                world.Events.Add(new SimEvent(world.Tick, "procurement_expired", $"Procurement order {order.Id} for {order.QuantityRequested} {order.Commodity} at station {order.StationId} expired unfulfilled ({order.QuantityDelivered} delivered)."));
+            }
+        if (world.Tick % ProcurementIntervalTicks != 0 || world.LaborPoolCredits <= 0) return;
+        var eligible = world.Stations.Where(st => st.Demands.Count > 0 && !world.GetFirm(st.OwnerFirmId).Bankrupt &&
+            !world.ProcurementOrders.Any(o => o.StationId == st.Id && o.IsActive(world.Tick))).OrderBy(st => st.Id).ToArray();
+        if (eligible.Length == 0) return;
+        uint hash = LifecycleHash(world.Seed, world.Tick, ProcurementIntervalTicks);
+        var st2 = eligible[(int)(hash % (uint)eligible.Length)];
+        // Prefer the lowest-fill procurement commodity with free space.
+        Commodity? best = null; double bestFill = double.MaxValue;
+        foreach (var c in new[] { Commodity.Fuel, Commodity.Supplies, Commodity.Metal })
+        {
+            if (st2.GetCapacity(c) <= 0 || st2.AvailableSpace(c) <= 0) continue;
+            double fill = (double)st2.GetStock(c) / st2.GetCapacity(c);
+            if (fill < bestFill) { bestFill = fill; best = c; }
+        }
+        if (best == null) return;
+        int price = Pricing.ProcurementBasePrice(best.Value, ProcurementPriceMultiplier);
+        long budget = Math.Min(Math.Min(world.LaborPoolCredits / 8, ProcurementMaxBudget), (long)ProcurementMaxQuantity * price);
+        int qty = (int)Math.Min(Math.Min(ProcurementMaxQuantity, st2.AvailableSpace(best.Value)), budget / Math.Max(1, price));
+        if (qty <= 0) return;
+        long amount = (long)qty * price;
+        if (!TryTransfer(world, EconomyWorld.LaborPoolAccountId, st2.OwnerFirmId, amount, $"Civic procurement budget for {st2.Name}")) return;
+        int nextId = world.ProcurementOrders.Count == 0 ? 0 : world.ProcurementOrders.Max(o => o.Id) + 1;
+        world.ProcurementOrders.Add(new ProcurementOrder
+        {
+            Id = nextId, StationId = st2.Id, Commodity = best.Value, QuantityRequested = qty,
+            PriceMultiplier = ProcurementPriceMultiplier, UnitPrice = price,
+            IssuedTick = world.Tick, ExpiryTick = world.Tick + ProcurementLifetimeTicks
+        });
+        world.ProcurementOrdersIssued++;
+        world.Events.Add(new SimEvent(world.Tick, "procurement_order", $"Procurement order {nextId}: {qty} {best.Value} at {st2.Name} at {price} cr ({ProcurementPriceMultiplier}x base), expires t={world.Tick + ProcurementLifetimeTicks}."));
     }
 
     // ---- Slice 2: firm expansion and recovery ----
@@ -1388,6 +1436,24 @@ public static class Simulator
 
         dst.Stock[c.Commodity] = dst.GetStock(c.Commodity) + h.CargoQty;
         int delivered = h.CargoQty;
+        // Procurement accounting on the standard delivery path: the
+        // escrow payment above already moved the money via
+        // TryTransfer; this only records fulfilment against an active
+        // order for this station/commodity.
+        var order = world.ProcurementOrders.FirstOrDefault(o => o.StationId == dst.Id && o.Commodity == c.Commodity && o.IsActive(world.Tick));
+        if (order != null)
+        {
+            int credited = Math.Min(order.Remaining, delivered);
+            order.QuantityDelivered += credited;
+            world.ProcurementDeliveries++;
+            world.ProcurementUnitsDelivered += credited;
+            world.ProcurementCreditsSpent += (long)credited * c.SellUnitPrice;
+            if (order.QuantityDelivered >= order.QuantityRequested)
+            {
+                order.Completed = true;
+                world.Events.Add(new SimEvent(world.Tick, "procurement_fulfilled", $"Procurement order {order.Id} fulfilled: {order.QuantityDelivered} {order.Commodity} delivered to {dst.Name}."));
+            }
+        }
         h.CargoQty = 0;
         h.CargoKind = null;
         h.ActiveContract = null;

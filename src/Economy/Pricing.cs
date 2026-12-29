@@ -24,6 +24,11 @@ public static class Pricing
         return Math.Max(1, (int)Math.Round(basePrice * mult));
     }
 
+    // Base-price premium used at issuance for budget sizing; the live
+    // quote is boosted above the dearest normal buy quote (see below).
+    public static int ProcurementBasePrice(Commodity commodity, double multiplier = 1.45) =>
+        Math.Max(1, (int)Math.Round(CommodityCatalog.BasePrice(commodity) * multiplier));
+
     public static void RefreshQuotes(EconomyWorld world)
     {
         foreach (var st in world.Stations)
@@ -85,7 +90,50 @@ public static class Pricing
                 RecordPrice(world, c, price);
             }
         }
+        BoostProcurementQuotes(world);
         BuildQuoteIndex(world);
+    }
+
+    // Publish/boost a buy quote at the procurement premium for every
+    // active order. Uses the ordinary MarketQuote path: dispatch,
+    // reservations, escrow (ReservedCash) and TransferCredits are
+    // unchanged. Price is at least 1.45x base and strictly above the
+    // dearest normal buy quote for the commodity, so procurement
+    // outbids normal demand. Gated on free space and owner cash.
+    static void BoostProcurementQuotes(EconomyWorld world)
+    {
+        var globalMaxBuy = new Dictionary<Commodity, int>();
+        foreach (var st in world.Stations)
+            foreach (var q in st.Quotes)
+                if (!q.IsSell)
+                    globalMaxBuy[q.Commodity] = Math.Max(globalMaxBuy.GetValueOrDefault(q.Commodity), q.UnitPrice);
+        foreach (var order in world.ProcurementOrders.OrderBy(o => o.Id))
+        {
+            if (!order.IsActive(world.Tick)) continue;
+            var st = world.GetStation(order.StationId);
+            if (world.GetFirm(st.OwnerFirmId).Bankrupt) continue;
+            int space = st.AvailableSpace(order.Commodity);
+            if (space <= 0) continue;
+            int price = Math.Max(ProcurementBasePrice(order.Commodity, order.PriceMultiplier),
+                globalMaxBuy.TryGetValue(order.Commodity, out var maxBuy) ? (int)Math.Round(maxBuy * 1.1) : 0);
+            price = Math.Max(price, globalMaxBuy.GetValueOrDefault(order.Commodity) + 1);
+            order.UnitPrice = price;
+            long availCash = Simulator.AvailableCash(world, st.OwnerFirmId);
+            int affordable = (int)Math.Min(space, availCash / Math.Max(1, price));
+            int qty = Math.Min(order.Remaining, affordable);
+            if (qty <= 0) continue;
+            var existing = st.Quotes.FirstOrDefault(q => !q.IsSell && q.Commodity == order.Commodity);
+            if (existing != null)
+            {
+                int idx = st.Quotes.IndexOf(existing);
+                st.Quotes[idx] = existing with { UnitPrice = Math.Max(existing.UnitPrice, price), AvailableQty = Math.Max(existing.AvailableQty, qty) };
+            }
+            else
+            {
+                st.Quotes.Add(new MarketQuote(st.Id, st.SystemId, order.Commodity, IsSell: false, price, qty, world.Tick, world.QuoteMaxAgeTicks));
+            }
+            RecordPrice(world, order.Commodity, price);
+        }
     }
 
     // One quote per (commodity, system): cheapest sell / dearest buy.

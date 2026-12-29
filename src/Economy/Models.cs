@@ -108,6 +108,26 @@ public sealed class Station
     public int AvailableSpace(Commodity c) => Math.Max(0, GetCapacity(c) - GetStock(c) - GetReservedIn(c));
 }
 
+public sealed class ProcurementOrder
+{
+    public int Id { get; init; }
+    public int StationId { get; init; }
+    public Commodity Commodity { get; init; }
+    public int QuantityRequested { get; init; }
+    public int QuantityDelivered { get; set; }
+    // Premium over the normal market buy price (1.45x base price at
+    // issuance; Pricing.RefreshQuotes boosts the live quote above the
+    // dearest normal buy quote so procurement outbids normal demand).
+    public double PriceMultiplier { get; init; } = 1.45;
+    public int UnitPrice { get; set; }
+    public int IssuedTick { get; init; }
+    public int ExpiryTick { get; init; }
+    public bool Completed { get; set; }
+    public bool Expired { get; set; }
+    public int Remaining => Math.Max(0, QuantityRequested - QuantityDelivered);
+    public bool IsActive(int tick) => !Completed && !Expired && tick < ExpiryTick && Remaining > 0;
+}
+
 public sealed class TradeContract
 {
     public int SourceStationId { get; init; }
@@ -337,6 +357,12 @@ public sealed class EconomyWorld
     public int ShipsBuilt { get; set; }
     public int ShipsDestroyed { get; set; }
     public int ShipyardCycles { get; set; }
+    // Government procurement (Slice 3).
+    public List<ProcurementOrder> ProcurementOrders { get; } = new();
+    public int ProcurementOrdersIssued { get; set; }
+    public int ProcurementDeliveries { get; set; }
+    public int ProcurementUnitsDelivered { get; set; }
+    public long ProcurementCreditsSpent { get; set; }
     // Firm lifecycle counters (Slice 2).
     public int Expansions { get; set; }
     public int Auctions { get; set; }

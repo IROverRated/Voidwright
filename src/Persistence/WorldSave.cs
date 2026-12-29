@@ -65,6 +65,10 @@ public static class WorldSave
             ShipsBuilt = envelope.World.Economy.ShipsBuilt,
             ShipsDestroyed = envelope.World.Economy.ShipsDestroyed,
             ShipyardCycles = envelope.World.Economy.ShipyardCycles,
+            ProcurementOrdersIssued = envelope.World.Economy.ProcurementOrdersIssued,
+            ProcurementDeliveries = envelope.World.Economy.ProcurementDeliveries,
+            ProcurementUnitsDelivered = envelope.World.Economy.ProcurementUnitsDelivered,
+            ProcurementCreditsSpent = envelope.World.Economy.ProcurementCreditsSpent,
             Expansions = envelope.World.Economy.Expansions,
             Auctions = envelope.World.Economy.Auctions,
             Bailouts = envelope.World.Economy.Bailouts,
@@ -82,6 +86,8 @@ public static class WorldSave
         reloadedEcon.Miners.AddRange(envelope.World.Economy.Miners);
         reloadedEcon.Reserves.AddRange(envelope.World.Economy.Reserves);
         foreach (var r in reloadedEcon.Reserves) reloadedEcon.ReserveIndex[(r.SystemId, r.Commodity)] = r;
+        if (envelope.World.Economy.ProcurementOrders != null)
+            reloadedEcon.ProcurementOrders.AddRange(envelope.World.Economy.ProcurementOrders);
         reloadedEcon.Disruptions.AddRange(envelope.World.Economy.Disruptions);
         reloadedEcon.MoneyLedger.AddRange(envelope.World.Economy.MoneyLedger);
         reloadedEcon.Events.AddRange(envelope.World.Economy.Events);

@@ -1396,4 +1396,74 @@ Test("expansion and recovery state survive WorldSave round-trip",()=>{
         Assert(w.Economy.LaborPoolCredits==reloaded.Economy.LaborPoolCredits && w.Economy.TotalDeliveries==reloaded.Economy.TotalDeliveries,"deterministic continuation after round-trip");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("procurement orders are issued periodically with a bounded LaborPool transfer",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    Simulator.Run(w,60,verifyEveryTick:true);
+    Assert(w.ProcurementOrdersIssued>=1,$"expected >=1 procurement order by tick 60, got {w.ProcurementOrdersIssued}");
+    var order=w.ProcurementOrders.First();
+    Assert(order.IssuedTick==60 && order.ExpiryTick==60+Simulator.ProcurementLifetimeTicks,"order issued at tick 60 with lifetime expiry");
+    Assert(order.QuantityRequested>0 && order.PriceMultiplier==Simulator.ProcurementPriceMultiplier,"order has quantity and premium multiplier");
+    Assert(w.MoneyLedger.Any(e=>e.Reason.Contains("Civic procurement budget")),"budget transfer recorded in money ledger");
+    EconomyChecks.Reconcile(w);
+});
+Test("procurement order boosts buy quote above every normal buy quote",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var buyer=w.Stations.First(s=>s.Role=="buyer");
+    w.ProcurementOrders.Add(new ProcurementOrder{Id=0,StationId=buyer.Id,Commodity=Commodity.Metal,QuantityRequested=5,PriceMultiplier=1.45,IssuedTick=w.Tick,ExpiryTick=w.Tick+120});
+    Pricing.RefreshQuotes(w);
+    var quote=buyer.Quotes.FirstOrDefault(q=>!q.IsSell && q.Commodity==Commodity.Metal);
+    Assert(quote!=null,"procurement station should publish a buy quote");
+    Assert(quote!.UnitPrice>=Pricing.ProcurementBasePrice(Commodity.Metal),"quote at least 1.45x base price");
+    foreach(var st in w.Stations) foreach(var q in st.Quotes) if(!q.IsSell && q.Commodity==Commodity.Metal && st.Id!=buyer.Id)
+        Assert(quote.UnitPrice>q.UnitPrice,$"procurement quote {quote.UnitPrice} should outbid normal quote {q.UnitPrice} at {st.Name}");
+});
+Test("hauler delivery fulfils procurement order via standard contract and escrow",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var buyer=w.Stations.First(s=>s.Role=="buyer");
+    var order=new ProcurementOrder{Id=0,StationId=buyer.Id,Commodity=Commodity.Metal,QuantityRequested=5,PriceMultiplier=1.45,IssuedTick=w.Tick,ExpiryTick=w.Tick+120};
+    w.ProcurementOrders.Add(order);
+    Simulator.Run(w,40,verifyEveryTick:true);
+    Assert(w.ProcurementDeliveries>=1,$"expected a procurement delivery, got {w.ProcurementDeliveries}");
+    Assert(w.ProcurementUnitsDelivered>=1 && order.QuantityDelivered>=1,"delivered units recorded on order and counters");
+    Assert(w.ProcurementCreditsSpent>0,"credits spent recorded");
+    Assert(order.Completed && order.QuantityDelivered>=order.QuantityRequested,"order completed when delivered >= requested");
+    EconomyChecks.Reconcile(w);
+});
+Test("procurement outbids normal demand even with a lane disruption",()=>{
+    var w=Scenarios.Create("minimal",42);
+    var buyer=w.Stations.First(s=>s.Role=="buyer");
+    var rival=new Station{Id=w.Stations.Count,Name="Rival Buyer",SystemId=0,OwnerFirmId=buyer.OwnerFirmId,Role="buyer"};
+    rival.Capacity[Commodity.Metal]=80;
+    rival.Demands.Add(new DemandRule{Commodity=Commodity.Metal,TargetStock=40,ConsumePerCycle=2,TicksPerCycle=5});
+    w.Stations.Add(rival);
+    w.ProcurementOrders.Add(new ProcurementOrder{Id=0,StationId=buyer.Id,Commodity=Commodity.Metal,QuantityRequested=5,PriceMultiplier=1.45,IssuedTick=w.Tick,ExpiryTick=w.Tick+120});
+    Simulator.AddDisruption(w,0,1,w.Tick+1,null,"test disruption");
+    Pricing.RefreshQuotes(w);
+    var proc=buyer.Quotes.First(q=>!q.IsSell && q.Commodity==Commodity.Metal);
+    var normal=rival.Quotes.First(q=>!q.IsSell && q.Commodity==Commodity.Metal);
+    Assert(proc.UnitPrice>normal.UnitPrice,$"procurement {proc.UnitPrice} should outbid rival normal demand {normal.UnitPrice} despite disruption");
+});
+Test("procurement telemetry and WorldSave round-trip preserve orders and counters",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(aw,20,verifyEveryTick:true);
+    var econ=aw.Economy;
+    var buyer=econ.Stations.First(s=>s.Demands.Count>0);
+    econ.ProcurementOrders.Add(new ProcurementOrder{Id=0,StationId=buyer.Id,Commodity=Commodity.Fuel,QuantityRequested=10,QuantityDelivered=3,PriceMultiplier=1.45,IssuedTick=econ.Tick,ExpiryTick=econ.Tick+120});
+    econ.ProcurementOrdersIssued=2; econ.ProcurementDeliveries=1; econ.ProcurementUnitsDelivered=3; econ.ProcurementCreditsSpent=1234;
+    var report=EconomyReporting.BuildReport(econ,10,true);
+    string json=JsonSerializer.Serialize(report);
+    using var doc=JsonDocument.Parse(json);
+    Assert(doc.RootElement.TryGetProperty("Procurement",out var proc),"report should include Procurement");
+    Assert(proc.GetProperty("OrdersIssued").GetInt32()==2 && proc.GetProperty("CreditsSpent").GetInt64()==1234 && proc.GetProperty("ActiveOrders").GetInt32()==1,"procurement telemetry matches counters");
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path);
+        var reloaded=WorldSave.Load(path);
+        var re=reloaded.Economy;
+        Assert(re.ProcurementOrders.Count==1 && re.ProcurementOrders[0].StationId==buyer.Id && re.ProcurementOrders[0].QuantityDelivered==3 && !re.ProcurementOrders[0].Completed,"active procurement order round-trips");
+        Assert(re.ProcurementOrdersIssued==2 && re.ProcurementDeliveries==1 && re.ProcurementUnitsDelivered==3 && re.ProcurementCreditsSpent==1234,"procurement counters round-trip");
+        AutonomyEngine.Run(aw,10,verifyEveryTick:true); AutonomyEngine.Run(reloaded,10,verifyEveryTick:true);
+        Assert(re.ProcurementOrders.Count==aw.Economy.ProcurementOrders.Count && re.ProcurementOrdersIssued==aw.Economy.ProcurementOrdersIssued,"deterministic continuation after round-trip");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");
