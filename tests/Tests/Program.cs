@@ -675,6 +675,54 @@ Test("P4 directional front vs rear shields absorb damage on correct hemisphere",
     Assert(ship.RearShield<rearBefore-10 && ship.FrontShield>=frontAfterFront,"Rear hit should drain rear shield only");
 });
 
+Test("P4 flux: firing builds soft flux, shield hits build hard flux, hard flux persists up and bleeds down",()=>{
+    var w=new CombatWorld{ ScenarioName="flux-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"FluxTarget",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true));
+    Assert(ship.SoftFlux>0,$"Firing should build soft flux, got {ship.SoftFlux}");
+    Assert(w.ShotsFired>0,"Firing should produce shots");
+    ship.SoftFlux=0; ship.HardFlux=0;
+    w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=25, Radius=4, RemainingTicks=10 });
+    CombatEngine.Step(w);
+    Assert(ship.HardFlux>20,$"Shield absorption should build hard flux, got {ship.HardFlux}");
+    double hardUp=ship.HardFlux;
+    CombatEngine.Step(w);
+    Assert(Math.Abs(ship.HardFlux-hardUp)<0.01,$"Hard flux should persist while shields up, {hardUp} -> {ship.HardFlux}");
+    ship.ShieldsUp=false;
+    CombatEngine.Step(w);
+    Assert(ship.HardFlux<hardUp-0.5,$"Hard flux should dissipate with shields down, {hardUp} -> {ship.HardFlux}");
+});
+
+Test("P4 flux: active venting doubles dissipation, drops shields, disables weapons and exits at zero",()=>{
+    var w=new CombatWorld{ ScenarioName="vent-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"Venter",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    ship.SoftFlux=100; ship.HardFlux=50;
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Vent:true));
+    Assert(ship.Venting && !ship.ShieldsUp,"Venting should drop shields");
+    Assert(w.VentsPerformed==1,"VentsPerformed should increment");
+    Assert(Math.Abs(ship.TotalFlux-148)<0.01,$"Venting should dissipate 2x (2.0/tick), got total {ship.TotalFlux}");
+    int shotsBefore=w.ShotsFired;
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true));
+    Assert(w.ShotsFired==shotsBefore,"Weapons should be disabled while venting");
+    for(int i=0;i<200 && ship.Venting;i++) CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false));
+    Assert(!ship.Venting && ship.TotalFlux<=0.001 && ship.ShieldsUp,$"Vent should exit cleanly at zero flux, venting={ship.Venting} total={ship.TotalFlux} shields={ship.ShieldsUp}");
+});
+
+Test("P4 flux: reaching MaxFlux triggers overload, disables weapons and recovers",()=>{
+    var w=new CombatWorld{ ScenarioName="overload-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"Overloader",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    ship.SoftFlux=ship.Hull.MaxFlux+5;
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false));
+    Assert(ship.IsOverloaded && !ship.ShieldsUp,"Overload should stun and drop shields");
+    Assert(w.OverloadsTriggered==1,"OverloadsTriggered should increment");
+    Assert(w.Events.Any(e=>e.Kind=="overload"),"Overload event should be logged");
+    int shotsBefore=w.ShotsFired;
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true));
+    Assert(w.ShotsFired==shotsBefore,"Weapons should be disabled while overloaded");
+    for(int i=0;i<95 && ship.IsOverloaded;i++) CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false));
+    Assert(!ship.IsOverloaded && ship.ShieldsUp,$"Ship should recover after OverloadTicks, overloaded={ship.IsOverloaded} shields={ship.ShieldsUp}");
+});
+
 Test("P4 escort retreat order, player ship switch and reinforcement call work mid-battle",()=>{
     var w=CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous);
     CombatEngine.IssueTeamOrder(w,0,FleetOrder.Retreat,includeFreighters:false);

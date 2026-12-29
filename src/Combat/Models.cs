@@ -40,6 +40,13 @@ public sealed class CombatShip
     public double HullHp { get; set; }
     public double Heat { get; set; }
     public bool Overheated { get; set; }
+    public double SoftFlux { get; set; }
+    public double HardFlux { get; set; }
+    public double TotalFlux => SoftFlux + HardFlux;
+    public bool ShieldsUp { get; set; } = true;
+    public bool Venting { get; set; }
+    public int OverloadTicks { get; set; }
+    public bool IsOverloaded => OverloadTicks > 0;
     public bool Alive { get; set; } = true;
     public bool Retreated { get; set; }
     public FleetOrder Order { get; set; } = FleetOrder.Attack;
@@ -86,7 +93,7 @@ public sealed record ReinforcementWave(
 
 public sealed record CombatEvent(int Tick, string Kind, string Detail);
 
-public sealed record PlayerFlightInput(bool Thrust, bool Brake, bool TurnLeft, bool TurnRight, bool Fire);
+public sealed record PlayerFlightInput(bool Thrust, bool Brake, bool TurnLeft, bool TurnRight, bool Fire, bool Vent = false, bool ToggleShield = false);
 
 public sealed record CombatOutcome(
     string Scenario,
@@ -130,6 +137,8 @@ public sealed class CombatWorld
     public int MissilesIntercepted { get; set; }
     public double TotalDamageDealt { get; set; }
     public int ReinforcementsArrived { get; set; }
+    public int OverloadsTriggered { get; set; }
+    public int VentsPerformed { get; set; }
     public ulong RngState { get; set; }
 
     public double NextRand()

@@ -27,6 +27,10 @@ public sealed record HullDef(
     double MaxHull,
     double MaxHeat,
     double HeatDissipationPerTick,
+    double MaxFlux,
+    double FluxDissipation,
+    double ShieldEfficiency,
+    double ShieldUpkeep,
     HardpointDef[] Hardpoints);
 
 public static class HullCatalog
@@ -45,6 +49,10 @@ public static class HullCatalog
         MaxHull: 70,
         MaxHeat: 60,
         HeatDissipationPerTick: 0.75,
+        MaxFlux: 120,
+        FluxDissipation: 18,
+        ShieldEfficiency: 0.9,
+        ShieldUpkeep: 2.0,
         Hardpoints:
         [
             new("Port Autocannon", 8, -5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5),
@@ -65,6 +73,10 @@ public static class HullCatalog
         MaxHull: 190,
         MaxHeat: 110,
         HeatDissipationPerTick: 1.2,
+        MaxFlux: 220,
+        FluxDissipation: 30,
+        ShieldEfficiency: 1.0,
+        ShieldUpkeep: 4.0,
         Hardpoints:
         [
             new("Dorsal Rail Turret", 4, 0, 0, Math.PI, "energy", 22, 460, 680, 14, 11),
@@ -86,6 +98,10 @@ public static class HullCatalog
         MaxHull: 240,
         MaxHeat: 75,
         HeatDissipationPerTick: 0.9,
+        MaxFlux: 160,
+        FluxDissipation: 22,
+        ShieldEfficiency: 0.85,
+        ShieldUpkeep: 3.0,
         Hardpoints:
         [
             new("Defense PD Turret", -4, 0, Math.PI, Math.PI, "pd", 10, 210, 880, 8, 3),
@@ -106,6 +122,10 @@ public static class HullCatalog
         MaxHull: 175,
         MaxHeat: 120,
         HeatDissipationPerTick: 1.15,
+        MaxFlux: 240,
+        FluxDissipation: 32,
+        ShieldEfficiency: 1.05,
+        ShieldUpkeep: 4.5,
         Hardpoints:
         [
             new("Plasma Lance", 14, 0, 0, 0.40, "energy", 26, 440, 640, 17, 14),

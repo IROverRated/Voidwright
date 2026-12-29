@@ -107,17 +107,22 @@ public static class CombatEngine
             var s = world.Ships[i];
             if (!s.Alive || s.Retreated) continue;
 
-            // Recharge directional shields & cool heat
-            double halfShield = s.Hull.MaxShield * 0.5;
-            s.FrontShield = Math.Min(halfShield, s.FrontShield + s.Hull.ShieldRechargePerTick);
-            s.RearShield = Math.Min(halfShield, s.RearShield + s.Hull.ShieldRechargePerTick);
-            s.Heat = Math.Max(0, s.Heat - s.Hull.HeatDissipationPerTick);
-            if (s.Overheated && s.Heat <= s.Hull.MaxHeat * 0.35) s.Overheated = false;
+            StepFlux(world, s, s.IsPlayerControlled ? playerInput : null);
+
+            // Recharge directional shields only while raised (not venting/overloaded)
+            if (s.ShieldsUp && !s.Venting && !s.IsOverloaded)
+            {
+                double halfShield = s.Hull.MaxShield * 0.5;
+                s.FrontShield = Math.Min(halfShield, s.FrontShield + s.Hull.ShieldRechargePerTick);
+                s.RearShield = Math.Min(halfShield, s.RearShield + s.Hull.ShieldRechargePerTick);
+            }
 
             if (s.IsPlayerControlled && playerInput != null)
                 StepPlayerShip(world, s, playerInput);
             else
                 StepAiShip(world, s);
+            CheckOverload(world, s);
+            SyncHeat(s);
 
             // Integrate inertial position
             double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
@@ -233,6 +238,102 @@ public static class CombatEngine
             OutcomeHash: hash);
     }
 
+    static void StartVent(CombatWorld world, CombatShip s)
+    {
+        s.Venting = true;
+        s.ShieldsUp = false;
+        world.VentsPerformed++;
+    }
+
+    static void CheckOverload(CombatWorld world, CombatShip s)
+    {
+        if (s.IsOverloaded || s.TotalFlux < s.Hull.MaxFlux) return;
+        s.OverloadTicks = 90;
+        s.ShieldsUp = false;
+        s.Venting = false;
+        world.OverloadsTriggered++;
+        world.Events.Add(new CombatEvent(world.Tick, "overload", $"{s.Name} overloaded at {Math.Round(s.TotalFlux, 1)}/{s.Hull.MaxFlux} flux."));
+        SyncHeat(s);
+    }
+
+    static void SyncHeat(CombatShip s)
+    {
+        s.Heat = s.Hull.MaxFlux > 0 ? (s.TotalFlux / s.Hull.MaxFlux) * s.Hull.MaxHeat : 0;
+        s.Overheated = s.IsOverloaded;
+    }
+
+    static bool HasCloseProjectile(CombatWorld world, CombatShip s, double range)
+    {
+        foreach (var pr in world.Projectiles)
+        {
+            if (!pr.Active || pr.Team == s.Team) continue;
+            double dx = pr.X - s.X, dy = pr.Y - s.Y;
+            if (dx * dx + dy * dy <= range * range) return true;
+        }
+        return false;
+    }
+
+    static void StepFlux(CombatWorld world, CombatShip s, PlayerFlightInput? playerInput)
+    {
+        // Player vent / shield toggle
+        if (playerInput != null)
+        {
+            if (playerInput.Vent && s.TotalFlux > 0 && !s.IsOverloaded && !s.Venting)
+                StartVent(world, s);
+            if (playerInput.ToggleShield && !s.Venting && !s.IsOverloaded)
+                s.ShieldsUp = !s.ShieldsUp;
+        }
+        else if (!s.IsPlayerControlled)
+        {
+            // AI flux management
+            if (!s.Venting && !s.IsOverloaded && s.TotalFlux >= 0.80 * s.Hull.MaxFlux)
+                StartVent(world, s);
+            else if (!s.Venting && !s.IsOverloaded && s.ShieldsUp && s.HardFlux >= 0.65 * s.Hull.MaxFlux && !HasCloseProjectile(world, s, 120))
+                s.ShieldsUp = false;
+            else if (!s.Venting && !s.IsOverloaded && !s.ShieldsUp && s.HardFlux < 0.30 * s.Hull.MaxFlux)
+                s.ShieldsUp = true;
+        }
+
+        if (s.IsOverloaded)
+        {
+            s.OverloadTicks--;
+            // Shields forced down; bleed both flux types at normal rate so recovery is possible.
+            double amount = s.Hull.FluxDissipation * CombatWorld.Dt;
+            double fromHard = Math.Min(s.HardFlux, amount);
+            s.HardFlux -= fromHard;
+            s.SoftFlux = Math.Max(0, s.SoftFlux - (amount - fromHard));
+            if (s.OverloadTicks <= 0)
+            {
+                s.OverloadTicks = 0;
+                s.ShieldsUp = true;
+            }
+            SyncHeat(s);
+            return;
+        }
+
+        if (s.Venting)
+        {
+            double amount = 2.0 * s.Hull.FluxDissipation * CombatWorld.Dt;
+            double fromHard = Math.Min(s.HardFlux, amount);
+            s.HardFlux -= fromHard;
+            s.SoftFlux = Math.Max(0, s.SoftFlux - (amount - fromHard));
+            if (s.TotalFlux <= 0)
+            {
+                s.Venting = false;
+                s.ShieldsUp = true;
+            }
+            SyncHeat(s);
+            return;
+        }
+
+        if (s.ShieldsUp) s.SoftFlux += s.Hull.ShieldUpkeep * CombatWorld.Dt;
+        double diss = s.Hull.FluxDissipation * CombatWorld.Dt;
+        s.SoftFlux = Math.Max(0, s.SoftFlux - diss);
+        if (!s.ShieldsUp) s.HardFlux = Math.Max(0, s.HardFlux - diss);
+        CheckOverload(world, s);
+        SyncHeat(s);
+    }
+
     static void StepPlayerShip(CombatWorld world, CombatShip s, PlayerFlightInput inp)
     {
         if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * CombatWorld.Dt;
@@ -240,8 +341,9 @@ public static class CombatEngine
         s.Thrusting = inp.Thrust;
         if (inp.Thrust)
         {
-            s.Vx += Math.Cos(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
-            s.Vy += Math.Sin(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
+            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0);
+            s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
+            s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }
         if (inp.Brake)
         {
@@ -331,6 +433,7 @@ public static class CombatEngine
 
     static void FireTurrets(CombatWorld world, CombatShip s, CombatShip? enemy, bool? manualPrimaryFire)
     {
+        if (s.Venting || s.IsOverloaded) return;
         double cos = Math.Cos(s.Angle), sin = Math.Sin(s.Angle);
         foreach (var turret in s.Turrets)
         {
@@ -347,11 +450,10 @@ public static class CombatEngine
                 {
                     double aim = Math.Atan2(missile.Y - wy, missile.X - wx);
                     turret.AimAngle = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
-                    if (turret.Cooldown == 0 && !s.Overheated)
+                    if (turret.Cooldown == 0 && !s.IsOverloaded)
                     {
                         turret.Cooldown = hp.CooldownTicks;
-                        s.Heat += hp.HeatCost;
-                        if (s.Heat >= s.Hull.MaxHeat) s.Overheated = true;
+                        s.SoftFlux += hp.Damage * 0.55;
                         missile.Active = false;
                         world.MissilesIntercepted++;
                         world.ShotsFired++;
@@ -369,7 +471,7 @@ public static class CombatEngine
             double clamped = ClampToTraverse(s.Angle + hp.NeutralAngle, targetAngle, hp.TraverseLimitRad);
             turret.AimAngle = clamped;
 
-            if (turret.Cooldown > 0 || s.Overheated) continue;
+            if (turret.Cooldown > 0 || s.IsOverloaded) continue;
 
             bool shouldFire = manualPrimaryFire.HasValue
                 ? (manualPrimaryFire.Value && hp.WeaponKind != "pd")
@@ -380,8 +482,7 @@ public static class CombatEngine
             if (!shouldFire) continue;
 
             turret.Cooldown = hp.CooldownTicks;
-            s.Heat += hp.HeatCost;
-            if (s.Heat >= s.Hull.MaxHeat) s.Overheated = true;
+            s.SoftFlux += hp.Damage * 0.55;
 
             int lifeTicks = Math.Max(8, (int)Math.Ceiling((hp.Range / hp.ProjectileSpeed) / CombatWorld.Dt));
             world.Projectiles.Add(new Projectile
@@ -458,17 +559,22 @@ public static class CombatEngine
         double ix = pr.X - ship.X, iy = pr.Y - ship.Y;
         bool hitsFront = (ix * fx + iy * fy) >= 0;
 
-        if (hitsFront)
+        if (ship.ShieldsUp && !ship.Venting && !ship.IsOverloaded)
         {
-            double absorbed = Math.Min(ship.FrontShield, dmg);
-            ship.FrontShield -= absorbed;
-            dmg -= absorbed;
-        }
-        else
-        {
-            double absorbed = Math.Min(ship.RearShield, dmg);
-            ship.RearShield -= absorbed;
-            dmg -= absorbed;
+            if (hitsFront)
+            {
+                double absorbed = Math.Min(ship.FrontShield, dmg);
+                ship.FrontShield -= absorbed;
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency;
+                dmg -= absorbed;
+            }
+            else
+            {
+                double absorbed = Math.Min(ship.RearShield, dmg);
+                ship.RearShield -= absorbed;
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency;
+                dmg -= absorbed;
+            }
         }
 
         if (dmg > 0 && ship.Armor > 0)
@@ -529,8 +635,9 @@ public static class CombatEngine
         if (thrust && Math.Abs(diff) < 1.35)
         {
             s.Thrusting = true;
-            s.Vx += Math.Cos(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
-            s.Vy += Math.Sin(s.Angle) * s.Hull.Accel * CombatWorld.Dt;
+            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0);
+            s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
+            s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }
     }
 
