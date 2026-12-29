@@ -53,6 +53,17 @@ public static class CombatEngine
         return ship;
     }
 
+    public static void ApplyHullModsToShip(CombatShip ship, IEnumerable<string> mods)
+    {
+        ship.InstalledHullMods.Clear();
+        ship.InstalledHullMods.AddRange(mods);
+        if (ship.InstalledHullMods.Contains("heavy_armor")) ship.Armor *= 1.35;
+    }
+
+    static bool HasHullMod(CombatShip s, string id) => s.InstalledHullMods.Contains(id);
+    static double ThrustMultiplier(CombatShip s) => (HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0) * (HasHullMod(s, "heavy_armor") ? 0.90 : 1.0);
+    static double TurnMultiplier(CombatShip s) => HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0;
+
     public static void SpawnPlayerEscorts(CombatWorld combat, EconomyWorld economy, CombatShip flagship)
     {
         var player = economy.Player;
@@ -523,18 +534,18 @@ public static class CombatEngine
     }
 
     static double EffectiveFluxDissipation(CombatShip s) =>
-        s.Hull.FluxDissipation * (1.0 + 0.10 * Math.Clamp(s.Skills.Shields, 0, 3));
+        s.Hull.FluxDissipation * (1.0 + 0.10 * Math.Clamp(s.Skills.Shields, 0, 3)) * (HasHullMod(s, "flux_distributor") ? 1.20 : 1.0);
 
     static void StepPlayerShip(CombatWorld world, CombatShip s, PlayerFlightInput inp)
     {
         if (inp.ActivateSystem) TryActivateSystem(world, s);
         double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
-        if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * helmFactor * CombatWorld.Dt;
-        if (inp.TurnRight) s.Angle += s.Hull.TurnRate * helmFactor * CombatWorld.Dt;
+        if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * CombatWorld.Dt;
+        if (inp.TurnRight) s.Angle += s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * CombatWorld.Dt;
         s.Thrusting = inp.Thrust;
         if (inp.Thrust)
         {
-            double accel = s.Hull.Accel * helmFactor * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }
@@ -780,14 +791,14 @@ public static class CombatEngine
             {
                 double absorbed = Math.Min(ship.FrontShield, shieldDmg);
                 ship.FrontShield -= absorbed;
-                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3));
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3)) * (HasHullMod(ship, "hardened_shields") ? 0.85 : 1.0);
                 dmg = Math.Max(0, shieldDmg - absorbed);
             }
             else
             {
                 double absorbed = Math.Min(ship.RearShield, shieldDmg);
                 ship.RearShield -= absorbed;
-                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3));
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3)) * (HasHullMod(ship, "hardened_shields") ? 0.85 : 1.0);
                 dmg = Math.Max(0, shieldDmg - absorbed);
             }
         }
@@ -848,12 +859,12 @@ public static class CombatEngine
     {
         double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
         double diff = WrapAngle(targetAngle - s.Angle);
-        double maxStep = s.Hull.TurnRate * helmFactor * CombatWorld.Dt;
+        double maxStep = s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * CombatWorld.Dt;
         s.Angle = WrapAngle(s.Angle + Math.Clamp(diff, -maxStep, maxStep));
         if (thrust && Math.Abs(diff) < 1.35)
         {
             s.Thrusting = true;
-            double accel = s.Hull.Accel * helmFactor * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }

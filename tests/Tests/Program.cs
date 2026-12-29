@@ -2436,4 +2436,61 @@ Test("Slice 21 combined stress: frontier piracy+events 1000 ticks seeds 42 and 1
     var a=Run(42); var b=Run(42);
     Assert(a.TotalDeliveries==b.TotalDeliveries && a.RaidsPrevented==b.RaidsPrevented && a.PiracyIncidents==b.PiracyIncidents && a.BlockadesCleared==b.BlockadesCleared && a.LastPiracySystemId==b.LastPiracySystemId && a.LastPiracyTick==b.LastPiracyTick,"deterministic replay of combined stress run");
 });
+Test("Slice 22 InstallHullMod consumes physical inputs, transfers credits, enforces cap/duplicates, expanded cargo",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. HullMod",startingCredits:4000);
+    var st=w.GetStation(p.DockedStationId!.Value);
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+10; w.Inventory.Founding[c]+=10; }
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits, ownerBefore=w.GetFirm(st.OwnerFirmId).Credits;
+    int mB=st.GetStock(Commodity.Metal), eB=st.GetStock(Commodity.Electronics);
+    long mC=w.Inventory.ConsumedByRecipe[Commodity.Metal], eC=w.Inventory.ConsumedByRecipe[Commodity.Electronics];
+    var ok=PlayerActions.InstallHullMod(w,"hardened_shields"); Assert(ok.Ok,ok.Message);
+    Assert(p.InstalledHullMods.SequenceEqual(new[]{"hardened_shields"}),"mod installed");
+    Assert(st.GetStock(Commodity.Metal)==mB-2 && st.GetStock(Commodity.Electronics)==eB-2,"station stock consumed exactly");
+    Assert(w.Inventory.ConsumedByRecipe[Commodity.Metal]==mC+2 && w.Inventory.ConsumedByRecipe[Commodity.Electronics]==eC+2,"consumption booked exactly");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore-250 && w.GetFirm(st.OwnerFirmId).Credits==ownerBefore+250,"250 cr transferred to station owner");
+    Assert(w.Events.Any(e=>e.Kind=="player_hullmod_installed"),"install event logged");
+    Assert(!PlayerActions.InstallHullMod(w,"hardened_shields").Ok,"duplicate rejected");
+    Assert(!PlayerActions.InstallHullMod(w,"no_such_mod").Ok,"unknown mod rejected");
+    Assert(PlayerActions.InstallHullMod(w,"flux_distributor").Ok,"second mod installed");
+    Assert(PlayerActions.InstallHullMod(w,"auxiliary_thrusters").Ok,"third mod installed");
+    Assert(!PlayerActions.InstallHullMod(w,"expanded_cargo_holds").Ok,"fourth mod rejected by cap");
+    Assert(p.InstalledHullMods.Count==3,"cap enforced at 3");
+    EconomyChecks.Reconcile(w);
+    PlayerActions.Undock(w); Assert(!PlayerActions.InstallHullMod(w,"heavy_armor").Ok,"undocked rejected");
+    var w2=Scenarios.MinimalCycle(42); var p2=PlayerActions.EnablePlayer(w2,"Capt. Cargo",startingCredits:4000);
+    var st2=w2.GetStation(p2.DockedStationId!.Value); foreach(var c in new[]{Commodity.Metal,Commodity.HullParts}){ st2.Capacity[c]=200; st2.Stock[c]=st2.GetStock(c)+10; w2.Inventory.Founding[c]+=10; }
+    int capBefore=p2.CargoCapacity; Assert(PlayerActions.InstallHullMod(w2,"expanded_cargo_holds").Ok,"expanded cargo installed");
+    Assert(p2.CargoCapacity==capBefore+10,"expanded_cargo_holds +10 CargoCapacity");
+    EconomyChecks.Reconcile(w2);
+});
+Test("Slice 22 combat hull mods alter shields, armor, dissipation and thrust vs unmodded baseline",()=>{
+    CombatWorld MakeHit(string? mod){ var w=new CombatWorld{ScenarioName="hullmod",Mode=CombatMode.Arena,Seed=7,RngState=7}; var d=CombatEngine.SpawnShip(w,"Defender",0,"patrol_frigate",0,0,0,FleetOrder.Hold); if(mod!=null) CombatEngine.ApplyHullModsToShip(d,new[]{mod}); d.FrontShield=d.Hull.MaxShield*0.5; d.RearShield=d.Hull.MaxShield*0.5; w.Projectiles.Add(new Projectile{Id=w.NextProjectileId++,Team=1,SourceShipId=99,X=-20,Y=0,Vx=600,Vy=0,Damage=22,DamageType=DamageType.Energy,Radius=2.8,RemainingTicks=10,Active=true}); return w; }
+    var bw=MakeHit(null); CombatEngine.Step(bw); var bd=bw.Ships[0];
+    var hw=MakeHit("hardened_shields"); CombatEngine.Step(hw); var hd=hw.Ships[0];
+    Assert(Math.Abs(bd.HardFlux-22)<1e-9 && Math.Abs(hd.HardFlux-22*0.85)<1e-9,$"hardened_shields hard flux 0.85x ({hd.HardFlux} vs {bd.HardFlux})");
+    CombatWorld MakeArmor(string? mod){ var w=new CombatWorld{ScenarioName="armor",Mode=CombatMode.Arena,Seed=7,RngState=7}; var d=CombatEngine.SpawnShip(w,"Defender",0,"patrol_frigate",0,0,0,FleetOrder.Hold); if(mod!=null) CombatEngine.ApplyHullModsToShip(d,new[]{mod}); return w; }
+    var plain=MakeArmor(null).Ships[0]; var armored=MakeArmor("heavy_armor").Ships[0];
+    Assert(Math.Abs(plain.Armor-plain.Hull.MaxArmor)<1e-9 && Math.Abs(armored.Armor-plain.Hull.MaxArmor*1.35)<1e-9,"heavy_armor +35% starting Armor");
+    Assert(armored.InstalledHullMods.SequenceEqual(new[]{"heavy_armor"}),"ApplyHullModsToShip copies mods");
+    CombatWorld MakeDiss(string? mod){ var w=new CombatWorld{ScenarioName="diss",Mode=CombatMode.Arena,Seed=7,RngState=7}; var d=CombatEngine.SpawnShip(w,"Defender",0,"patrol_frigate",0,0,0,FleetOrder.Hold); if(mod!=null) CombatEngine.ApplyHullModsToShip(d,new[]{mod}); d.ShieldsUp=false; d.SoftFlux=100; d.HardFlux=100; return w; }
+    var d0=MakeDiss(null); CombatEngine.Step(d0); var d1=MakeDiss("flux_distributor"); CombatEngine.Step(d1);
+    Assert(d1.Ships[0].TotalFlux < d0.Ships[0].TotalFlux - 0.1,$"flux_distributor dissipates faster ({d1.Ships[0].TotalFlux} < {d0.Ships[0].TotalFlux})");
+    CombatWorld MakeMove(string? mod){ var w=new CombatWorld{ScenarioName="move",Mode=CombatMode.Arena,Seed=7,RngState=7}; var p=CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true); if(mod!=null) CombatEngine.ApplyHullModsToShip(p,new[]{mod}); return w; }
+    var m0=MakeMove(null); CombatEngine.Step(m0,new PlayerFlightInput(true,false,true,false,false));
+    var mAux=MakeMove("auxiliary_thrusters"); CombatEngine.Step(mAux,new PlayerFlightInput(true,false,true,false,false));
+    Assert(mAux.Ships[0].Vx > m0.Ships[0].Vx*1.1 && Math.Abs(mAux.Ships[0].Angle) > Math.Abs(m0.Ships[0].Angle)*1.1,$"auxiliary_thrusters +20% thrust/turn ({mAux.Ships[0].Vx} vs {m0.Ships[0].Vx})");
+    var mHeavy=MakeMove("heavy_armor"); CombatEngine.Step(mHeavy,new PlayerFlightInput(true,false,false,false,false));
+    Assert(mHeavy.Ships[0].Vx < m0.Ships[0].Vx*0.95,$"heavy_armor -10% thrust ({mHeavy.Ships[0].Vx} < {m0.Ships[0].Vx})");
+    var empty=MakeMove(null); CombatEngine.ApplyHullModsToShip(empty.Ships[0],Array.Empty<string>()); Assert(empty.Ships[0].InstalledHullMods.Count==0 && Math.Abs(empty.Ships[0].Armor-empty.Ships[0].Hull.MaxArmor)<1e-9,"unmodded ship unchanged");
+});
+Test("Slice 22 WorldSave and Campaign round-trip preserve InstalledHullMods; StartEncounter applies them",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); var p=PlayerActions.EnablePlayer(aw.Economy,"Capt. Mods",startingCredits:4000);
+    p.InstalledHullMods.AddRange(new[]{"hardened_shields","heavy_armor"}); p.CargoCapacity=26;
+    string path=TempFile(); try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy.Player!; Assert(re.InstalledHullMods.SequenceEqual(new[]{"hardened_shields","heavy_armor"}) && re.CargoCapacity==26,"WorldSave preserves InstalledHullMods deterministically"); } finally { if(File.Exists(path)) File.Delete(path); }
+    var camp=CampaignEngine.StartNew(seed:42,systems:15); var cp=camp.World.Economy.Player!; cp.InstalledHullMods.AddRange(new[]{"hardened_shields","heavy_armor"});
+    var battle=CampaignEngine.StartEncounter(camp,"hull mod check",raiderCount:1); var flagship=battle.Ships.First(s=>s.IsPlayerControlled);
+    Assert(flagship.InstalledHullMods.SequenceEqual(new[]{"hardened_shields","heavy_armor"}),"StartEncounter copies hull mods");
+    Assert(Math.Abs(flagship.Armor-flagship.Hull.MaxArmor*1.35)<1e-9,"StartEncounter scales heavy_armor Armor");
+    string cpath=TempFile(); try{ CampaignEngine.Save(camp,cpath); var lp=CampaignEngine.Load(cpath).World.Economy.Player!; Assert(lp.InstalledHullMods.SequenceEqual(new[]{"hardened_shields","heavy_armor"}),"Campaign preserves InstalledHullMods"); } finally { if(File.Exists(cpath)) File.Delete(cpath); }
+});
 Console.WriteLine($"{passed} tests passed");

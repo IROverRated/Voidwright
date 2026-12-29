@@ -80,6 +80,7 @@ public sealed class CombatShip
     public int? EscortTargetId { get; set; }
     public OfficerSkills Skills { get; init; } = new();
     public bool IsPlayerControlled { get; set; }
+    public List<string> InstalledHullMods { get; } = new();
     public bool Thrusting { get; set; }
     public int SystemActiveTicks { get; set; }
     public int SystemCooldownRemaining { get; set; }

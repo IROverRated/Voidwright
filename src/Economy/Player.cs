@@ -2,6 +2,21 @@ namespace Voidwright.Economy;
 
 public sealed record RefitUpgrade(string Slot, int Tier, string Name, int Cost, string Summary);
 
+public sealed record HullModSpec(string Id, string Name, int MetalCost, int HullPartsCost, int ElectronicsCost, long CreditCost, string Summary);
+
+public static class HullModCatalog
+{
+    public static readonly HullModSpec[] All =
+    [
+        new("hardened_shields", "Hardened Shields", 2, 0, 2, 250, "-15% shield hard flux efficiency"),
+        new("heavy_armor", "Heavy Armor", 4, 2, 0, 250, "+35% starting Armor, -10% thrust"),
+        new("flux_distributor", "Flux Distributor", 2, 0, 3, 300, "+20% flux dissipation"),
+        new("auxiliary_thrusters", "Auxiliary Thrusters", 2, 2, 0, 200, "+20% thrust and turn rate"),
+        new("expanded_cargo_holds", "Expanded Cargo Holds", 3, 2, 0, 200, "+10 CargoCapacity")
+    ];
+    public static HullModSpec? TryGet(string? id) => All.FirstOrDefault(m => m.Id == id);
+}
+
 public sealed class PlayerJob
 {
     public int Id { get; init; }
@@ -51,6 +66,7 @@ public sealed class PlayerShip
     public int JumpsCompleted { get; set; }
     public Dictionary<int, int> FactionStanding { get; } = new();
     public List<PlayerEscortShip> Escorts { get; } = new();
+    public List<string> InstalledHullMods { get; } = new();
     public int CombatXp { get; set; }
     public int GunnerySkill { get; set; }
     public int ShieldsSkill { get; set; }
@@ -385,6 +401,36 @@ public static class PlayerActions
         p.AddLog(world.Tick, $"Bought escort {escort.Name} ({hullId}) at {st.Name} for 600 cr.");
         world.Events.Add(new SimEvent(world.Tick, "player_bought_escort", $"{p.ShipName} bought escort {escort.Name} ({hullId}) at {st.Name} for 600 cr."));
         return (true, $"Bought escort {escort.Name} ({hullId}) for 600 cr.");
+    }
+
+    public static (bool Ok, string Message) InstallHullMod(EconomyWorld world, string modId)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        var spec = HullModCatalog.TryGet(modId);
+        if (spec == null) return (false, $"Unknown hull mod '{modId}'.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to install hull mods.");
+        if (p.InstalledHullMods.Contains(spec.Id)) return (false, $"Hull mod '{spec.Id}' is already installed.");
+        if (p.InstalledHullMods.Count >= 3) return (false, "Maximum of 3 hull mods installed.");
+        var st = world.GetStation(p.DockedStationId.Value);
+        if (st.AvailableToSell(Commodity.Metal) < spec.MetalCost) return (false, $"{st.Name} has insufficient Metal for {spec.Name}.");
+        if (st.AvailableToSell(Commodity.HullParts) < spec.HullPartsCost) return (false, $"{st.Name} has insufficient HullParts for {spec.Name}.");
+        if (st.AvailableToSell(Commodity.Electronics) < spec.ElectronicsCost) return (false, $"{st.Name} has insufficient Electronics for {spec.Name}.");
+        var playerFirm = world.GetFirm(p.FirmId);
+        if (playerFirm.Credits < spec.CreditCost) return (false, $"Need {spec.CreditCost} cr for {spec.Name} (have {playerFirm.Credits} cr).");
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, spec.CreditCost, "player_install_hullmod"))
+            return (false, "Credit transfer failed.");
+        st.Stock[Commodity.Metal] = st.GetStock(Commodity.Metal) - spec.MetalCost;
+        st.Stock[Commodity.HullParts] = st.GetStock(Commodity.HullParts) - spec.HullPartsCost;
+        st.Stock[Commodity.Electronics] = st.GetStock(Commodity.Electronics) - spec.ElectronicsCost;
+        world.Inventory.ConsumedByRecipe[Commodity.Metal] += spec.MetalCost;
+        world.Inventory.ConsumedByRecipe[Commodity.HullParts] += spec.HullPartsCost;
+        world.Inventory.ConsumedByRecipe[Commodity.Electronics] += spec.ElectronicsCost;
+        p.InstalledHullMods.Add(spec.Id);
+        if (spec.Id == "expanded_cargo_holds") p.CargoCapacity += 10;
+        p.AddLog(world.Tick, $"Installed hull mod {spec.Name} at {st.Name} (-{spec.CreditCost} cr).");
+        world.Events.Add(new SimEvent(world.Tick, "player_hullmod_installed", $"{p.ShipName} installed hull mod {spec.Id} ({spec.Name}) at {st.Name} for {spec.CreditCost} cr."));
+        return (true, $"Installed {spec.Name}.");
     }
 
     public static (bool Ok, string Message) AcceptCommission(EconomyWorld world, int factionId)

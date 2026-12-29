@@ -190,6 +190,7 @@ public static class CampaignEngine
         flagship.Skills.Gunnery = Math.Clamp(p.GunnerySkill, 0, 3);
         flagship.Skills.Shields = Math.Clamp(p.ShieldsSkill, 0, 3);
         flagship.Skills.Helm = Math.Clamp(p.HelmSkill, 0, 3);
+        CombatEngine.ApplyHullModsToShip(flagship, p.InstalledHullMods);
         if (p.Escorts.Count > 0) CombatEngine.SpawnPlayerEscorts(battle, econ, flagship);
 
         // Local friendly patrol escort if any delegated fleet is nearby
