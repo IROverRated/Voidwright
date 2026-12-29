@@ -95,6 +95,15 @@ public static class EconomyReporting
                 world.EmbargoBlockedContracts,
                 world.DiplomaticEventsCount
             },
+            Patrols = new
+            {
+                ActivePatrols = world.Patrols.Count,
+                world.PatrolsBuilt,
+                world.RaidsPrevented,
+                world.BlockadesCleared,
+                world.PiracyIncidents,
+                world.PiracyRate
+            },
             Shipyard = new
             {
                 world.ShipsBuilt,

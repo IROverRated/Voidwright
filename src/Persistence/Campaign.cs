@@ -369,7 +369,12 @@ public static class CampaignEngine
             EmbargoBlockedContracts = oldEcon.EmbargoBlockedContracts,
             DiplomaticEventsCount = oldEcon.DiplomaticEventsCount,
             FuelUnitsPerDistance = oldEcon.FuelUnitsPerDistance,
-            QuoteMaxAgeTicks = oldEcon.QuoteMaxAgeTicks
+            QuoteMaxAgeTicks = oldEcon.QuoteMaxAgeTicks,
+            PatrolsBuilt = oldEcon.PatrolsBuilt,
+            RaidsPrevented = oldEcon.RaidsPrevented,
+            BlockadesCleared = oldEcon.BlockadesCleared,
+            PiracyIncidents = oldEcon.PiracyIncidents,
+            PiracyRate = oldEcon.PiracyRate
         };
         if (oldEcon.Factions != null) econ.Factions.AddRange(oldEcon.Factions);
         if (oldEcon.FactionRelations != null) econ.FactionRelations.AddRange(oldEcon.FactionRelations);
@@ -377,6 +382,7 @@ public static class CampaignEngine
         econ.Stations.AddRange(oldEcon.Stations);
         econ.Haulers.AddRange(oldEcon.Haulers);
         econ.Miners.AddRange(oldEcon.Miners);
+        if (oldEcon.Patrols != null) econ.Patrols.AddRange(oldEcon.Patrols);
         econ.Reserves.AddRange(oldEcon.Reserves);
         econ.Disruptions.AddRange(oldEcon.Disruptions);
         econ.MoneyLedger.AddRange(oldEcon.MoneyLedger);

@@ -78,6 +78,11 @@ public static class WorldSave
             EmbargoBlockedContracts = envelope.World.Economy.EmbargoBlockedContracts,
             DiplomaticEventsCount = envelope.World.Economy.DiplomaticEventsCount,
             AttritionRate = envelope.World.Economy.AttritionRate,
+            PatrolsBuilt = envelope.World.Economy.PatrolsBuilt,
+            RaidsPrevented = envelope.World.Economy.RaidsPrevented,
+            BlockadesCleared = envelope.World.Economy.BlockadesCleared,
+            PiracyIncidents = envelope.World.Economy.PiracyIncidents,
+            PiracyRate = envelope.World.Economy.PiracyRate,
             FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks
         };
@@ -91,6 +96,7 @@ public static class WorldSave
         reloadedEcon.Haulers.AddRange(envelope.World.Economy.Haulers);
         reloadedEcon.HaulerPools.AddRange(envelope.World.Economy.HaulerPools);
         reloadedEcon.Miners.AddRange(envelope.World.Economy.Miners);
+        if (envelope.World.Economy.Patrols != null) reloadedEcon.Patrols.AddRange(envelope.World.Economy.Patrols);
         reloadedEcon.Reserves.AddRange(envelope.World.Economy.Reserves);
         foreach (var r in reloadedEcon.Reserves) reloadedEcon.ReserveIndex[(r.SystemId, r.Commodity)] = r;
         if (envelope.World.Economy.ProcurementOrders != null)

@@ -1578,4 +1578,83 @@ Test("Slice 5 diplomacy state round-trips through WorldSave deterministically",(
         Assert(re.LaborPoolCredits==econ.LaborPoolCredits && re.TotalDeliveries==econ.TotalDeliveries,"deterministic continuation after diplomacy round-trip");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 6 shipyard builds patrol consuming inputs, transferring fuel and paying LaborPool",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var yard=w.Stations.First(s=>s.Role=="shipyard");
+    var firm=w.GetFirm(yard.OwnerFirmId); long poolBefore=w.LaborPoolCredits;
+    int m0=yard.GetStock(Commodity.Metal), h0=yard.GetStock(Commodity.HullParts), e0=yard.GetStock(Commodity.Electronics), f0=yard.GetStock(Commodity.Fuel);
+    Assert(Simulator.TryBuildPatrol(w,yard),"stocked shipyard should build patrol");
+    Assert(w.Patrols.Count==1 && w.PatrolsBuilt==1,"patrol spawned and counted");
+    var p=w.Patrols[0]; Assert(p.Fuel==Simulator.PatrolFuel && p.HomeSystemId==yard.SystemId && p.OwnerFirmId==yard.OwnerFirmId,"patrol fuel/home/owner");
+    Assert(yard.GetStock(Commodity.Metal)==m0-Simulator.PatrolMetal && yard.GetStock(Commodity.HullParts)==h0-Simulator.PatrolHullParts && yard.GetStock(Commodity.Electronics)==e0-Simulator.PatrolElectronics && yard.GetStock(Commodity.Fuel)==f0-Simulator.PatrolFuel,"inputs and fuel transferred exactly");
+    Assert(w.Inventory.ConsumedByRecipe[Commodity.Metal]==Simulator.PatrolMetal && w.Inventory.ConsumedByRecipe[Commodity.HullParts]==Simulator.PatrolHullParts && w.Inventory.ConsumedByRecipe[Commodity.Electronics]==Simulator.PatrolElectronics,"consumed inputs booked");
+    Assert(w.LaborPoolCredits==poolBefore+Simulator.PatrolCreditCost,"build fee paid to LaborPool");
+    Assert(w.Events.Any(e=>e.Kind=="patrol_built"),"patrol_built logged");
+    EconomyChecks.Reconcile(w);
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics,Commodity.Fuel}){
+        var w2=Scenarios.Create("frontier",42,30); var y2=w2.Stations.First(s=>s.Role=="shipyard");
+        w2.Inventory.Founding[c]-=y2.GetStock(c); y2.Stock[c]=0;
+        Assert(!Simulator.TryBuildPatrol(w2,y2),$"missing {c} should block patrol build"); Assert(w2.Patrols.Count==0,"blocked build adds no patrol"); EconomyChecks.Reconcile(w2);
+    }
+    Simulator.Run(w,5,verifyEveryTick:true); // patrol wages/movement conserve every tick
+});
+Test("Slice 6 patrol suppresses piracy on patrolled lane, unpatrolled lane loses conserved cargo",()=>{
+    // Patrolled: patrol at endpoint, PiracyRate=1 forces a roll on any crossing.
+    var w=Scenarios.Create("frontier",42,30); w.PiracyRate=1.0;
+    var h=w.Haulers[0]; var src=w.Stations.First(s=>s.GetStock(Commodity.Metal)>=7 && s.GetCapacity(Commodity.Metal)>=7); src.Stock[Commodity.Metal]-=7;
+    h.CargoKind=Commodity.Metal; h.CargoQty=7; h.CurrentSystemId=src.SystemId;
+    var guard=new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=h.OwnerFirmId,FactionId=1,HomeSystemId=src.SystemId,CurrentSystemId=src.SystemId,TargetSystemId=src.SystemId,Fuel=20,FuelCapacity=60,WagePerTick=2};
+    w.Inventory.Founding[Commodity.Fuel]+=20; w.Patrols.Add(guard);
+    // Drive a lane crossing via a contract to a neighbouring system.
+    var lane=w.Map.Lanes.First(l=>l.A==src.SystemId||l.B==src.SystemId); int destSys=lane.A==src.SystemId?lane.B:lane.A;
+    var dst=w.Stations.FirstOrDefault(s=>s.SystemId==destSys && s.AvailableSpace(Commodity.Metal)>=7) ?? w.Stations.First(s=>s.AvailableSpace(Commodity.Metal)>=7);
+    dst.ReservedIn[Commodity.Metal]=dst.GetReservedIn(Commodity.Metal)+7; h.ActiveContract=new TradeContract{SourceStationId=src.Id,DestStationId=dst.Id,Commodity=Commodity.Metal,Quantity=7,Route=[src.SystemId,destSys],RouteStep=0,PickedUp=true,CreatedTick=w.Tick};
+    h.State=HaulerState.HeadingToDropoff;
+    for(int i=0;i<10 && w.RaidsPrevented==0;i++){ guard.CurrentSystemId=src.SystemId; guard.TargetSystemId=src.SystemId; Simulator.Step(w); EconomyChecks.Reconcile(w); } // hauler crosses; patrol at endpoint prevents raid
+    Assert(w.RaidsPrevented>=1 && w.Patrols[0].RaidsPrevented>=1,"patrol should prevent raid");
+    Assert(w.PiracyIncidents==0,"no piracy incident when patrolled");
+    Assert(w.Events.Any(e=>e.Kind=="patrol_prevented_raid"),"prevention logged");
+    EconomyChecks.Reconcile(w);
+    // Unpatrolled: same setup, no patrol -> cargo destroyed, escrow released.
+    var w2=Scenarios.Create("frontier",42,30); w2.PiracyRate=1.0;
+    var h2=w2.Haulers[0]; var src2=w2.Stations.First(s=>s.GetStock(Commodity.Metal)>=7 && s.GetCapacity(Commodity.Metal)>=7); src2.Stock[Commodity.Metal]-=7;
+    h2.CargoKind=Commodity.Metal; h2.CargoQty=7; h2.CurrentSystemId=src2.SystemId;
+    var lane2=w2.Map.Lanes.First(l=>l.A==src2.SystemId||l.B==src2.SystemId); int dest2=lane2.A==src2.SystemId?lane2.B:lane2.A;
+    var dst2=w2.Stations.FirstOrDefault(s=>s.SystemId==dest2 && s.AvailableSpace(Commodity.Metal)>=7) ?? w2.Stations.First(s=>s.AvailableSpace(Commodity.Metal)>=7);
+    dst2.ReservedIn[Commodity.Metal]=dst2.GetReservedIn(Commodity.Metal)+7; h2.ActiveContract=new TradeContract{SourceStationId=src2.Id,DestStationId=dst2.Id,Commodity=Commodity.Metal,Quantity=7,Route=[src2.SystemId,dest2],RouteStep=0,PickedUp=true,CreatedTick=w2.Tick};
+    h2.State=HaulerState.HeadingToDropoff;
+    long destroyedBefore=w2.Inventory.DestroyedInTransit[Commodity.Metal];
+    for(int i=0;i<10 && w2.PiracyIncidents==0;i++) Simulator.Step(w2);
+    Assert(w2.PiracyIncidents>=1,"unpatrolled lane should suffer piracy");
+    Assert(w2.Inventory.DestroyedInTransit[Commodity.Metal]>destroyedBefore,"cargo loss booked to DestroyedInTransit");
+    EconomyChecks.Reconcile(w2);
+});
+Test("Slice 6 patrol clears active route blockade deterministically",()=>{
+    var w=Scenarios.Create("frontier",42,30);
+    var lane=w.Map.Lanes[0];
+    Simulator.AddDisruption(w,lane.A,lane.B,w.Tick+1,null,"test blockade");
+    w.Inventory.Founding[Commodity.Fuel]+=20; w.Patrols.Add(new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=w.Firms[0].Id,FactionId=1,HomeSystemId=lane.A,CurrentSystemId=lane.A,TargetSystemId=lane.A,Fuel=20,FuelCapacity=60,WagePerTick=2});
+    w.Tick++; Simulator.StepPatrols(w);
+    Assert(w.BlockadesCleared==1 && w.Patrols[0].BlockadesCleared==1,"patrol should clear blockade");
+    Assert(!Pathfinding.IsLaneDisrupted(w,lane.A,lane.B),"lane should be reopened");
+    Assert(w.Events.Any(e=>e.Kind=="patrol_cleared_blockade"),"clearance logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 6 patrol telemetry and WorldSave round-trip preserve patrols, fuel and counters",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,10,verifyEveryTick:true);
+    var econ=aw.Economy; var yard=econ.Stations.FirstOrDefault(s=>s.Role=="shipyard");
+    if(yard!=null) Simulator.TryBuildPatrol(econ,yard);
+    if(econ.Patrols.Count==0){ econ.Inventory.Founding[Commodity.Fuel]+=17; econ.Patrols.Add(new PatrolShip{Id=0,Name="PAT-0",OwnerFirmId=econ.Firms[0].Id,FactionId=1,HomeSystemId=0,CurrentSystemId=0,TargetSystemId=0,Fuel=17,FuelCapacity=60,WagePerTick=2,PatrolsCompleted=3,RaidsPrevented=2,BlockadesCleared=1}); }
+    econ.PatrolsBuilt=2; econ.RaidsPrevented=2; econ.BlockadesCleared=1; econ.PiracyIncidents=4; econ.PiracyRate=0.25;
+    var report=EconomyReporting.BuildReport(econ,10,true); string json=JsonSerializer.Serialize(report);
+    using var doc=JsonDocument.Parse(json);
+    Assert(doc.RootElement.TryGetProperty("Patrols",out var pat),"report includes Patrols");
+    Assert(pat.GetProperty("ActivePatrols").GetInt32()==econ.Patrols.Count && pat.GetProperty("PatrolsBuilt").GetInt32()==2 && pat.GetProperty("PiracyIncidents").GetInt32()==4,"patrol telemetry matches");
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path); var reloaded=WorldSave.Load(path); var re=reloaded.Economy;
+        Assert(re.Patrols.Count==econ.Patrols.Count && re.Patrols[0].Fuel==econ.Patrols[0].Fuel && re.Patrols[0].Name==econ.Patrols[0].Name,"patrol ships and fuel round-trip");
+        Assert(re.PatrolsBuilt==2 && re.RaidsPrevented==2 && re.BlockadesCleared==1 && re.PiracyIncidents==4 && re.PiracyRate==0.25,"patrol counters and rate round-trip");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

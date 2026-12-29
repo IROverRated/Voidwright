@@ -92,6 +92,12 @@ public static class EconomyChecks
                 if (m.CargoKind == com) onHand += m.CargoQty;
                 if (com == Commodity.Fuel) onHand += m.Fuel;
             }
+            foreach (var p in world.Patrols)
+            {
+                if (p.Fuel < 0 || p.Fuel > p.FuelCapacity)
+                    throw new InvalidDataException($"Invalid fuel on {p.Name}: {p.Fuel}/{p.FuelCapacity}.");
+                if (com == Commodity.Fuel) onHand += p.Fuel;
+            }
             if (world.Player != null)
             {
                 int pQty = world.Player.GetCargo(com);

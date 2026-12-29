@@ -164,6 +164,7 @@ public static class Simulator
         StepHaulers(world);
         StepMiners(world);
         StepShipyards(world);
+        StepPatrols(world);
         StepAttrition(world);
 
         // 5. Update insolvency status: 50 consecutive ticks at 0 credits
@@ -510,15 +511,56 @@ public static class Simulator
         return true;
     }
 
+    public const int PatrolMetal = 4;
+    public const int PatrolHullParts = 3;
+    public const int PatrolElectronics = 2;
+    public const int PatrolFuel = 20;
+    public const long PatrolCreditCost = 400;
+    public const long PatrolMinCredits = 600;
+    public const int PatrolCapPerShipyard = 2;
+
+    public static bool TryBuildPatrol(EconomyWorld world, Station shipyard)
+    {
+        if (shipyard.Role != "shipyard") return false;
+        var owner = world.GetFirm(shipyard.OwnerFirmId);
+        if (owner.Bankrupt) return false;
+        if (AvailableCash(world, shipyard.OwnerFirmId) < PatrolMinCredits) return false;
+        int existing = world.Patrols.Count(p => p.HomeSystemId == shipyard.SystemId && p.OwnerFirmId == shipyard.OwnerFirmId);
+        if (existing >= PatrolCapPerShipyard) return false;
+        if (shipyard.AvailableToSell(Commodity.Metal) < PatrolMetal) return false;
+        if (shipyard.AvailableToSell(Commodity.HullParts) < PatrolHullParts) return false;
+        if (shipyard.AvailableToSell(Commodity.Electronics) < PatrolElectronics) return false;
+        if (shipyard.AvailableToSell(Commodity.Fuel) < PatrolFuel) return false;
+        if (!TryTransfer(world, shipyard.OwnerFirmId, EconomyWorld.LaborPoolAccountId, PatrolCreditCost, $"{shipyard.Name} patrol construction", isWage: true)) return false;
+        shipyard.Stock[Commodity.Metal] = shipyard.GetStock(Commodity.Metal) - PatrolMetal;
+        shipyard.Stock[Commodity.HullParts] = shipyard.GetStock(Commodity.HullParts) - PatrolHullParts;
+        shipyard.Stock[Commodity.Electronics] = shipyard.GetStock(Commodity.Electronics) - PatrolElectronics;
+        world.Inventory.ConsumedByRecipe[Commodity.Metal] += PatrolMetal;
+        world.Inventory.ConsumedByRecipe[Commodity.HullParts] += PatrolHullParts;
+        world.Inventory.ConsumedByRecipe[Commodity.Electronics] += PatrolElectronics;
+        // Physical fuel transfer into the patrol tank (not consumed).
+        shipyard.Stock[Commodity.Fuel] = shipyard.GetStock(Commodity.Fuel) - PatrolFuel;
+        int nextId = world.Patrols.Count == 0 ? 0 : world.Patrols.Max(p => p.Id) + 1;
+        var patrol = new PatrolShip
+        {
+            Id = nextId, Name = $"PAT-{nextId}", OwnerFirmId = shipyard.OwnerFirmId,
+            FactionId = owner.FactionId, HomeSystemId = shipyard.SystemId,
+            CurrentSystemId = shipyard.SystemId, TargetSystemId = shipyard.SystemId,
+            Fuel = PatrolFuel, FuelCapacity = 60, Speed = 25.0, WagePerTick = 2
+        };
+        world.Patrols.Add(patrol);
+        world.PatrolsBuilt++;
+        world.Events.Add(new SimEvent(world.Tick, "patrol_built", $"{shipyard.Name} launched {patrol.Name} (patrol corvette)."));
+        return true;
+    }
+
     static void StepShipyards(EconomyWorld world)
     {
-        if (world.ShipyardDemand <= 0) return;
         foreach (var st in world.Stations.OrderBy(s => s.Id))
         {
-            if (world.ShipyardDemand <= 0) break;
             if (st.Role != "shipyard") continue;
-            // Up to 2 launches per yard per tick: one-per-tick left a
-            // replacement backlog when attrition hit several ships.
+            if (world.PiracyRate > 0) TryBuildPatrol(world, st);
+            if (world.ShipyardDemand <= 0) continue;
             for (int launch = 0; launch < 2 && world.ShipyardDemand > 0; launch++)
             {
                 if (!TryBuildHauler(world, st)) break;
@@ -526,6 +568,101 @@ public static class Simulator
                 world.ShipyardCycles++;
             }
         }
+    }
+
+    public static void StepPatrols(EconomyWorld world)
+    {
+        foreach (var patrol in world.Patrols.OrderBy(p => p.Id).ToArray())
+        {
+            var owner = world.GetFirm(patrol.OwnerFirmId);
+            if (!owner.Bankrupt)
+                TryTransfer(world, patrol.OwnerFirmId, EconomyWorld.LaborPoolAccountId, patrol.WagePerTick, $"{patrol.Name} crew wages", isWage: true);
+            if (patrol.Fuel < 10) TryRefuelPatrol(world, patrol);
+            ClearBlockadesAt(world, patrol);
+            if (owner.Bankrupt || patrol.Fuel <= 0) continue;
+            if (patrol.CurrentSystemId == patrol.TargetSystemId)
+            {
+                var neighbors = AdjacentSystems(world, patrol.CurrentSystemId);
+                if (neighbors.Count == 0) continue;
+                uint h = (uint)(world.Seed * 374761393 + world.Tick * 668265263 + patrol.Id * 974634211);
+                h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+                patrol.TargetSystemId = neighbors[(int)(h % (uint)neighbors.Count)];
+            }
+            if (patrol.TargetSystemId == patrol.CurrentSystemId || !IsAdjacent(world, patrol.CurrentSystemId, patrol.TargetSystemId)) continue;
+            patrol.Fuel--;
+            world.Inventory.ConsumedByDemand[Commodity.Fuel] += 1;
+            patrol.CurrentSystemId = patrol.TargetSystemId;
+            patrol.LegProgress = 0;
+            patrol.PatrolsCompleted++;
+            ClearBlockadesAt(world, patrol);
+        }
+    }
+
+    static List<int> AdjacentSystems(EconomyWorld world, int systemId)
+    {
+        var set = new SortedSet<int>();
+        foreach (var lane in world.Map.Lanes)
+        {
+            if (lane.A == systemId) set.Add(lane.B);
+            else if (lane.B == systemId) set.Add(lane.A);
+        }
+        return set.ToList();
+    }
+
+    static bool IsAdjacent(EconomyWorld world, int a, int b) => world.Map.Lanes.Any(l => (l.A == a && l.B == b) || (l.A == b && l.B == a));
+
+    static void TryRefuelPatrol(EconomyWorld world, PatrolShip patrol)
+    {
+        int needed = patrol.FuelCapacity - patrol.Fuel;
+        if (needed <= 0) return;
+        var depot = world.Stations.Where(st => st.SystemId == patrol.CurrentSystemId && st.AvailableToSell(Commodity.Fuel) > 0).OrderBy(st => st.Id).FirstOrDefault();
+        if (depot == null) return;
+        int price = Pricing.SellPrice(Commodity.Fuel, depot.GetStock(Commodity.Fuel), depot.GetCapacity(Commodity.Fuel));
+        int affordable = depot.OwnerFirmId == patrol.OwnerFirmId ? needed : (int)Math.Min(needed, AvailableCash(world, patrol.OwnerFirmId) / Math.Max(1, price));
+        int qty = Math.Min(needed, Math.Min(depot.AvailableToSell(Commodity.Fuel), affordable));
+        if (qty <= 0) return;
+        if (depot.OwnerFirmId != patrol.OwnerFirmId && !TryTransfer(world, patrol.OwnerFirmId, depot.OwnerFirmId, (long)qty * price, $"{patrol.Name} refuel at {depot.Name}")) return;
+        depot.Stock[Commodity.Fuel] = depot.GetStock(Commodity.Fuel) - qty;
+        patrol.Fuel += qty;
+    }
+
+    static void ClearBlockadesAt(EconomyWorld world, PatrolShip patrol)
+    {
+        for (int i = 0; i < world.Disruptions.Count; i++)
+        {
+            var d = world.Disruptions[i];
+            if (!d.IsActiveAt(world.Tick)) continue;
+            if (d.SystemA != patrol.CurrentSystemId && d.SystemB != patrol.CurrentSystemId) continue;
+            int other = d.SystemA == patrol.CurrentSystemId ? d.SystemB : d.SystemA;
+            if (!IsAdjacent(world, patrol.CurrentSystemId, other)) continue;
+            world.Disruptions[i] = d with { EndTick = world.Tick };
+            patrol.BlockadesCleared++; world.BlockadesCleared++;
+            world.Events.Add(new SimEvent(world.Tick, "patrol_cleared_blockade", $"{patrol.Name} cleared blockade on lane {d.SystemA}-{d.SystemB}."));
+        }
+    }
+
+    static uint PiracyHash(int seed, int tick, int haulerId, int fromSys, int toSys)
+    {
+        uint h = (uint)(seed * 374761393 + tick * 668265263 + haulerId * 974634211 + fromSys * 2654435761 + toSys * 40503);
+        h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+        return h;
+    }
+
+    static void RollPiracy(EconomyWorld world, Hauler h, int fromSys, int toSys)
+    {
+        if (world.PiracyRate <= 0) return;
+        if (PiracyHash(world.Seed, world.Tick, h.Id, fromSys, toSys) / (double)uint.MaxValue >= world.PiracyRate) return;
+        var guard = world.Patrols.Where(p => p.Fuel > 0 && (p.CurrentSystemId == fromSys || p.CurrentSystemId == toSys)).OrderBy(p => p.Id).FirstOrDefault();
+        if (guard != null)
+        {
+            guard.RaidsPrevented++; world.RaidsPrevented++;
+            world.Events.Add(new SimEvent(world.Tick, "patrol_prevented_raid", $"{guard.Name} prevented a piracy raid on {h.Name} crossing lane {fromSys}-{toSys}."));
+            return;
+        }
+        int idx = world.Haulers.IndexOf(h);
+        if (idx < 0) return;
+        world.PiracyIncidents++;
+        InterceptHauler(world, idx, "Piracy raid");
     }
 
     static bool AttritionHit(int seed, int tick, int shipId, double rate)
@@ -1164,7 +1301,7 @@ public static class Simulator
             h.RecordDecision(world.Tick, "Aborted refuel trip: route disrupted.");
             return;
         }
-        if (move == MoveStatus.Arrived)
+        if (move == MoveStatus.Arrived && h.ActiveContract != null)
         {
             h.ActiveContract = null;
             h.State = HaulerState.Idle;
@@ -1388,7 +1525,7 @@ public static class Simulator
                 CancelUnpickedContract(world, h, $"Cancelled pickup at {src.Name}: route disrupted.");
                 return;
             }
-            if (move == MoveStatus.Arrived)
+            if (move == MoveStatus.Arrived && h.ActiveContract != null)
                 CompletePickup(world, h);
             return;
         }
@@ -1429,7 +1566,7 @@ public static class Simulator
                 h.RecordDecision(world.Tick, $"Blocked: Route to {dst.Name} disrupted mid-voyage. Holding with {h.CargoQty} {h.CargoKind}.");
                 return;
             }
-            if (move == MoveStatus.Arrived)
+            if (move == MoveStatus.Arrived && h.ActiveContract != null)
                 CompleteDropoff(world, h);
         }
     }
@@ -1589,8 +1726,14 @@ public static class Simulator
 
     static MoveStatus AdvanceAlongRoute(EconomyWorld world, Hauler h, TradeContract c)
     {
+        int logBefore = world.LaneTransitLog.Count;
         var (status, fuel, sys) = ShipTravel.AdvanceAlongRoute(world, h.CurrentSystemId, h.Speed, h.Fuel, c);
         h.Fuel = fuel; h.CurrentSystemId = sys;
+        for (int i = logBefore; i < world.LaneTransitLog.Count; i++)
+        {
+            var entry = world.LaneTransitLog[i];
+            if (entry.Tick == world.Tick) RollPiracy(world, h, entry.From, entry.To);
+        }
         return status;
     }
 

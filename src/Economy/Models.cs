@@ -277,6 +277,26 @@ public sealed class Miner
     }
 }
 
+public sealed class PatrolShip
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public int OwnerFirmId { get; init; }
+    public int FactionId { get; init; }
+    public int HomeSystemId { get; init; }
+    public int CurrentSystemId { get; set; }
+    public int TargetSystemId { get; set; }
+    public double LegProgress { get; set; }
+    public int Fuel { get; set; }
+    public int FuelCapacity { get; init; } = 60;
+    public double Speed { get; init; } = 25.0;
+    public int WagePerTick { get; init; } = 2;
+    public int PatrolsCompleted { get; set; }
+    public int RaidsPrevented { get; set; }
+    public int BlockadesCleared { get; set; }
+    public string Status { get; set; } = "Patrolling";
+}
+
 public sealed record LedgerEntry(int Tick, int FromAccountId, int ToAccountId, long Amount, string Reason);
 
 public sealed record SimEvent(int Tick, string Kind, string Detail);
@@ -343,6 +363,12 @@ public sealed class EconomyWorld
     // Additive save field; old saves deserialize with an empty log.
     public List<(int Tick, int From, int To)> LaneTransitLog { get; } = new();
     public List<Miner> Miners { get; } = new();
+    public List<PatrolShip> Patrols { get; } = new();
+    public int PatrolsBuilt { get; set; }
+    public int RaidsPrevented { get; set; }
+    public int BlockadesCleared { get; set; }
+    public int PiracyIncidents { get; set; }
+    public double PiracyRate { get; set; }
     public List<ReserveState> Reserves { get; } = new();
 
     [JsonIgnore] public Dictionary<(int SystemId, Commodity Commodity), ReserveState> ReserveIndex { get; } = new();
