@@ -568,6 +568,7 @@ public static class CombatEngine
                 Vx = Math.Cos(clamped) * hp.ProjectileSpeed + s.Vx * 0.25,
                 Vy = Math.Sin(clamped) * hp.ProjectileSpeed + s.Vy * 0.25,
                 Damage = hp.Damage,
+                DamageType = hp.DamageType,
                 Radius = hp.WeaponKind == "missile" ? 4.5 : 2.8,
                 RemainingTicks = lifeTicks,
                 TargetShipId = hp.WeaponKind == "missile" ? enemy?.Id : null
@@ -621,6 +622,22 @@ public static class CombatEngine
         }
     }
 
+    public static double ShieldMultiplier(DamageType type) => type switch
+    {
+        DamageType.Kinetic => 2.0,
+        DamageType.HighExplosive => 0.5,
+        DamageType.Fragmentation => 0.25,
+        _ => 1.0 // Energy
+    };
+
+    public static double ArmorMultiplier(DamageType type) => type switch
+    {
+        DamageType.Kinetic => 0.5,
+        DamageType.HighExplosive => 2.0,
+        DamageType.Fragmentation => 0.25,
+        _ => 1.0 // Energy
+    };
+
     static void ApplyDamage(CombatWorld world, CombatShip ship, Projectile pr)
     {
         double dmg = pr.Damage;
@@ -633,28 +650,30 @@ public static class CombatEngine
 
         if (ship.ShieldsUp && !ship.Venting && !ship.IsOverloaded)
         {
+            double shieldDmg = dmg * ShieldMultiplier(pr.DamageType);
             if (hitsFront)
             {
-                double absorbed = Math.Min(ship.FrontShield, dmg);
+                double absorbed = Math.Min(ship.FrontShield, shieldDmg);
                 ship.FrontShield -= absorbed;
                 ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency;
-                dmg -= absorbed;
+                dmg = Math.Max(0, shieldDmg - absorbed);
             }
             else
             {
-                double absorbed = Math.Min(ship.RearShield, dmg);
+                double absorbed = Math.Min(ship.RearShield, shieldDmg);
                 ship.RearShield -= absorbed;
                 ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency;
-                dmg -= absorbed;
+                dmg = Math.Max(0, shieldDmg - absorbed);
             }
         }
 
         if (dmg > 0 && ship.Armor > 0)
         {
-            // Armor absorbs 70% of remaining damage until depleted
-            double armorTake = Math.Min(ship.Armor, dmg * 0.75);
-            ship.Armor -= armorTake;
-            dmg -= armorTake;
+            double typedDamage = dmg * ArmorMultiplier(pr.DamageType);
+            double effective = typedDamage * (typedDamage / (typedDamage + Math.Max(1.0, ship.Armor * 0.15)));
+            double armorLoss = Math.Min(ship.Armor, effective);
+            ship.Armor = Math.Max(0, ship.Armor - armorLoss);
+            dmg = effective - armorLoss; // overflow past depleted armor hits hull
         }
 
         if (dmg > 0)

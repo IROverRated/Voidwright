@@ -8,6 +8,14 @@ public enum CombatMode
     Arena       // Option A: bounded tactical arena box
 }
 
+public enum DamageType
+{
+    Energy,
+    Kinetic,
+    HighExplosive,
+    Fragmentation
+}
+
 public enum FleetOrder
 {
     Attack,
@@ -73,6 +81,7 @@ public sealed class Projectile
     public double Vx { get; set; }
     public double Vy { get; set; }
     public double Damage { get; init; }
+    public DamageType DamageType { get; init; } = DamageType.Energy;
     public double Radius { get; init; } = 3.0;
     public int RemainingTicks { get; set; }
     public int? TargetShipId { get; init; }

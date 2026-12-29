@@ -787,6 +787,73 @@ Test("P4 45-ship and 120-ship fleet skirmish scalability and determinism",()=>{
     Assert(o120.Team0Started+o120.Team1Started==120 && o120.ShotsFired>500);
 });
 
+Test("Slice 14 damage-type multipliers match Starsector shield/armor triangle",()=>{
+    Assert(CombatEngine.ShieldMultiplier(DamageType.Kinetic)==2.0 && CombatEngine.ArmorMultiplier(DamageType.Kinetic)==0.5,"Kinetic 2.0 shield / 0.5 armor");
+    Assert(CombatEngine.ShieldMultiplier(DamageType.HighExplosive)==0.5 && CombatEngine.ArmorMultiplier(DamageType.HighExplosive)==2.0,"HE 0.5 shield / 2.0 armor");
+    Assert(CombatEngine.ShieldMultiplier(DamageType.Energy)==1.0 && CombatEngine.ArmorMultiplier(DamageType.Energy)==1.0,"Energy 1.0 / 1.0");
+    Assert(CombatEngine.ShieldMultiplier(DamageType.Fragmentation)==0.25 && CombatEngine.ArmorMultiplier(DamageType.Fragmentation)==0.25,"Fragmentation 0.25 / 0.25");
+    Assert(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=0, Y=0, Vx=0, Vy=0, Damage=1 }.DamageType==DamageType.Energy,"Projectile defaults to Energy");
+    Assert(new HardpointDef("Test",0,0,0,0,"ballistic",1,100,100,1,1).DamageType==DamageType.Energy,"HardpointDef defaults to Energy");
+});
+
+Test("Slice 14 Kinetic deals 2x shield damage and hard flux vs Energy, HE deals 0.5x",()=>{
+    (double front,double hard) HitShield(DamageType type){
+        var w=new CombatWorld{ ScenarioName="dt-shield", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var ship=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+        ship.FrontShield=70; ship.RearShield=70; ship.HardFlux=0; ship.SoftFlux=0; ship.ShieldsUp=true;
+        w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=25, Radius=4, RemainingTicks=10, DamageType=type });
+        CombatEngine.Step(w);
+        return (ship.FrontShield, ship.HardFlux);
+    }
+    var kin=HitShield(DamageType.Kinetic); var en=HitShield(DamageType.Energy); var he=HitShield(DamageType.HighExplosive);
+    Assert(Math.Abs(kin.front-20)<0.01 && Math.Abs(kin.hard-50)<0.01,$"Kinetic shield 70->20, hard flux 50, got {kin.front}/{kin.hard}");
+    Assert(Math.Abs(en.front-45)<0.01 && Math.Abs(en.hard-25)<0.01,$"Energy shield 70->45, hard flux 25, got {en.front}/{en.hard}");
+    Assert(Math.Abs(he.front-57.5)<0.01 && Math.Abs(he.hard-12.5)<0.01,$"HE shield 70->57.5, hard flux 12.5, got {he.front}/{he.hard}");
+    Assert(70-kin.front==2*(70-en.front) && kin.hard==2*en.hard,"Kinetic is exactly 2x Energy vs shields");
+});
+
+Test("Slice 14 HE strips armor far faster than Kinetic (0.5x armor multiplier)",()=>{
+    (double armor,double hull) HitArmor(DamageType type,double damage){
+        var w=new CombatWorld{ ScenarioName="dt-armor", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var ship=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+        ship.ShieldsUp=false; ship.Armor=110; ship.HullHp=190;
+        w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=damage, Radius=4, RemainingTicks=10, DamageType=type });
+        CombatEngine.Step(w);
+        return (ship.Armor, ship.HullHp);
+    }
+    var kin=HitArmor(DamageType.Kinetic,20); var he=HitArmor(DamageType.HighExplosive,20);
+    double kinLoss=110-kin.armor, heLoss=110-he.armor;
+    Assert(Math.Abs(kinLoss-3.773)<0.01,$"Kinetic armor loss ~3.77, got {kinLoss}");
+    Assert(Math.Abs(heLoss-28.318)<0.01,$"HE armor loss ~28.32, got {heLoss}");
+    Assert(heLoss>5*kinLoss && kin.hull==190 && he.hull==190,"HE strips armor >5x faster; neither penetrates to hull");
+});
+
+Test("Slice 14 heavy armor resists light Kinetic far more than heavy HE",()=>{
+    (double armor,double hull) HitArmor(DamageType type,double damage){
+        var w=new CombatWorld{ ScenarioName="dt-heavy", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var ship=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+        ship.ShieldsUp=false; ship.Armor=200; ship.HullHp=190;
+        w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=damage, Radius=4, RemainingTicks=10, DamageType=type });
+        CombatEngine.Step(w);
+        return (ship.Armor, ship.HullHp);
+    }
+    var kin=HitArmor(DamageType.Kinetic,10); var he=HitArmor(DamageType.HighExplosive,40);
+    Assert(200-kin.armor<1,$"Light Kinetic barely dents heavy armor, loss {200-kin.armor}");
+    Assert(200-he.armor>50 && 200-he.armor>20*(200-kin.armor),$"Heavy HE strips heavy armor, loss {200-he.armor}");
+    Assert(kin.hull==190 && he.hull==190,"Armor reduction keeps both hits off the hull");
+});
+
+Test("Slice 14 hull hardpoints carry authentic damage types and firing propagates them",()=>{
+    Assert(HullCatalog.Interceptor.Hardpoints.All(h=>h.DamageType==DamageType.Kinetic),"Interceptor autocannons are Kinetic");
+    Assert(HullCatalog.PatrolFrigate.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"Patrol PD is Fragmentation");
+    Assert(HullCatalog.RaiderCorvette.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive),"Raider missiles are HE");
+    Assert(HullCatalog.RaiderCorvette.Hardpoints.Any(h=>h.DamageType==DamageType.Energy),"Raider plasma is Energy");
+    var w=new CombatWorld{ ScenarioName="dt-propagate", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"Shooter",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true));
+    Assert(w.Projectiles.Any(p=>p.DamageType==DamageType.Kinetic),"Fired projectiles inherit turret DamageType");
+});
+
 // P5 Persistence & Autonomy tests
 Test("P5 hard cap never exceeded and no double-counting between active, archived and statistical",()=>{
     var w=AutonomyEngine.Create(seed:42,hardCap:12,systems:15);
@@ -2039,7 +2106,7 @@ Test("Slice 13 industrial_strike slows production and resolves early",()=>{
     if(st.GetCapacity(Commodity.Supplies)<=0) st.Capacity[Commodity.Supplies]=100;
     int add=st.GetCapacity(Commodity.Supplies)*3/4 - st.GetStock(Commodity.Supplies); if(add>0){ st.Stock[Commodity.Supplies]=st.GetStock(Commodity.Supplies)+add; w.Inventory.Founding[Commodity.Supplies]+=add; }
     w.Tick=20; Simulator.StepGalaxyEvents(w);
-    Assert(ev.EndTick==20 && w.Events.Any(e=>e.Kind=="galaxy_event_resolved"),"strike resolved early");
+    Assert(ev!.EndTick==20 && w.Events.Any(e=>e.Kind=="galaxy_event_resolved"),"strike resolved early");
     EconomyChecks.Reconcile(w);
 });
 Test("Slice 13 deterministic 600-tick galaxy-events replay",()=>{

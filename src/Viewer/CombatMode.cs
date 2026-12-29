@@ -33,7 +33,13 @@ public partial class Atlas
         {
             var p = CombatToScreen(pr.X, pr.Y);
             if (p.X < LeftWidth || p.X > Size.X - ActiveRightWidth) continue;
-            Color pc = pr.Kind switch { "energy" => cyan, "missile" => amber, _ => pr.Team == 0 ? mint : coral };
+            Color pc = pr.DamageType switch
+            {
+                DamageType.Kinetic => new Color(1.0f, 0.95f, 0.75f), // warm gold/white
+                DamageType.HighExplosive => new Color(1.0f, 0.35f, 0.15f), // fiery orange-red
+                DamageType.Fragmentation => new Color(1.0f, 0.85f, 0.55f), // pale amber
+                _ => cyan // Energy: bright cyan
+            };
             var tail = CombatToScreen(pr.X - pr.Vx * 0.03, pr.Y - pr.Vy * 0.03);
             DrawLine(tail, p, pc, pr.Kind == "missile" ? 2.5f : 1.6f, true);
         }

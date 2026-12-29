@@ -11,7 +11,8 @@ public sealed record HardpointDef(
     double Range,
     double ProjectileSpeed,
     int CooldownTicks,
-    double HeatCost);
+    double HeatCost,
+    DamageType DamageType = DamageType.Energy);
 
 public sealed record HullDef(
     string Id,
@@ -55,8 +56,8 @@ public static class HullCatalog
         ShieldUpkeep: 2.0,
         Hardpoints:
         [
-            new("Port Autocannon", 8, -5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5),
-            new("Starboard Autocannon", 8, 5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5)
+            new("Port Autocannon", 8, -5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5, DamageType.Kinetic),
+            new("Starboard Autocannon", 8, 5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5, DamageType.Kinetic)
         ]);
 
     public static readonly HullDef PatrolFrigate = new(
@@ -79,9 +80,9 @@ public static class HullCatalog
         ShieldUpkeep: 4.0,
         Hardpoints:
         [
-            new("Dorsal Rail Turret", 4, 0, 0, Math.PI, "energy", 22, 460, 680, 14, 11),
-            new("Forward Pulse", 14, 0, 0, 0.45, "ballistic", 15, 370, 580, 10, 7),
-            new("Point-Defense Laser", -6, 0, Math.PI, Math.PI, "pd", 12, 230, 900, 6, 3)
+            new("Dorsal Rail Turret", 4, 0, 0, Math.PI, "energy", 22, 460, 680, 14, 11, DamageType.Kinetic),
+            new("Forward Pulse", 14, 0, 0, 0.45, "ballistic", 15, 370, 580, 10, 7, DamageType.Kinetic),
+            new("Point-Defense Laser", -6, 0, Math.PI, Math.PI, "pd", 12, 230, 900, 6, 3, DamageType.Fragmentation)
         ]);
 
     public static readonly HullDef KestrelFreighter = new(
@@ -104,8 +105,8 @@ public static class HullCatalog
         ShieldUpkeep: 3.0,
         Hardpoints:
         [
-            new("Defense PD Turret", -4, 0, Math.PI, Math.PI, "pd", 10, 210, 880, 8, 3),
-            new("Light Escort Gun", 10, 0, 0, 1.4, "ballistic", 9, 280, 500, 14, 5)
+            new("Defense PD Turret", -4, 0, Math.PI, Math.PI, "pd", 10, 210, 880, 8, 3, DamageType.Fragmentation),
+            new("Light Escort Gun", 10, 0, 0, 1.4, "ballistic", 9, 280, 500, 14, 5, DamageType.Kinetic)
         ]);
 
     public static readonly HullDef RaiderCorvette = new(
@@ -128,9 +129,9 @@ public static class HullCatalog
         ShieldUpkeep: 4.5,
         Hardpoints:
         [
-            new("Plasma Lance", 14, 0, 0, 0.40, "energy", 26, 440, 640, 17, 14),
-            new("Salvo Missile Pod", 2, 10, 0, 1.1, "missile", 36, 560, 290, 42, 12),
-            new("Flank Repeater", -2, -9, -0.5, 1.9, "ballistic", 12, 340, 540, 10, 6)
+            new("Plasma Lance", 14, 0, 0, 0.40, "energy", 26, 440, 640, 17, 14, DamageType.Energy),
+            new("Salvo Missile Pod", 2, 10, 0, 1.1, "missile", 36, 560, 290, 42, 12, DamageType.HighExplosive),
+            new("Flank Repeater", -2, -9, -0.5, 1.9, "ballistic", 12, 340, 540, 10, 6, DamageType.Kinetic)
         ]);
 
     public static HullDef Get(string id) => id switch
