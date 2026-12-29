@@ -32,7 +32,11 @@ public sealed record HullDef(
     double FluxDissipation,
     double ShieldEfficiency,
     double ShieldUpkeep,
-    HardpointDef[] Hardpoints);
+    HardpointDef[] Hardpoints,
+    ShipSystemKind ShipSystem = ShipSystemKind.None,
+    int SystemDurationTicks = 60,
+    int SystemCooldownTicks = 200,
+    double SystemFluxCost = 15.0);
 
 public static class HullCatalog
 {
@@ -58,7 +62,8 @@ public static class HullCatalog
         [
             new("Port Autocannon", 8, -5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5, DamageType.Kinetic),
             new("Starboard Autocannon", 8, 5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5, DamageType.Kinetic)
-        ]);
+        ],
+        ShipSystem: ShipSystemKind.PhaseCloak, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 12.0);
 
     public static readonly HullDef PatrolFrigate = new(
         Id: "patrol_frigate",
@@ -83,7 +88,8 @@ public static class HullCatalog
             new("Dorsal Rail Turret", 4, 0, 0, Math.PI, "energy", 22, 460, 680, 14, 11, DamageType.Kinetic),
             new("Forward Pulse", 14, 0, 0, 0.45, "ballistic", 15, 370, 580, 10, 7, DamageType.Kinetic),
             new("Point-Defense Laser", -6, 0, Math.PI, Math.PI, "pd", 12, 230, 900, 6, 3, DamageType.Fragmentation)
-        ]);
+        ],
+        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 18.0);
 
     public static readonly HullDef KestrelFreighter = new(
         Id: "kestrel_freighter",
@@ -107,7 +113,8 @@ public static class HullCatalog
         [
             new("Defense PD Turret", -4, 0, Math.PI, Math.PI, "pd", 10, 210, 880, 8, 3, DamageType.Fragmentation),
             new("Light Escort Gun", 10, 0, 0, 1.4, "ballistic", 9, 280, 500, 14, 5, DamageType.Kinetic)
-        ]);
+        ],
+        ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0);
 
     public static readonly HullDef RaiderCorvette = new(
         Id: "raider_corvette",
@@ -132,7 +139,8 @@ public static class HullCatalog
             new("Plasma Lance", 14, 0, 0, 0.40, "energy", 26, 440, 640, 17, 14, DamageType.Energy),
             new("Salvo Missile Pod", 2, 10, 0, 1.1, "missile", 36, 560, 290, 42, 12, DamageType.HighExplosive),
             new("Flank Repeater", -2, -9, -0.5, 1.9, "ballistic", 12, 340, 540, 10, 6, DamageType.Kinetic)
-        ]);
+        ],
+        ShipSystem: ShipSystemKind.FlareLauncher, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 10.0);
 
     public static HullDef Get(string id) => id switch
     {

@@ -110,6 +110,7 @@ public static class CombatEngine
             if (!s.Alive || s.Retreated) continue;
 
             StepFlux(world, s, s.IsPlayerControlled ? playerInput : null);
+            TickSystem(world, s);
 
             // Recharge directional shields only while raised (not venting/overloaded)
             if (s.ShieldsUp && !s.Venting && !s.IsOverloaded)
@@ -310,6 +311,66 @@ public static class CombatEngine
             OutcomeHash: hash);
     }
 
+    public static bool TryActivateSystem(CombatWorld world, CombatShip ship)
+    {
+        if (ship.Hull.ShipSystem == ShipSystemKind.None || ship.IsSystemActive
+            || ship.SystemCooldownRemaining > 0 || ship.IsOverloaded || ship.Venting)
+            return false;
+        ship.SystemActiveTicks = ship.Hull.SystemDurationTicks;
+        ship.SystemCooldownRemaining = ship.Hull.SystemDurationTicks + ship.Hull.SystemCooldownTicks;
+        ship.SoftFlux += ship.Hull.SystemFluxCost;
+        world.SystemsActivated++;
+        world.Events.Add(new CombatEvent(world.Tick, "ship_system", $"{ship.Name} activated {ship.Hull.ShipSystem}."));
+        if (ship.Hull.ShipSystem == ShipSystemKind.FlareLauncher)
+        {
+            int intercepted = 0;
+            foreach (var pr in world.Projectiles)
+            {
+                if (intercepted >= 3 || !pr.Active || pr.Team == ship.Team || pr.Kind != "missile") continue;
+                double dx = pr.X - ship.X, dy = pr.Y - ship.Y;
+                if (dx * dx + dy * dy <= 260.0 * 260.0)
+                {
+                    pr.Active = false;
+                    world.MissilesIntercepted++;
+                    intercepted++;
+                }
+            }
+        }
+        return true;
+    }
+
+    static void TickSystem(CombatWorld world, CombatShip s)
+    {
+        if (s.IsOverloaded) s.SystemActiveTicks = 0;
+        if (s.SystemActiveTicks > 0) s.SystemActiveTicks--;
+        if (s.SystemCooldownRemaining > 0) s.SystemCooldownRemaining--;
+        if (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak)
+            s.ShieldsUp = false;
+    }
+
+    static bool ShouldAiActivateSystem(CombatWorld world, CombatShip s)
+    {
+        return s.Hull.ShipSystem switch
+        {
+            ShipSystemKind.FlareLauncher => HasHostileProjectileWithin(world, s, 220, "missile"),
+            ShipSystemKind.FortressShield => s.ShieldsUp && s.TotalFlux > 0.35 * s.Hull.MaxFlux && HasCloseProjectile(world, s, 150),
+            ShipSystemKind.PhaseCloak => s.TotalFlux < 0.70 * s.Hull.MaxFlux && HasCloseProjectile(world, s, 80),
+            ShipSystemKind.BurnDrive => s.Order == FleetOrder.Retreat || (FindNearestEnemy(world, s) is { } e && Dist(s.X, s.Y, e.X, e.Y) > 450),
+            _ => false
+        };
+    }
+
+    static bool HasHostileProjectileWithin(CombatWorld world, CombatShip s, double range, string? kind)
+    {
+        foreach (var pr in world.Projectiles)
+        {
+            if (!pr.Active || pr.Team == s.Team || (kind != null && pr.Kind != kind)) continue;
+            double dx = pr.X - s.X, dy = pr.Y - s.Y;
+            if (dx * dx + dy * dy <= range * range) return true;
+        }
+        return false;
+    }
+
     static void StartVent(CombatWorld world, CombatShip s)
     {
         s.Venting = true;
@@ -408,12 +469,13 @@ public static class CombatEngine
 
     static void StepPlayerShip(CombatWorld world, CombatShip s, PlayerFlightInput inp)
     {
+        if (inp.ActivateSystem) TryActivateSystem(world, s);
         if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * CombatWorld.Dt;
         if (inp.TurnRight) s.Angle += s.Hull.TurnRate * CombatWorld.Dt;
         s.Thrusting = inp.Thrust;
         if (inp.Thrust)
         {
-            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0);
+            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }
@@ -429,6 +491,7 @@ public static class CombatEngine
 
     static void StepAiShip(CombatWorld world, CombatShip s)
     {
+        if (ShouldAiActivateSystem(world, s)) TryActivateSystem(world, s);
         s.Thrusting = false;
         var enemy = FindNearestEnemy(world, s);
 
@@ -506,6 +569,7 @@ public static class CombatEngine
     static void FireTurrets(CombatWorld world, CombatShip s, CombatShip? enemy, bool? manualPrimaryFire)
     {
         if (s.Venting || s.IsOverloaded) return;
+        if (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak) return;
         double cos = Math.Cos(s.Angle), sin = Math.Sin(s.Angle);
         foreach (var turret in s.Turrets)
         {
@@ -609,6 +673,7 @@ public static class CombatEngine
             {
                 var ship = world.Ships[j];
                 if (!ship.Alive || ship.Retreated || ship.Team == pr.Team) continue;
+                if (ship.IsSystemActive && ship.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
                 double hitR = ship.Hull.Radius + pr.Radius;
                 double dx = pr.X - ship.X, dy = pr.Y - ship.Y;
                 if (dx * dx + dy * dy <= hitR * hitR)
@@ -651,18 +716,19 @@ public static class CombatEngine
         if (ship.ShieldsUp && !ship.Venting && !ship.IsOverloaded)
         {
             double shieldDmg = dmg * ShieldMultiplier(pr.DamageType);
+            double fluxMult = ship.IsSystemActive && ship.Hull.ShipSystem == ShipSystemKind.FortressShield ? 0.5 : 1.0;
             if (hitsFront)
             {
                 double absorbed = Math.Min(ship.FrontShield, shieldDmg);
                 ship.FrontShield -= absorbed;
-                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency;
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult;
                 dmg = Math.Max(0, shieldDmg - absorbed);
             }
             else
             {
                 double absorbed = Math.Min(ship.RearShield, shieldDmg);
                 ship.RearShield -= absorbed;
-                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency;
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult;
                 dmg = Math.Max(0, shieldDmg - absorbed);
             }
         }
@@ -696,6 +762,7 @@ public static class CombatEngine
         {
             var other = world.Ships[i];
             if (!other.Alive || other.Retreated || other.Team == self.Team) continue;
+            if (other.IsSystemActive && other.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
             double dx = other.X - self.X, dy = other.Y - self.Y;
             double d2 = dx * dx + dy * dy;
             if (d2 < bestD2) { bestD2 = d2; best = other; }
@@ -726,7 +793,7 @@ public static class CombatEngine
         if (thrust && Math.Abs(diff) < 1.35)
         {
             s.Thrusting = true;
-            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0);
+            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }

@@ -80,6 +80,26 @@ public partial class Atlas
             if (s.Thrusting)
                 DrawLine(sp - fwd * (r * 0.8f), sp - fwd * (r * 1.9f), amber, Math.Max(1.5f, 3f * combatZoom), true);
 
+            if (s.IsSystemActive)
+            {
+                switch (s.Hull.ShipSystem)
+                {
+                    case ShipSystemKind.PhaseCloak:
+                        DrawCircle(sp, r + 6f, new Color(violet, 0.18f));
+                        DrawArc(sp, r + 6f, 0, MathF.Tau, 24, new Color(violet, 0.7f), 1.6f, true);
+                        break;
+                    case ShipSystemKind.FortressShield:
+                        DrawArc(sp, r + 7f, 0, MathF.Tau, 28, new Color("4db8ff", 0.9f), 2.4f, true);
+                        break;
+                    case ShipSystemKind.BurnDrive:
+                        DrawLine(sp - fwd * (r * 0.8f), sp - fwd * (r * 3.2f), new Color(amber, 0.9f), Math.Max(2f, 4.5f * combatZoom), true);
+                        break;
+                    case ShipSystemKind.FlareLauncher:
+                        DrawArc(sp, r + 7f, 0, MathF.Tau, 28, new Color(amber, 0.8f), 2f, true);
+                        break;
+                }
+            }
+
             Vector2[] poly = s.Hull.Role == "freighter"
                 ? [sp + fwd * r, sp + fwd * r * 0.4f + right * r * 0.8f, sp - fwd * r + right * r * 0.8f, sp - fwd * r - right * r * 0.8f, sp + fwd * r * 0.4f - right * r * 0.8f]
                 : [sp + fwd * r * 1.25f, sp - fwd * r * 0.85f + right * r * 0.85f, sp - fwd * r * 0.45f, sp - fwd * r * 0.85f - right * r * 0.85f];
@@ -131,9 +151,15 @@ public partial class Atlas
             DrawHudPill(new(LeftWidth + 18, 38),
                 $"FLUX {player.TotalFlux:0}/{player.Hull.MaxFlux:0}  HARD {player.HardFlux:0}  SOFT {player.SoftFlux:0}  {state}",
                 player.IsOverloaded ? coral : player.Venting ? cyan : mint, UiTheme.BorderSubtle, 11);
+            string sysState = player.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE"
+                : player.IsSystemActive ? $"SYS: ACTIVE {player.Hull.ShipSystem} {player.SystemActiveTicks}"
+                : player.SystemCooldownRemaining > 0 ? $"SYS: CD {player.SystemCooldownRemaining}"
+                : $"SYS: READY {player.Hull.ShipSystem} [F]";
+            DrawHudPill(new(LeftWidth + 18, 56), sysState,
+                player.IsSystemActive ? amber : player.SystemCooldownRemaining > 0 ? dim : mint, UiTheme.BorderSubtle, 11);
         }
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
-            "WASD fly  ·  E/Shift fire  ·  V Vent  ·  X Shields  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
+            "WASD fly  ·  E/Shift fire  ·  F Ship System  ·  V Vent  ·  X Shields  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
             fontSize: 12, modulate: dim);
     }
 }

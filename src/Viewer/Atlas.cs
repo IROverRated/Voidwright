@@ -121,6 +121,7 @@ public partial class Atlas : Node2D
     bool combatFollowPlayer = true;
     float combatZoom = 0.85f;
     bool combatShieldKeyPrev;
+    bool combatSystemKeyPrev;
 
     bool InCombat => campaign?.ActiveEncounter != null;
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
@@ -950,6 +951,7 @@ public partial class Atlas : Node2D
             if (simRunning)
             {
                 bool shieldKey = Input.IsKeyPressed(Key.X);
+                bool systemKey = Input.IsKeyPressed(Key.F);
                 var inp = new PlayerFlightInput(
                     Thrust: Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up),
                     Brake: Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down),
@@ -957,8 +959,10 @@ public partial class Atlas : Node2D
                     TurnRight: Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right),
                     Fire: Input.IsKeyPressed(Key.E) || Input.IsKeyPressed(Key.Shift),
                     Vent: Input.IsKeyPressed(Key.V),
-                    ToggleShield: shieldKey && !combatShieldKeyPrev);
+                    ToggleShield: shieldKey && !combatShieldKeyPrev,
+                    ActivateSystem: systemKey && !combatSystemKeyPrev);
                 combatShieldKeyPrev = shieldKey;
+                combatSystemKeyPrev = systemKey;
                 combatAccum += delta;
                 int steps = 0;
                 while (combatAccum >= CombatWorld.Dt && steps < 3)

@@ -24,6 +24,15 @@ public enum FleetOrder
     Hold
 }
 
+public enum ShipSystemKind
+{
+    None,
+    BurnDrive,
+    FortressShield,
+    PhaseCloak,
+    FlareLauncher
+}
+
 public sealed class TurretState
 {
     public HardpointDef Def { get; init; } = null!;
@@ -61,6 +70,9 @@ public sealed class CombatShip
     public int? EscortTargetId { get; set; }
     public bool IsPlayerControlled { get; set; }
     public bool Thrusting { get; set; }
+    public int SystemActiveTicks { get; set; }
+    public int SystemCooldownRemaining { get; set; }
+    public bool IsSystemActive => SystemActiveTicks > 0;
     public TurretState[] Turrets { get; init; } = [];
 
     // Optional economy link for continuity handoff
@@ -103,7 +115,7 @@ public sealed record ReinforcementWave(
 
 public sealed record CombatEvent(int Tick, string Kind, string Detail);
 
-public sealed record PlayerFlightInput(bool Thrust, bool Brake, bool TurnLeft, bool TurnRight, bool Fire, bool Vent = false, bool ToggleShield = false);
+public sealed record PlayerFlightInput(bool Thrust, bool Brake, bool TurnLeft, bool TurnRight, bool Fire, bool Vent = false, bool ToggleShield = false, bool ActivateSystem = false);
 
 public sealed record CombatOutcome(
     string Scenario,
@@ -149,6 +161,7 @@ public sealed class CombatWorld
     public int ReinforcementsArrived { get; set; }
     public int OverloadsTriggered { get; set; }
     public int VentsPerformed { get; set; }
+    public int SystemsActivated { get; set; }
     public ulong RngState { get; set; }
 
     public double NextRand()

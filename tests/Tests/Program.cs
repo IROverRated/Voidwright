@@ -854,6 +854,50 @@ Test("Slice 14 hull hardpoints carry authentic damage types and firing propagate
     Assert(w.Projectiles.Any(p=>p.DamageType==DamageType.Kinetic),"Fired projectiles inherit turret DamageType");
 });
 
+Test("Slice 15 hull systems assigned by class with duration/cooldown/flux cost",()=>{
+    Assert(HullCatalog.KestrelFreighter.ShipSystem==ShipSystemKind.BurnDrive,"Freighter BurnDrive");
+    Assert(HullCatalog.PatrolFrigate.ShipSystem==ShipSystemKind.FortressShield,"Patrol FortressShield");
+    Assert(HullCatalog.Interceptor.ShipSystem==ShipSystemKind.PhaseCloak,"Interceptor PhaseCloak");
+    Assert(HullCatalog.RaiderCorvette.ShipSystem==ShipSystemKind.FlareLauncher,"Corvette FlareLauncher");
+    foreach(var h in new[]{HullCatalog.Interceptor,HullCatalog.PatrolFrigate,HullCatalog.KestrelFreighter,HullCatalog.RaiderCorvette})
+        Assert(h.SystemDurationTicks>=60 && h.SystemDurationTicks<=75 && h.SystemCooldownTicks>=180 && h.SystemCooldownTicks<=240 && h.SystemFluxCost>0,$"{h.Id} system timing/cost");
+});
+
+Test("Slice 15 BurnDrive boosts thrust and FortressShield halves hard flux from shield hits",()=>{
+    CombatWorld Mk(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,isPlayer:true); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"BurnDrive activates"); CombatEngine.Step(w,new PlayerFlightInput(Thrust:true,Brake:false,TurnLeft:false,TurnRight:false,Fire:false)); return w; }
+    var plain=Mk(false); var burned=Mk(true);
+    double sp(double v)=>Math.Sqrt(v*v);
+    Assert(Math.Sqrt(burned.Ships[0].Vx* burned.Ships[0].Vx+burned.Ships[0].Vy* burned.Ships[0].Vy) > 1.5*Math.Sqrt(plain.Ships[0].Vx*plain.Ships[0].Vx+plain.Ships[0].Vy*plain.Ships[0].Vy),"BurnDrive thrust >1.5x");
+    double HitHardFlux(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"patrol_frigate",0,0,0,FleetOrder.Hold); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"Fortress activates"); w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="energy", X=0, Y=0, Vx=100, Vy=0, Damage=20, DamageType=DamageType.Energy, Radius=3, RemainingTicks=30 }); CombatEngine.Step(w); return s.HardFlux; }
+    Assert(HitHardFlux(true) < 0.6*HitHardFlux(false),"FortressShield halves hard flux");
+});
+
+Test("Slice 15 PhaseCloak dodges projectiles and FlareLauncher intercepts up to 3 missiles",()=>{
+    var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"S",0,"interceptor",0,0,0,FleetOrder.Hold);
+    Assert(CombatEngine.TryActivateSystem(w,s),"PhaseCloak activates");
+    double hp=s.HullHp;
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="energy", X=0, Y=0, Vx=100, Vy=0, Damage=50, DamageType=DamageType.Energy, Radius=3, RemainingTicks=30 });
+    CombatEngine.Step(w);
+    Assert(s.HullHp==hp && w.Projectiles.Count==1 && w.Projectiles[0].Active,"Phased ship unhittable, projectile passes through");
+    var w2=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var c=CombatEngine.SpawnShip(w2,"C",0,"raider_corvette",0,0,0,FleetOrder.Hold);
+    for(int i=0;i<4;i++) w2.Projectiles.Add(new Projectile{ Id=w2.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=100+i*10, Y=0, Vx=-100, Vy=0, Damage=36, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30 });
+    Assert(CombatEngine.TryActivateSystem(w2,c),"Flare activates");
+    Assert(w2.MissilesIntercepted==3 && w2.SystemsActivated==1 && w2.Projectiles.Count(p=>!p.Active)==3,"Flare intercepts 3 of 4 missiles");
+});
+
+Test("Slice 15 system cooldown blocks reactivation and overload cancels active system",()=>{
+    var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"S",0,"interceptor",0,0,0,FleetOrder.Hold);
+    Assert(CombatEngine.TryActivateSystem(w,s),"first activation");
+    Assert(!CombatEngine.TryActivateSystem(w,s) && s.SystemCooldownRemaining>0,"cooldown blocks reactivation");
+    s.OverloadTicks=10; CombatEngine.Step(w);
+    Assert(!s.IsSystemActive,"overload cancels system");
+    for(int i=0;i<s.Hull.SystemDurationTicks+s.Hull.SystemCooldownTicks+5 && s.SystemCooldownRemaining>0;i++) CombatEngine.Step(w);
+    Assert(s.SystemCooldownRemaining<=0 && CombatEngine.TryActivateSystem(w,s),"system ready again after cooldown");
+});
+
 // P5 Persistence & Autonomy tests
 Test("P5 hard cap never exceeded and no double-counting between active, archived and statistical",()=>{
     var w=AutonomyEngine.Create(seed:42,hardCap:12,systems:15);
