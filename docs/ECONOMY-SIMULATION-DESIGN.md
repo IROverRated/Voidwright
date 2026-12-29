@@ -1,7 +1,8 @@
-# Economy Simulation — Completed Slices 2–19
+# Economy Simulation — Completed Slices 2–25
 
-Status: completed through Slice 19 (Slice 20: CLI flags, docs & full
-verification). Branch: `task/full-economy-sim`.
+Status: completed through Slice 25 (Slice 26: warning cleanup, docs
+refresh, 2,000-seed validation & benchmarks). Branch:
+`task/full-economy-sim`.
 Scope: `src/Economy/`, `src/Combat/`, `src/Cli/`, `src/Viewer/`,
 `src/Persistence/`, `tests/Tests/`.
 Guardrails (non-negotiable): exact conservation via
@@ -129,6 +130,43 @@ suite, smoke (`Atlas OK`), and a combined 2,000-tick
 `--piracy 0.05 --events true` frontier run exercising expansions,
 recoveries, procurement, diplomacy, patrols/piracy and galaxy events
 together under exact conservation.
+
+### Slice 21 — Smart patrol hotspot routing (`a8ae576`)
+
+Patrols pick targets by priority: active disruption adjacent to the
+current system, then a recent (≤120-tick) piracy hotspot via a safe
+path, then the busiest adjacent lane by `LaneTransitLog` traffic in
+the last 100 ticks, with a deterministic hash fallback. Combined
+stress test exercises patrols, piracy and trade together.
+
+### Slice 22 — Starsector hull mods (`4ba3089`)
+
+`HullModCatalog` (hardened shields, heavy armor, flux distributor,
+auxiliary thrusters, expanded cargo holds) installed dockside for
+conserved commodity + credit costs, max 3 per ship, with combat
+stat effects and campaign save round-trip.
+
+### Slice 23 — X4 auto-trader standing orders (`b6737d9`)
+
+Haulers accept standing orders: `HomeSystemId` + `MaxJumpRange`
+restrict dispatch radius and `AllowedCommodities` whitelists loads.
+`NetProfitEarned` accumulates exactly on dropoff; `ConfigureFreighterOrder`
+validates ownership, clamps range, deduplicates and logs a
+`freighter_order` event. All fields survive save round-trip.
+
+### Slice 24 — Tactical fleet orders & weapon-role AI (`c3a258f`)
+
+`FleetOrder.Flank` orbits a target tangentially at ~70% weapon range;
+`FleetOrder.Intercept` prioritises the lightest hull. Weapon-role AI
+assigns turrets by role (e.g. missile/PD vs capital) when selecting
+targets.
+
+### Slice 25 — Viewer campaign HUD & galaxy event badges (`b23ccee`)
+
+Campaign HUD shows combat readiness, escorts, hull-mod count, combat
+XP/skills and commission faction; active galaxy events render as
+pulsing map badges (BOOM/PIRATES/FAIR/STRIKE) with an events line in
+the telemetry panel.
 
 ## Explicitly deferred
 

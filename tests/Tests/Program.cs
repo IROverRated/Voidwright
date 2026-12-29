@@ -2521,7 +2521,8 @@ Test("Slice 23 NetProfitEarned accumulates exactly on dropoff and survives World
         if(h.State==HaulerState.HeadingToDropoff && h.ActiveContract!=null) expected=(long)(h.ActiveContract.SellUnitPrice-h.ActiveContract.BuyUnitPrice)*h.ActiveContract.Quantity;
     }
     Assert(h.DeliveriesCompleted>0 && expected.HasValue,"hauler should complete a dropoff with a captured contract");
-    Assert(h.NetProfitEarned==expected.Value,$"NetProfitEarned {h.NetProfitEarned} != expected {expected.Value}");
+    long expectedProfit = expected.GetValueOrDefault(); // Assert above throws if unset
+    Assert(h.NetProfitEarned==expectedProfit,$"NetProfitEarned {h.NetProfitEarned} != expected {expectedProfit}");
     var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
     for(int i=0;i<200 && aw.Economy.Haulers.All(x=>x.DeliveriesCompleted==0);i++) AutonomyEngine.Step(aw);
     var delivered=aw.Economy.Haulers.First(x=>x.DeliveriesCompleted>0);
