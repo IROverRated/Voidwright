@@ -18,6 +18,15 @@ public sealed class PlayerJob
     public bool Completed { get; set; }
 }
 
+public sealed class PlayerEscortShip
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string HullId { get; set; } = "";
+    public double CombatReadiness { get; set; } = 1.0;
+    public double HullFraction { get; set; } = 1.0;
+}
+
 public sealed class PlayerShip
 {
     public int FirmId { get; init; }
@@ -41,6 +50,7 @@ public sealed class PlayerShip
     public int TradesCompleted { get; set; }
     public int JumpsCompleted { get; set; }
     public Dictionary<int, int> FactionStanding { get; } = new();
+    public List<PlayerEscortShip> Escorts { get; } = new();
     public int? CommissionFactionId { get; set; }
     public int LastStipendTick { get; set; }
     public long TotalStipendsReceived { get; set; }
@@ -318,6 +328,33 @@ public static class PlayerActions
         Pricing.RefreshQuotes(world);
         p.AddLog(world.Tick, $"Refueled +{qty} Fuel at {st.Name} for {total} cr.");
         return (true, $"Refueled +{qty} Fuel for {total} cr.");
+    }
+
+    public static (bool Ok, string Message) BuyEscortShip(EconomyWorld world, string hullId, string? name = null)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (string.IsNullOrWhiteSpace(hullId)) return (false, "Hull id must be non-empty.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to buy an escort ship.");
+        var st = world.GetStation(p.DockedStationId.Value);
+        if (st.AvailableToSell(Commodity.Metal) < 4) return (false, $"{st.Name} has insufficient Metal for an escort ship.");
+        if (st.AvailableToSell(Commodity.HullParts) < 3) return (false, $"{st.Name} has insufficient HullParts for an escort ship.");
+        if (st.AvailableToSell(Commodity.Electronics) < 2) return (false, $"{st.Name} has insufficient Electronics for an escort ship.");
+        var playerFirm = world.GetFirm(p.FirmId);
+        if (playerFirm.Credits < 600) return (false, $"Need 600 cr for an escort ship (have {playerFirm.Credits} cr).");
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, 600, "player_buy_escort"))
+            return (false, "Credit transfer failed.");
+        st.Stock[Commodity.Metal] = st.GetStock(Commodity.Metal) - 4;
+        st.Stock[Commodity.HullParts] = st.GetStock(Commodity.HullParts) - 3;
+        st.Stock[Commodity.Electronics] = st.GetStock(Commodity.Electronics) - 2;
+        world.Inventory.ConsumedByRecipe[Commodity.Metal] += 4;
+        world.Inventory.ConsumedByRecipe[Commodity.HullParts] += 3;
+        world.Inventory.ConsumedByRecipe[Commodity.Electronics] += 2;
+        int id = p.Escorts.Count == 0 ? 1 : p.Escorts.Max(e => e.Id) + 1;
+        var escort = new PlayerEscortShip { Id = id, Name = name ?? $"Escort-{id}", HullId = hullId };
+        p.Escorts.Add(escort);
+        p.AddLog(world.Tick, $"Bought escort {escort.Name} ({hullId}) at {st.Name} for 600 cr.");
+        world.Events.Add(new SimEvent(world.Tick, "player_bought_escort", $"{p.ShipName} bought escort {escort.Name} ({hullId}) at {st.Name} for 600 cr."));
+        return (true, $"Bought escort {escort.Name} ({hullId}) for 600 cr.");
     }
 
     public static (bool Ok, string Message) AcceptCommission(EconomyWorld world, int factionId)

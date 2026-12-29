@@ -768,12 +768,26 @@ public static class Simulator
     public static bool RecoverPlayerReadiness(EconomyWorld world)
     {
         var p = world.Player;
-        if (p == null || p.CombatReadiness >= 1.0 || p.GetCargo(Commodity.Supplies) <= 0) return false;
-        p.Cargo[Commodity.Supplies] = p.GetCargo(Commodity.Supplies) - 1;
-        if (p.Cargo[Commodity.Supplies] == 0) p.Cargo.Remove(Commodity.Supplies);
-        world.Inventory.ConsumedByDemand[Commodity.Supplies] += 1;
-        p.CombatReadiness = Math.Clamp(p.CombatReadiness + 0.20, 0.0, 1.0);
-        return true;
+        if (p == null) return false;
+        if (p.CombatReadiness < 1.0 && p.GetCargo(Commodity.Supplies) > 0)
+        {
+            p.Cargo[Commodity.Supplies] = p.GetCargo(Commodity.Supplies) - 1;
+            if (p.Cargo[Commodity.Supplies] == 0) p.Cargo.Remove(Commodity.Supplies);
+            world.Inventory.ConsumedByDemand[Commodity.Supplies] += 1;
+            p.CombatReadiness = Math.Clamp(p.CombatReadiness + 0.20, 0.0, 1.0);
+            return true;
+        }
+        // Slice 16: restore one depleted escort with 1 Supplies.
+        var escort = p.Escorts.FirstOrDefault(e => e.CombatReadiness < 1.0);
+        if (escort != null && p.GetCargo(Commodity.Supplies) > 0)
+        {
+            p.Cargo[Commodity.Supplies] = p.GetCargo(Commodity.Supplies) - 1;
+            if (p.Cargo[Commodity.Supplies] == 0) p.Cargo.Remove(Commodity.Supplies);
+            world.Inventory.ConsumedByDemand[Commodity.Supplies] += 1;
+            escort.CombatReadiness = Math.Clamp(escort.CombatReadiness + 0.20, 0.0, 1.0);
+            return true;
+        }
+        return false;
     }
 
     public static void StepPatrols(EconomyWorld world)

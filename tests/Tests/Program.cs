@@ -2176,4 +2176,81 @@ Test("Slice 13 WorldSave and Campaign round-trip galaxy events",()=>{
         Assert(loaded.World.Economy.EnableGalaxyEvents && loaded.World.Economy.GalaxyEventsTriggered==1 && loaded.World.Economy.ActiveGalaxyEvents.Count==1,"campaign preserves events");
     } finally { if(File.Exists(cpath)) File.Delete(cpath); }
 });
+Test("Slice 16 BuyEscortShip consumes physical inputs, transfers credits, rejects cleanly",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Escort",startingCredits:4000);
+    var st=w.Stations[1]; // docked refinery
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+10; w.Inventory.Founding[c]+=10; }
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits, ownerBefore=w.GetFirm(st.OwnerFirmId).Credits;
+    int metalBefore=st.GetStock(Commodity.Metal), hullBefore=st.GetStock(Commodity.HullParts), elecBefore=st.GetStock(Commodity.Electronics);
+    long metalConsBefore=w.Inventory.ConsumedByRecipe[Commodity.Metal], hullConsBefore=w.Inventory.ConsumedByRecipe[Commodity.HullParts], elecConsBefore=w.Inventory.ConsumedByRecipe[Commodity.Electronics];
+    var ok=PlayerActions.BuyEscortShip(w,"patrol_frigate","Aegis-1");
+    Assert(ok.Ok,ok.Message);
+    Assert(p.Escorts.Count==1 && p.Escorts[0].Id==1 && p.Escorts[0].Name=="Aegis-1" && p.Escorts[0].HullId=="patrol_frigate","escort added with deterministic id");
+    Assert(st.GetStock(Commodity.Metal)==metalBefore-4 && st.GetStock(Commodity.HullParts)==hullBefore-3 && st.GetStock(Commodity.Electronics)==elecBefore-2,"station stock consumed exactly");
+    Assert(w.Inventory.ConsumedByRecipe[Commodity.Metal]==metalConsBefore+4 && w.Inventory.ConsumedByRecipe[Commodity.HullParts]==hullConsBefore+3 && w.Inventory.ConsumedByRecipe[Commodity.Electronics]==elecConsBefore+2,"consumption booked exactly");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore-600 && w.GetFirm(st.OwnerFirmId).Credits==ownerBefore+600,"600 cr transferred to station owner");
+    Assert(w.Events.Any(e=>e.Kind=="player_bought_escort"),"purchase event logged");
+    EconomyChecks.Reconcile(w);
+    // Undocked rejection
+    PlayerActions.Undock(w);
+    Assert(!PlayerActions.BuyEscortShip(w,"interceptor").Ok,"undocked rejected");
+    Assert(p.Escorts.Count==1,"no escort added while undocked");
+    // Unaffordable rejection
+    var w2=Scenarios.MinimalCycle(42); var p2=PlayerActions.EnablePlayer(w2,"Capt. Poor",startingCredits:100);
+    var st2=w2.Stations[1]; foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st2.Capacity[c]=200; st2.Stock[c]=st2.GetStock(c)+10; w2.Inventory.Founding[c]+=10; }
+    Assert(!PlayerActions.BuyEscortShip(w2,"patrol_frigate").Ok,"unaffordable rejected");
+    Assert(p2.Escorts.Count==0,"no escort when unaffordable");
+    // Missing inputs rejection
+    var w3=Scenarios.MinimalCycle(42); PlayerActions.EnablePlayer(w3,"Capt. Stockless",startingCredits:4000);
+    Assert(!PlayerActions.BuyEscortShip(w3,"patrol_frigate").Ok,"missing inputs rejected");
+    Assert(!PlayerActions.BuyEscortShip(w3,"").Ok,"empty hull rejected");
+    EconomyChecks.Reconcile(w3);
+});
+Test("Slice 16 SpawnPlayerEscorts and ApplyOutcomeToEconomy sync hull/CR and losses",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Fleet",startingCredits:4000);
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", CombatReadiness=1.0, HullFraction=0.8 });
+    p.Escorts.Add(new PlayerEscortShip{ Id=2, Name="Dart-1", HullId="interceptor", CombatReadiness=1.0, HullFraction=1.0 });
+    var battle=new CombatWorld{ ScenarioName="escort-sync", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var flagship=CombatEngine.SpawnShip(battle,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.SpawnPlayerEscorts(battle,w,flagship);
+    var spawned=battle.Ships.Where(s=>s.LinkedPlayerEscortId.HasValue).ToList();
+    Assert(spawned.Count==2,"both escorts spawned");
+    Assert(spawned.All(s=>s.Team==0 && s.Order==FleetOrder.Escort && s.EscortTargetId==flagship.Id),"escorts on Team 0 escorting flagship");
+    Assert(Math.Abs(spawned.First(s=>s.LinkedPlayerEscortId==1).HullHp-190*0.8)<0.001,"escort hull scaled by HullFraction");
+    spawned.First(s=>s.LinkedPlayerEscortId==1).HullHp=95; // half hull
+    spawned.First(s=>s.LinkedPlayerEscortId==2).Alive=false;
+    CombatEngine.ApplyOutcomeToEconomy(battle,w);
+    Assert(p.Escorts.Count==1 && p.Escorts[0].Id==1,"destroyed escort removed");
+    Assert(Math.Abs(p.Escorts[0].HullFraction-0.5)<1e-9,"survivor hull fraction synced");
+    Assert(Math.Abs(p.Escorts[0].CombatReadiness-0.88)<1e-9,"survivor CR decayed by 0.12");
+    Assert(w.Events.Any(e=>e.Kind=="player_escort_lost"),"loss event logged");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 16 RecoverPlayerReadiness restores escort CR with Supplies",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Recover",startingCredits:4000);
+    p.CombatReadiness=1.0;
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", CombatReadiness=0.5 });
+    p.Cargo[Commodity.Supplies]=2; w.Inventory.Founding[Commodity.Supplies]+=2;
+    long consumedBefore=w.Inventory.ConsumedByDemand[Commodity.Supplies];
+    Assert(Simulator.RecoverPlayerReadiness(w),"escort recovery succeeds");
+    Assert(Math.Abs(p.Escorts[0].CombatReadiness-0.7)<1e-9,"escort CR +0.20");
+    Assert(p.GetCargo(Commodity.Supplies)==1,"one Supplies consumed");
+    Assert(w.Inventory.ConsumedByDemand[Commodity.Supplies]==consumedBefore+1,"Supplies booked to ConsumedByDemand");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 16 WorldSave round-trip preserves Player.Escorts",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    var p=PlayerActions.EnablePlayer(aw.Economy,"Capt. Save",startingCredits:4000);
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", CombatReadiness=0.88, HullFraction=0.5 });
+    p.Escorts.Add(new PlayerEscortShip{ Id=2, Name="Dart-1", HullId="interceptor", CombatReadiness=1.0, HullFraction=1.0 });
+    string path=TempFile();
+    try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy.Player!;
+        Assert(re.Escorts.Count==2,"escorts preserved");
+        Assert(re.Escorts[0].Id==1 && re.Escorts[0].Name=="Aegis-1" && re.Escorts[0].HullId=="patrol_frigate" && Math.Abs(re.Escorts[0].CombatReadiness-0.88)<1e-9 && Math.Abs(re.Escorts[0].HullFraction-0.5)<1e-9,"first escort fields preserved");
+        Assert(re.Escorts[1].Id==2 && re.Escorts[1].HullId=="interceptor","second escort preserved");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

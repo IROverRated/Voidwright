@@ -20,7 +20,8 @@ public static class CombatEngine
         int? linkedHaulerId = null,
         Commodity? cargoKind = null,
         int cargoQty = 0,
-        int? linkedPatrolId = null)
+        int? linkedPatrolId = null,
+        int? linkedPlayerEscortId = null)
     {
         var hull = HullCatalog.Get(hullId);
         var ship = new CombatShip
@@ -41,6 +42,7 @@ public static class CombatEngine
             EscortTargetId = escortTargetId,
             LinkedHaulerId = linkedHaulerId,
             LinkedPatrolId = linkedPatrolId,
+            LinkedPlayerEscortId = linkedPlayerEscortId,
             CargoKind = cargoKind,
             CargoQty = cargoQty,
             Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, AimAngle = angle + hp.NeutralAngle }).ToArray()
@@ -49,6 +51,24 @@ public static class CombatEngine
         if (team == 0) world.Team0Started++;
         else world.Team1Started++;
         return ship;
+    }
+
+    public static void SpawnPlayerEscorts(CombatWorld combat, EconomyWorld economy, CombatShip flagship)
+    {
+        var player = economy.Player;
+        if (player == null) return;
+        var escorts = player.Escorts.ToArray();
+        for (int i = 0; i < escorts.Length; i++)
+        {
+            var escort = escorts[i];
+            HullDef hull;
+            try { hull = HullCatalog.Get(escort.HullId); }
+            catch (ArgumentException) { hull = HullCatalog.PatrolFrigate; }
+            double yOff = (i - (escorts.Length - 1) * 0.5) * 60;
+            var ship = SpawnShip(combat, escort.Name, 0, hull.Id, flagship.X - 90, flagship.Y + yOff, flagship.Angle,
+                FleetOrder.Escort, escortTargetId: flagship.Id, linkedPlayerEscortId: escort.Id);
+            ship.HullHp = Math.Max(1.0, hull.MaxHull * escort.HullFraction);
+        }
     }
 
     public static bool SwitchPlayerShip(CombatWorld world, int shipId)
@@ -229,6 +249,27 @@ public static class CombatEngine
                     economy.CombatRepairCreditsSpent += amount;
                     economy.Events.Add(new SimEvent(economy.Tick, "patrol_repaired",
                         $"{patrol.Name} ({s.Name}) repaired for {amount} cr (hull {s.HullHp}/{s.Hull.MaxHull})."));
+                }
+            }
+        }
+        // Slice 16: sync player escort hull/CR back to the economy fleet.
+        if (economy.Player != null)
+        {
+            foreach (var s in battle.Ships)
+            {
+                if (!s.LinkedPlayerEscortId.HasValue) continue;
+                var escort = economy.Player.Escorts.FirstOrDefault(e => e.Id == s.LinkedPlayerEscortId.Value);
+                if (escort == null) continue;
+                if (!s.Alive && !s.Retreated)
+                {
+                    economy.Player.Escorts.Remove(escort);
+                    economy.Events.Add(new SimEvent(economy.Tick, "player_escort_lost",
+                        $"Escort {escort.Name} ({s.Name}) lost in combat."));
+                }
+                else if (s.Alive)
+                {
+                    escort.HullFraction = Math.Clamp(s.Hull.MaxHull > 0 ? s.HullHp / s.Hull.MaxHull : 1.0, 0.05, 1.0);
+                    escort.CombatReadiness = Math.Max(0.0, escort.CombatReadiness - 0.12);
                 }
             }
         }

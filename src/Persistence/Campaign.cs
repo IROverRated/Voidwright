@@ -177,7 +177,7 @@ public static class CampaignEngine
 
         // Player ship (carrying real cargo)
         var primaryCargo = p.Cargo.OrderByDescending(kv => kv.Value).FirstOrDefault();
-        CombatEngine.SpawnShip(
+        var flagship = CombatEngine.SpawnShip(
             battle,
             name: $"{p.ShipName} (Player)",
             team: 0,
@@ -187,6 +187,7 @@ public static class CampaignEngine
             isPlayer: true,
             cargoKind: primaryCargo.Value > 0 ? primaryCargo.Key : null,
             cargoQty: primaryCargo.Value);
+        if (p.Escorts.Count > 0) CombatEngine.SpawnPlayerEscorts(battle, econ, flagship);
 
         // Local friendly patrol escort if any delegated fleet is nearby
         var localPatrol = state.World.DelegatedFleets.FirstOrDefault(f => f.CurrentSystemId == p.CurrentSystemId);
