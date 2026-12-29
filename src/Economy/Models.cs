@@ -60,11 +60,31 @@ public sealed record MarketQuote(
     int IssuedTick,
     int MaxAgeTicks);
 
+public sealed class Faction
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public string Code { get; init; } = "";
+}
+
+// Canonical order: FactionAId < FactionBId. Standing -100..100,
+// TariffBps 0..5000 (basis points of sell price per unit).
+public sealed class FactionRelation
+{
+    public int FactionAId { get; set; }
+    public int FactionBId { get; set; }
+    public int Standing { get; set; }
+    public int TariffBps { get; set; }
+    public bool Embargo { get; set; }
+}
+
 public sealed class Firm
 {
     public int Id { get; init; }
     public string Name { get; init; } = "";
     public string Kind { get; init; } = "independent";
+    // 0 = neutral / independent (no faction). Faction ids start at 1.
+    public int FactionId { get; set; }
     public long Credits { get; set; }
     // Capital at creation (after any scenario scaling); expansion needs
     // Credits > 3 * StartingCredits. Old saves default to 0 and are
@@ -363,6 +383,13 @@ public sealed class EconomyWorld
     public int ProcurementDeliveries { get; set; }
     public int ProcurementUnitsDelivered { get; set; }
     public long ProcurementCreditsSpent { get; set; }
+    // Factions and diplomacy (Slice 4).
+    public List<Faction> Factions { get; } = new();
+    public List<FactionRelation> FactionRelations { get; } = new();
+    public int CrossFactionDeliveries { get; set; }
+    public int SameFactionDeliveries { get; set; }
+    public long TariffCreditsCollected { get; set; }
+    public int EmbargoBlockedContracts { get; set; }
     // Firm lifecycle counters (Slice 2).
     public int Expansions { get; set; }
     public int Auctions { get; set; }
@@ -375,4 +402,32 @@ public sealed class EconomyWorld
 
     public Firm GetFirm(int firmId) => Firms[firmId];
     public Station GetStation(int stationId) => Stations[stationId];
+
+    // Neutral default when no relation is stored; never mutates state.
+    public FactionRelation GetRelation(int factionA, int factionB)
+    {
+        int a = Math.Min(factionA, factionB), b = Math.Max(factionA, factionB);
+        return FactionRelations.FirstOrDefault(r => r.FactionAId == a && r.FactionBId == b)
+            ?? new FactionRelation { FactionAId = a, FactionBId = b };
+    }
+
+    public void SetTariff(int factionA, int factionB, int tariffBps)
+    {
+        var r = GetRelation(factionA, factionB);
+        r.TariffBps = Math.Clamp(tariffBps, 0, 5000);
+        UpsertRelation(r);
+    }
+
+    public void SetEmbargo(int factionA, int factionB, bool embargo)
+    {
+        var r = GetRelation(factionA, factionB);
+        r.Embargo = embargo;
+        UpsertRelation(r);
+    }
+
+    void UpsertRelation(FactionRelation relation)
+    {
+        int idx = FactionRelations.FindIndex(r => r.FactionAId == relation.FactionAId && r.FactionBId == relation.FactionBId);
+        if (idx >= 0) FactionRelations[idx] = relation; else FactionRelations.Add(relation);
+    }
 }

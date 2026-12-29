@@ -363,9 +363,15 @@ public static class CampaignEngine
             TotalDeliveries = oldEcon.TotalDeliveries,
             CancelledContracts = oldEcon.CancelledContracts,
             InterceptedShipments = oldEcon.InterceptedShipments,
+            CrossFactionDeliveries = oldEcon.CrossFactionDeliveries,
+            SameFactionDeliveries = oldEcon.SameFactionDeliveries,
+            TariffCreditsCollected = oldEcon.TariffCreditsCollected,
+            EmbargoBlockedContracts = oldEcon.EmbargoBlockedContracts,
             FuelUnitsPerDistance = oldEcon.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = oldEcon.QuoteMaxAgeTicks
         };
+        if (oldEcon.Factions != null) econ.Factions.AddRange(oldEcon.Factions);
+        if (oldEcon.FactionRelations != null) econ.FactionRelations.AddRange(oldEcon.FactionRelations);
         econ.Firms.AddRange(oldEcon.Firms);
         econ.Stations.AddRange(oldEcon.Stations);
         econ.Haulers.AddRange(oldEcon.Haulers);

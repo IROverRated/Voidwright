@@ -114,6 +114,22 @@ public static class Scenarios
         var freightB = AddFirm(world, "Vanguard Haulage", "logistics", 18000);
         var civic = AddFirm(world, "Sector Trade Directorate", "civic", 45000);
 
+        // Slice 4: three factions, neutral relations by default (0 tariff,
+        // no embargo) so existing frontier baselines stay healthy.
+        // Faction ids start at 1; 0 remains neutral/independent.
+        var hegemony = AddFaction(world, "Core Hegemony", "CORE");
+        var syndicate = AddFaction(world, "Rim Syndicate", "RIM");
+        var guilds = AddFaction(world, "Free Guilds", "GUILD");
+        ironCorp.FactionId = hegemony.Id;
+        fuelCorp.FactionId = syndicate.Id;
+        forgeCorp.FactionId = hegemony.Id;
+        techCorp.FactionId = guilds.Id;
+        freightA.FactionId = hegemony.Id;
+        freightB.FactionId = syndicate.Id;
+        civic.FactionId = guilds.Id;
+        foreach (var (a, b) in new[] { (hegemony.Id, syndicate.Id), (hegemony.Id, guilds.Id), (syndicate.Id, guilds.Id) })
+            world.FactionRelations.Add(new FactionRelation { FactionAId = a, FactionBId = b });
+
         // Pick systems from the largest connected component ranked by resource richness & hub centrality
         int largestComp = topo.ComponentBySystem
             .GroupBy(c => c)
@@ -342,6 +358,13 @@ public static class Scenarios
     }
 
     static string Label(StarSystem s) => string.IsNullOrEmpty(s.Name) ? $"VW-{s.Id:D5}" : s.Name;
+
+    static Faction AddFaction(EconomyWorld world, string name, string code)
+    {
+        var f = new Faction { Id = world.Factions.Count + 1, Name = name, Code = code };
+        world.Factions.Add(f);
+        return f;
+    }
 
     static Firm AddFirm(EconomyWorld world, string name, string kind, long credits)
     {

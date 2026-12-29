@@ -1162,6 +1162,15 @@ public static class Simulator
             var leg2 = Pathfinding.ShortestSafePath(world, world.GetStation(sq.StationId).SystemId, world.GetStation(bq.StationId).SystemId);
             if (leg2 == null) { anyLeg2Disrupted = true; continue; }
             int optimistic = qtyUpper * (bq.UnitPrice - sq.UnitPrice) - EstimateFuel(world, leg2.TotalDistance) * fuelBaseCost;
+            int factionSrc = FactionOfStation(world, sq.StationId);
+            int factionDst = FactionOfStation(world, bq.StationId);
+            if (IsCrossFaction(factionSrc, factionDst))
+            {
+                var rel = world.GetRelation(factionSrc, factionDst);
+                if (rel.Embargo) { world.EmbargoBlockedContracts++; continue; }
+                if (rel.TariffBps > 0)
+                    optimistic -= qtyUpper * (int)((long)bq.UnitPrice * rel.TariffBps / 10000);
+            }
             if (optimistic <= 0) continue;
             candidates.Add(new CandidateContract(sq.StationId, bq.StationId, sq.Commodity, sq.UnitPrice, bq.UnitPrice, leg2, optimistic));
         }
@@ -1225,6 +1234,15 @@ public static class Simulator
             int estTicks = Math.Max(1, (int)Math.Ceiling(totalDist / h.Speed)) + 1;
             int tripCost = fuelNeeded * fuelBaseCost + estTicks * (h.WagePerTick + h.MaintenancePerTick);
             int netMargin = qty * (cand.SellUnitPrice - cand.BuyUnitPrice) - tripCost;
+            int factionSrc = FactionOfStation(world, cand.SourceStationId);
+            int factionDst = FactionOfStation(world, cand.DestStationId);
+            if (IsCrossFaction(factionSrc, factionDst))
+            {
+                var rel = world.GetRelation(factionSrc, factionDst);
+                if (rel.Embargo) continue;
+                if (rel.TariffBps > 0)
+                    netMargin -= qty * (int)((long)cand.SellUnitPrice * rel.TariffBps / 10000);
+            }
             if (netMargin <= 0) continue;
             if (best == null || netMargin > best.ExpectedMargin ||
                 (netMargin == best.ExpectedMargin && (cand.SourceStationId < best.SourceStationId ||
@@ -1436,6 +1454,23 @@ public static class Simulator
 
         dst.Stock[c.Commodity] = dst.GetStock(c.Commodity) + h.CargoQty;
         int delivered = h.CargoQty;
+        // Faction accounting: in-flight contracts finish cleanly even if
+        // an embargo was imposed after pickup; only new dispatch is blocked.
+        int factionSrc = FactionOfStation(world, c.SourceStationId);
+        int factionDst = FactionOfStation(world, c.DestStationId);
+        if (IsCrossFaction(factionSrc, factionDst))
+        {
+            world.CrossFactionDeliveries++;
+            var rel = world.GetRelation(factionSrc, factionDst);
+            if (rel.TariffBps > 0)
+            {
+                int tariffPerUnit = (int)((long)c.SellUnitPrice * rel.TariffBps / 10000);
+                long tariffTotal = Math.Min(world.GetFirm(h.OwnerFirmId).Credits, (long)tariffPerUnit * delivered);
+                if (tariffTotal > 0 && TryTransfer(world, h.OwnerFirmId, EconomyWorld.LaborPoolAccountId, tariffTotal, "faction_tariff"))
+                    world.TariffCreditsCollected += tariffTotal;
+            }
+        }
+        else world.SameFactionDeliveries++;
         // Procurement accounting on the standard delivery path: the
         // escrow payment above already moved the money via
         // TryTransfer; this only records fulfilment against an active
@@ -1488,6 +1523,12 @@ public static class Simulator
         h.Fuel = fuel; h.CurrentSystemId = sys;
         return status;
     }
+
+    static bool IsCrossFaction(int factionSrc, int factionDst) =>
+        factionSrc > 0 && factionDst > 0 && factionSrc != factionDst;
+
+    static int FactionOfStation(EconomyWorld world, int stationId) =>
+        world.GetFirm(world.GetStation(stationId).OwnerFirmId).FactionId;
 
     static int EstimateFuel(EconomyWorld world, double distance) =>
         Math.Max(0, (int)Math.Ceiling(distance * world.FuelUnitsPerDistance));

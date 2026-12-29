@@ -68,6 +68,30 @@ public static class EconomyReporting
                 world.Auctions,
                 world.Bailouts
             },
+            Factions = new
+            {
+                List = world.Factions.Select(f => new
+                {
+                    f.Id,
+                    f.Name,
+                    f.Code,
+                    FirmCount = world.Firms.Count(x => x.FactionId == f.Id),
+                    StationCount = world.Stations.Count(st => world.GetFirm(st.OwnerFirmId).FactionId == f.Id),
+                    ActiveEmbargoes = world.FactionRelations.Count(r => r.Embargo && (r.FactionAId == f.Id || r.FactionBId == f.Id))
+                }).ToArray(),
+                Relations = world.FactionRelations.Select(r => new
+                {
+                    r.FactionAId,
+                    r.FactionBId,
+                    r.Standing,
+                    r.TariffBps,
+                    r.Embargo
+                }).ToArray(),
+                world.CrossFactionDeliveries,
+                world.SameFactionDeliveries,
+                world.TariffCreditsCollected,
+                world.EmbargoBlockedContracts
+            },
             Shipyard = new
             {
                 world.ShipsBuilt,

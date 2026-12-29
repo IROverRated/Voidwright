@@ -1466,4 +1466,68 @@ Test("procurement telemetry and WorldSave round-trip preserve orders and counter
         Assert(re.ProcurementOrders.Count==aw.Economy.ProcurementOrders.Count && re.ProcurementOrdersIssued==aw.Economy.ProcurementOrdersIssued,"deterministic continuation after round-trip");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("frontier seeds three factions with neutral relations and firm assignments",()=>{
+    var w=Scenarios.Create("frontier",42,15);
+    Assert(w.Factions.Count==3 && w.Factions.Select(f=>f.Name).SequenceEqual(["Core Hegemony","Rim Syndicate","Free Guilds"]),"three named factions seeded");
+    Assert(w.FactionRelations.Count==3 && w.FactionRelations.All(r=>r.TariffBps==0 && !r.Embargo && r.FactionAId<r.FactionBId),"neutral canonical relations");
+    Assert(w.Firms.All(f=>f.FactionId>=1 && f.FactionId<=3),"every frontier firm assigned a faction");
+    var minimal=Scenarios.Create("minimal",42);
+    Assert(minimal.Factions.Count==0 && minimal.Firms.All(f=>f.FactionId==0),"minimal stays neutral/default");
+});
+Test("faction relation helpers are symmetric, canonical and clamped",()=>{
+    var w=Scenarios.Create("frontier",42,15);
+    w.SetTariff(2,1,99999); Assert(w.GetRelation(1,2).TariffBps==5000 && w.GetRelation(2,1).TariffBps==5000,"tariff clamped and symmetric");
+    w.SetEmbargo(3,1,true); Assert(w.GetRelation(1,3).Embargo && w.FactionRelations.Count(r=>r.FactionAId==1 && r.FactionBId==3)==1,"embargo stored once in canonical order");
+    w.SetEmbargo(1,3,false); Assert(!w.GetRelation(3,1).Embargo,"embargo lift symmetric");
+});
+Test("embargo blocks new cross-faction deliveries and lifting restores them",()=>{
+    var w=Scenarios.Create("frontier",42,15);
+    Simulator.Run(w,300,verifyEveryTick:true);
+    int baselineCross=w.CrossFactionDeliveries;
+    Assert(baselineCross>0,$"expected cross-faction deliveries before embargo, got {baselineCross}");
+    foreach(var r in w.FactionRelations.ToArray()) w.SetEmbargo(r.FactionAId,r.FactionBId,true);
+    int blockedBefore=w.EmbargoBlockedContracts;
+    Simulator.Run(w,80,verifyEveryTick:true); // grace for in-flight contracts
+    int crossAfterGrace=w.CrossFactionDeliveries;
+    Simulator.Run(w,200,verifyEveryTick:true);
+    Assert(w.EmbargoBlockedContracts>blockedBefore,"embargo increments EmbargoBlockedContracts");
+    Assert(w.CrossFactionDeliveries==crossAfterGrace,$"no new cross-faction deliveries under embargo ({crossAfterGrace} -> {w.CrossFactionDeliveries})");
+    foreach(var r in w.FactionRelations.ToArray()) w.SetEmbargo(r.FactionAId,r.FactionBId,false);
+    Simulator.Run(w,300,verifyEveryTick:true);
+    Assert(w.CrossFactionDeliveries>crossAfterGrace,$"lifting embargo restores cross-faction deliveries ({crossAfterGrace} -> {w.CrossFactionDeliveries})");
+    EconomyChecks.Reconcile(w);
+});
+Test("tariff reduces margin and transfers credits to LaborPool with exact conservation",()=>{
+    var w=Scenarios.Create("frontier",42,15);
+    foreach(var r in w.FactionRelations.ToArray()) w.SetTariff(r.FactionAId,r.FactionBId,1000);
+    Simulator.Run(w,500,verifyEveryTick:true);
+    Assert(w.CrossFactionDeliveries>0,$"expected cross-faction deliveries under tariff, got {w.CrossFactionDeliveries}");
+    Assert(w.TariffCreditsCollected>0,$"expected tariff credits collected, got {w.TariffCreditsCollected}");
+    Assert(w.MoneyLedger.Any(e=>e.Reason=="faction_tariff" && e.ToAccountId==EconomyWorld.LaborPoolAccountId && e.Amount>0),"tariff transfer recorded to LaborPool");
+    EconomyChecks.Reconcile(w);
+});
+Test("faction telemetry and WorldSave round-trip preserve relations, tariffs, embargoes and counters",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    AutonomyEngine.Run(aw,20,verifyEveryTick:true);
+    var econ=aw.Economy;
+    econ.SetTariff(1,2,2500); econ.SetEmbargo(1,3,true);
+    econ.CrossFactionDeliveries=7; econ.SameFactionDeliveries=11; econ.TariffCreditsCollected=1234; econ.EmbargoBlockedContracts=5;
+    var report=EconomyReporting.BuildReport(econ,10,true);
+    string json=JsonSerializer.Serialize(report);
+    using var doc=JsonDocument.Parse(json);
+    Assert(doc.RootElement.TryGetProperty("Factions",out var fac),"report includes Factions");
+    Assert(fac.GetProperty("CrossFactionDeliveries").GetInt32()==7 && fac.GetProperty("TariffCreditsCollected").GetInt64()==1234 && fac.GetProperty("EmbargoBlockedContracts").GetInt32()==5,"faction counters in telemetry");
+    Assert(fac.GetProperty("List").GetArrayLength()==3,"faction list in telemetry");
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path);
+        var reloaded=WorldSave.Load(path); var re=reloaded.Economy;
+        Assert(re.Factions.Count==3 && re.Factions[0].Name=="Core Hegemony" && re.Factions[0].Code=="CORE","factions round-trip");
+        Assert(re.GetRelation(2,1).TariffBps==2500 && re.GetRelation(1,3).Embargo,"tariff and embargo round-trip symmetrically");
+        Assert(re.Firms.Select(f=>f.FactionId).SequenceEqual(econ.Firms.Select(f=>f.FactionId)),"firm FactionId round-trips");
+        Assert(re.CrossFactionDeliveries==7 && re.SameFactionDeliveries==11 && re.TariffCreditsCollected==1234 && re.EmbargoBlockedContracts==5,"faction counters round-trip");
+        AutonomyEngine.Run(aw,10,verifyEveryTick:true); AutonomyEngine.Run(reloaded,10,verifyEveryTick:true);
+        Assert(re.LaborPoolCredits==econ.LaborPoolCredits && re.TotalDeliveries==econ.TotalDeliveries,"deterministic continuation after faction round-trip");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

@@ -72,10 +72,16 @@ public static class WorldSave
             Expansions = envelope.World.Economy.Expansions,
             Auctions = envelope.World.Economy.Auctions,
             Bailouts = envelope.World.Economy.Bailouts,
+            CrossFactionDeliveries = envelope.World.Economy.CrossFactionDeliveries,
+            SameFactionDeliveries = envelope.World.Economy.SameFactionDeliveries,
+            TariffCreditsCollected = envelope.World.Economy.TariffCreditsCollected,
+            EmbargoBlockedContracts = envelope.World.Economy.EmbargoBlockedContracts,
             AttritionRate = envelope.World.Economy.AttritionRate,
             FuelUnitsPerDistance = envelope.World.Economy.FuelUnitsPerDistance,
             QuoteMaxAgeTicks = envelope.World.Economy.QuoteMaxAgeTicks
         };
+        if (envelope.World.Economy.Factions != null) reloadedEcon.Factions.AddRange(envelope.World.Economy.Factions);
+        if (envelope.World.Economy.FactionRelations != null) reloadedEcon.FactionRelations.AddRange(envelope.World.Economy.FactionRelations);
         reloadedEcon.Firms.AddRange(envelope.World.Economy.Firms);
         // Backfill Slice 2 field for saves written before StartingCredits existed.
         foreach (var f in reloadedEcon.Firms)
