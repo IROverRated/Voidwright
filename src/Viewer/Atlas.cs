@@ -1401,7 +1401,9 @@ public partial class Atlas : Node2D
             $"Year {w.CurrentYear} · Tick {w.Tick}\n" +
             $"Credits: {firm.Credits:N0} cr\n" +
             $"Fuel: {p.Fuel}/{p.FuelCapacity} · Cargo: {p.CargoUsed}/{p.CargoCapacity}\n" +
-            $"Enterprise: {ent.OwnedFreighters} frt ({ent.FreighterDeliveries} del) · {ent.OwnedStations} stn · {ent.OwnedPatrols} pat";
+            $"Enterprise: {ent.OwnedFreighters} frt ({ent.FreighterDeliveries} del) · {ent.OwnedStations} stn · {ent.OwnedPatrols} pat" +
+            $"\nCR {(int)Math.Round(p.CombatReadiness * 100)}% · Escorts {p.Escorts.Count} · Mods {p.InstalledHullMods.Count}/3 · XP {p.CombatXp} (G{p.GunnerySkill}/S{p.ShieldsSkill}/H{p.HelmSkill}{(p.UnspentSkillPoints > 0 ? $" +{p.UnspentSkillPoints}pt" : "")})" +
+            (p.CommissionFactionId is int cid && cid > 0 ? $" · Comm: {econ.Factions.FirstOrDefault(f => f.Id == cid)?.Code ?? cid.ToString()}" : "");
 
         if (p.ActiveJob is PlayerJob job)
         {
@@ -1615,6 +1617,26 @@ public partial class Atlas : Node2D
             }
         }
 
+        // Galaxy event badges: pulsing outer ring + compact tag per active event.
+        foreach (var ev in econ.ActiveGalaxyEvents)
+        {
+            if (ev.SystemId < 0 || ev.SystemId >= m.Systems.Length || !ev.IsActiveAt(w.Tick)) continue;
+            var (badgeColor, badgeTag) = ev.Kind switch
+            {
+                "resource_boom" => (emerald, "BOOM"),
+                "pirate_surge" => (coral, "PIRATES"),
+                "trade_fair" => (new Color("ffd166"), "FAIR"),
+                "industrial_strike" => (amber, "STRIKE"),
+                _ => (default(Color), ""),
+            };
+            if (badgeTag.Length == 0) continue;
+            var esp = Pos(m.Systems[ev.SystemId]);
+            if (esp.X < minX || esp.X > maxX || esp.Y < minY || esp.Y > maxY) continue;
+            float badgePulse = 17f + 3f * MathF.Sin((float)galTime * 4f + ev.Id);
+            DrawArc(esp, badgePulse, 0, MathF.Tau, 32, badgeColor, 2f, true);
+            DrawString(ThemeDB.FallbackFont, esp + new Vector2(-16, -20), badgeTag, fontSize: 9, modulate: badgeColor);
+        }
+
         // Stations & pulsing shortage alerts
         foreach (var st in econ.Stations)
         {
@@ -1697,6 +1719,8 @@ public partial class Atlas : Node2D
             $"PROCUREMENT  Active {activeOrders} · Deliveries {econ.ProcurementDeliveries} · Spent {econ.ProcurementCreditsSpent:N0} cr\n" +
             $"DIPLOMACY  Tariff/Embargo pairs {tariffPairs.Count} ({pairSummary}) · Events {econ.DiplomaticEventsCount}\n" +
             $"SECURITY  Patrols {econ.Patrols.Count} · RaidsPrevented {econ.RaidsPrevented} · BlockadesCleared {econ.BlockadesCleared} · PatrolsLost {econ.PatrolsLost}";
+        if (econ.ActiveGalaxyEvents.Count > 0 || econ.GalaxyEventsTriggered > 0)
+            text += $"\nEVENTS: {econ.ActiveGalaxyEvents.Count} active";
         if (econ.Factions.Count > 0)
         {
             var counts = Simulator.ComputeFactionTerritoryCounts(econ);
