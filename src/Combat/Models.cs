@@ -33,6 +33,16 @@ public enum ShipSystemKind
     FlareLauncher
 }
 
+public sealed class OfficerSkills
+{
+    int _gunnery;
+    int _shields;
+    int _helm;
+    public int Gunnery { get => _gunnery; set => _gunnery = Math.Clamp(value, 0, 3); }
+    public int Shields { get => _shields; set => _shields = Math.Clamp(value, 0, 3); }
+    public int Helm { get => _helm; set => _helm = Math.Clamp(value, 0, 3); }
+}
+
 public sealed class TurretState
 {
     public HardpointDef Def { get; init; } = null!;
@@ -68,6 +78,7 @@ public sealed class CombatShip
     public bool Retreated { get; set; }
     public FleetOrder Order { get; set; } = FleetOrder.Attack;
     public int? EscortTargetId { get; set; }
+    public OfficerSkills Skills { get; init; } = new();
     public bool IsPlayerControlled { get; set; }
     public bool Thrusting { get; set; }
     public int SystemActiveTicks { get; set; }

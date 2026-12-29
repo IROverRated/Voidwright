@@ -277,6 +277,20 @@ public static class CombatEngine
         if (battle.Ships.Any(s => s.IsPlayerControlled) && economy.Player != null)
         {
             var player = economy.Player;
+            int destroyedEnemies = battle.Ships.Count(s => s.Team == 1 && !s.Alive && !s.Retreated);
+            if (destroyedEnemies > 0)
+            {
+                player.CombatXp += destroyedEnemies * 50;
+                int earned = player.CombatXp / 100;
+                if (earned > player.TotalSkillPointsEarned)
+                {
+                    int delta = earned - player.TotalSkillPointsEarned;
+                    player.UnspentSkillPoints += delta;
+                    player.TotalSkillPointsEarned = earned;
+                    economy.Events.Add(new SimEvent(economy.Tick, "captain_level_up",
+                        $"Captain earned {delta} skill point(s) at {player.CombatXp} combat XP ({player.UnspentSkillPoints} unspent)."));
+                }
+            }
             player.CombatReadiness = Math.Clamp(player.CombatReadiness - 0.15, 0.0, 1.0);
             foreach (var s in battle.Ships)
             {
@@ -472,7 +486,7 @@ public static class CombatEngine
         {
             s.OverloadTicks--;
             // Shields forced down; bleed both flux types at normal rate so recovery is possible.
-            double amount = s.Hull.FluxDissipation * CombatWorld.Dt;
+            double amount = EffectiveFluxDissipation(s) * CombatWorld.Dt;
             double fromHard = Math.Min(s.HardFlux, amount);
             s.HardFlux -= fromHard;
             s.SoftFlux = Math.Max(0, s.SoftFlux - (amount - fromHard));
@@ -487,7 +501,7 @@ public static class CombatEngine
 
         if (s.Venting)
         {
-            double amount = 2.0 * s.Hull.FluxDissipation * CombatWorld.Dt;
+            double amount = 2.0 * EffectiveFluxDissipation(s) * CombatWorld.Dt;
             double fromHard = Math.Min(s.HardFlux, amount);
             s.HardFlux -= fromHard;
             s.SoftFlux = Math.Max(0, s.SoftFlux - (amount - fromHard));
@@ -501,22 +515,26 @@ public static class CombatEngine
         }
 
         if (s.ShieldsUp) s.SoftFlux += s.Hull.ShieldUpkeep * CombatWorld.Dt;
-        double diss = s.Hull.FluxDissipation * CombatWorld.Dt;
+        double diss = EffectiveFluxDissipation(s) * CombatWorld.Dt;
         s.SoftFlux = Math.Max(0, s.SoftFlux - diss);
         if (!s.ShieldsUp) s.HardFlux = Math.Max(0, s.HardFlux - diss);
         CheckOverload(world, s);
         SyncHeat(s);
     }
 
+    static double EffectiveFluxDissipation(CombatShip s) =>
+        s.Hull.FluxDissipation * (1.0 + 0.10 * Math.Clamp(s.Skills.Shields, 0, 3));
+
     static void StepPlayerShip(CombatWorld world, CombatShip s, PlayerFlightInput inp)
     {
         if (inp.ActivateSystem) TryActivateSystem(world, s);
-        if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * CombatWorld.Dt;
-        if (inp.TurnRight) s.Angle += s.Hull.TurnRate * CombatWorld.Dt;
+        double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
+        if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * helmFactor * CombatWorld.Dt;
+        if (inp.TurnRight) s.Angle += s.Hull.TurnRate * helmFactor * CombatWorld.Dt;
         s.Thrusting = inp.Thrust;
         if (inp.Thrust)
         {
-            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }
@@ -629,8 +647,8 @@ public static class CombatEngine
                     turret.AimAngle = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
                     if (turret.Cooldown == 0 && !s.IsOverloaded)
                     {
-                        turret.Cooldown = hp.CooldownTicks;
-                        s.SoftFlux += hp.Damage * 0.55;
+                        turret.Cooldown = Math.Max(2, hp.CooldownTicks - Math.Clamp(s.Skills.Gunnery, 0, 3));
+                        s.SoftFlux += hp.Damage * 0.55 * (1.0 - 0.08 * Math.Clamp(s.Skills.Gunnery, 0, 3));
                         missile.Active = false;
                         world.MissilesIntercepted++;
                         world.ShotsFired++;
@@ -658,8 +676,8 @@ public static class CombatEngine
 
             if (!shouldFire) continue;
 
-            turret.Cooldown = hp.CooldownTicks;
-            s.SoftFlux += hp.Damage * 0.55;
+            turret.Cooldown = Math.Max(2, hp.CooldownTicks - Math.Clamp(s.Skills.Gunnery, 0, 3));
+            s.SoftFlux += hp.Damage * 0.55 * (1.0 - 0.08 * Math.Clamp(s.Skills.Gunnery, 0, 3));
 
             int lifeTicks = Math.Max(8, (int)Math.Ceiling((hp.Range / hp.ProjectileSpeed) / CombatWorld.Dt));
             world.Projectiles.Add(new Projectile
@@ -762,14 +780,14 @@ public static class CombatEngine
             {
                 double absorbed = Math.Min(ship.FrontShield, shieldDmg);
                 ship.FrontShield -= absorbed;
-                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult;
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3));
                 dmg = Math.Max(0, shieldDmg - absorbed);
             }
             else
             {
                 double absorbed = Math.Min(ship.RearShield, shieldDmg);
                 ship.RearShield -= absorbed;
-                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult;
+                ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3));
                 dmg = Math.Max(0, shieldDmg - absorbed);
             }
         }
@@ -828,13 +846,14 @@ public static class CombatEngine
 
     static void SteerTowardsAngle(CombatShip s, double targetAngle, bool thrust)
     {
+        double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
         double diff = WrapAngle(targetAngle - s.Angle);
-        double maxStep = s.Hull.TurnRate * CombatWorld.Dt;
+        double maxStep = s.Hull.TurnRate * helmFactor * CombatWorld.Dt;
         s.Angle = WrapAngle(s.Angle + Math.Clamp(diff, -maxStep, maxStep));
         if (thrust && Math.Abs(diff) < 1.35)
         {
             s.Thrusting = true;
-            double accel = s.Hull.Accel * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }

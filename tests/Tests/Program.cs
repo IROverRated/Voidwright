@@ -2360,4 +2360,51 @@ Test("Slice 18 territory reporting and WorldSave round-trip preserve SystemsClai
         Assert(re.SystemsClaimed==4,"SystemsClaimed round-trips through WorldSave");
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Slice 19 Gunnery reduces weapon soft flux and turret cooldown vs 0/0/0",()=>{
+    CombatWorld Make(int gunnery){ var w=new CombatWorld{ScenarioName="gunnery",Mode=CombatMode.Arena,Seed=7,RngState=7}; var p=CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true); p.Skills.Gunnery=gunnery; CombatEngine.SpawnShip(w,"Enemy",1,"interceptor",200,0,Math.PI,FleetOrder.Attack); return w; }
+    var baseW=Make(0); var baseShip=baseW.Ships[0]; CombatEngine.Step(baseW,new PlayerFlightInput(true,false,false,false,true));
+    var skillW=Make(3); var skillShip=skillW.Ships[0]; CombatEngine.Step(skillW,new PlayerFlightInput(true,false,false,false,true));
+    Assert(baseW.ShotsFired>0 && skillW.ShotsFired>0,"both ships fired");
+    Assert(skillShip.SoftFlux < baseShip.SoftFlux - 0.1,$"gunnery soft flux lower ({skillShip.SoftFlux} < {baseShip.SoftFlux})");
+    Assert(skillShip.Turrets[0].Cooldown==Math.Max(2,14-3) && baseShip.Turrets[0].Cooldown==14,$"gunnery cooldown reduced ({skillShip.Turrets[0].Cooldown} vs {baseShip.Turrets[0].Cooldown})");
+});
+Test("Slice 19 Shields reduce hard flux and increase dissipation vs 0/0/0",()=>{
+    CombatWorld MakeHit(int shields){ var w=new CombatWorld{ScenarioName="shields",Mode=CombatMode.Arena,Seed=7,RngState=7}; var d=CombatEngine.SpawnShip(w,"Defender",0,"patrol_frigate",0,0,0,FleetOrder.Hold); d.Skills.Shields=shields; d.FrontShield=d.Hull.MaxShield*0.5; d.RearShield=d.Hull.MaxShield*0.5; w.Projectiles.Add(new Projectile{Id=w.NextProjectileId++,Team=1,SourceShipId=99,X=-20,Y=0,Vx=600,Vy=0,Damage=22,DamageType=DamageType.Energy,Radius=2.8,RemainingTicks=10,Active=true}); return w; }
+    var bw=MakeHit(0); CombatEngine.Step(bw); var bd=bw.Ships[0];
+    var sw=MakeHit(3); CombatEngine.Step(sw); var sd=sw.Ships[0];
+    Assert(bd.HardFlux>0 && sd.HardFlux>0,"shield hit generated hard flux");
+    Assert(Math.Abs(bd.HardFlux-22)<1e-9,$"baseline hard flux 22, got {bd.HardFlux}");
+    Assert(Math.Abs(sd.HardFlux-22*0.76)<1e-9,$"shields hard flux scaled by 0.76, got {sd.HardFlux}");
+    CombatWorld MakeDiss(int shields){ var w=new CombatWorld{ScenarioName="diss",Mode=CombatMode.Arena,Seed=7,RngState=7}; var d=CombatEngine.SpawnShip(w,"Defender",0,"patrol_frigate",0,0,0,FleetOrder.Hold); d.Skills.Shields=shields; d.ShieldsUp=false; d.SoftFlux=100; d.HardFlux=100; return w; }
+    var dw0=MakeDiss(0); CombatEngine.Step(dw0); var dw3=MakeDiss(3); CombatEngine.Step(dw3);
+    Assert(dw3.Ships[0].TotalFlux < dw0.Ships[0].TotalFlux - 0.1,$"shields dissipation higher ({dw3.Ships[0].TotalFlux} < {dw0.Ships[0].TotalFlux})");
+});
+Test("Slice 19 Helm increases thrust and turn rate vs 0/0/0",()=>{
+    CombatWorld Make(int helm){ var w=new CombatWorld{ScenarioName="helm",Mode=CombatMode.Arena,Seed=7,RngState=7}; var p=CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true); p.Skills.Helm=helm; return w; }
+    var bw=Make(0); CombatEngine.Step(bw,new PlayerFlightInput(true,false,true,false,false));
+    var sw=Make(3); CombatEngine.Step(sw,new PlayerFlightInput(true,false,true,false,false));
+    Assert(sw.Ships[0].Vx > bw.Ships[0].Vx*1.2,$"helm thrust faster ({sw.Ships[0].Vx} > {bw.Ships[0].Vx})");
+    Assert(Math.Abs(sw.Ships[0].Angle) > Math.Abs(bw.Ships[0].Angle)*1.2,$"helm turn faster ({sw.Ships[0].Angle} vs {bw.Ships[0].Angle})");
+});
+Test("Slice 19 combat victory awards XP, skill points at 100 thresholds, TrainSkill caps",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. XP",startingCredits:4000);
+    void Battle(int enemies){ var b=new CombatWorld{ScenarioName="xp",Mode=CombatMode.Arena,Seed=7,RngState=7}; CombatEngine.SpawnShip(b,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true); for(int i=0;i<enemies;i++){ var e=CombatEngine.SpawnShip(b,$"Enemy-{i}",1,"interceptor",200*i,0,Math.PI,FleetOrder.Attack); e.Alive=false; } CombatEngine.ApplyOutcomeToEconomy(b,w); }
+    Battle(2); Assert(p.CombatXp==100 && p.UnspentSkillPoints==1 && p.TotalSkillPointsEarned==1,"100 XP grants 1 point"); Assert(w.Events.Any(e=>e.Kind=="captain_level_up"),"captain_level_up logged");
+    Battle(1); Assert(p.CombatXp==150 && p.UnspentSkillPoints==1,"150 XP grants no new point");
+    Battle(1); Assert(p.CombatXp==200 && p.UnspentSkillPoints==2 && p.TotalSkillPointsEarned==2,"200 XP grants second point");
+    Assert(PlayerActions.TrainSkill(w,"GUNNERY").Ok && p.GunnerySkill==1 && p.UnspentSkillPoints==1,"case-insensitive gunnery training");
+    Assert(w.Events.Any(e=>e.Kind=="captain_skill_trained"),"captain_skill_trained logged");
+    Assert(!PlayerActions.TrainSkill(w,"unknown").Ok,"unknown skill rejected");
+    p.GunnerySkill=3; Assert(!PlayerActions.TrainSkill(w,"gunnery").Ok && p.UnspentSkillPoints==1,"capped skill rejected without spending");
+    p.UnspentSkillPoints=0; Assert(!PlayerActions.TrainSkill(w,"helm").Ok && p.HelmSkill==0,"no-points training rejected");
+    EconomyChecks.Reconcile(w);
+});
+Test("Slice 19 WorldSave and Campaign round-trip preserve XP and skills; StartEncounter copies skills",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); var p=PlayerActions.EnablePlayer(aw.Economy,"Capt. Skills",startingCredits:4000);
+    p.CombatXp=250; p.GunnerySkill=2; p.ShieldsSkill=1; p.HelmSkill=3; p.UnspentSkillPoints=1; p.TotalSkillPointsEarned=2;
+    string path=TempFile(); try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy.Player!; Assert(re.CombatXp==250 && re.GunnerySkill==2 && re.ShieldsSkill==1 && re.HelmSkill==3 && re.UnspentSkillPoints==1 && re.TotalSkillPointsEarned==2,"WorldSave preserves XP/skills"); } finally { if(File.Exists(path)) File.Delete(path); }
+    var camp=CampaignEngine.StartNew(seed:42,systems:15); var cp=camp.World.Economy.Player!; cp.CombatXp=350; cp.GunnerySkill=3; cp.ShieldsSkill=2; cp.HelmSkill=1; cp.UnspentSkillPoints=2; cp.TotalSkillPointsEarned=3;
+    var battle=CampaignEngine.StartEncounter(camp,"skill check",raiderCount:1); var flagship=battle.Ships.First(s=>s.IsPlayerControlled); Assert(flagship.Skills.Gunnery==3 && flagship.Skills.Shields==2 && flagship.Skills.Helm==1,"StartEncounter copies captain skills");
+    string cpath=TempFile(); try{ CampaignEngine.Save(camp,cpath); var lp=CampaignEngine.Load(cpath).World.Economy.Player!; Assert(lp.CombatXp==350 && lp.GunnerySkill==3 && lp.ShieldsSkill==2 && lp.HelmSkill==1 && lp.UnspentSkillPoints==2 && lp.TotalSkillPointsEarned==3,"Campaign preserves XP/skills"); } finally { if(File.Exists(cpath)) File.Delete(cpath); }
+});
 Console.WriteLine($"{passed} tests passed");

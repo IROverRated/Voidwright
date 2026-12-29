@@ -51,6 +51,12 @@ public sealed class PlayerShip
     public int JumpsCompleted { get; set; }
     public Dictionary<int, int> FactionStanding { get; } = new();
     public List<PlayerEscortShip> Escorts { get; } = new();
+    public int CombatXp { get; set; }
+    public int GunnerySkill { get; set; }
+    public int ShieldsSkill { get; set; }
+    public int HelmSkill { get; set; }
+    public int UnspentSkillPoints { get; set; }
+    public int TotalSkillPointsEarned { get; set; }
     public int? CommissionFactionId { get; set; }
     public int LastStipendTick { get; set; }
     public long TotalStipendsReceived { get; set; }
@@ -114,6 +120,30 @@ public static class PlayerActions
         Pricing.RefreshQuotes(world);
         EconomyChecks.Reconcile(world);
         return ship;
+    }
+
+    public static (bool Ok, string Message) TrainSkill(EconomyWorld world, string skillName)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        string key = (skillName ?? "").Trim().ToLowerInvariant();
+        if (key is not ("gunnery" or "shields" or "helm"))
+            return (false, $"Unknown skill '{skillName}'.");
+        if (p.UnspentSkillPoints <= 0)
+            return (false, "No unspent skill points.");
+        int current = key switch { "gunnery" => p.GunnerySkill, "shields" => p.ShieldsSkill, _ => p.HelmSkill };
+        if (current >= 3)
+            return (false, $"{key} is already at maximum level 3.");
+        p.UnspentSkillPoints--;
+        switch (key)
+        {
+            case "gunnery": p.GunnerySkill++; break;
+            case "shields": p.ShieldsSkill++; break;
+            default: p.HelmSkill++; break;
+        }
+        world.Events.Add(new SimEvent(world.Tick, "captain_skill_trained", $"Captain trained {key} to level {current + 1} ({p.UnspentSkillPoints} unspent)."));
+        p.AddLog(world.Tick, $"Trained {key} to level {current + 1}.");
+        return (true, $"Trained {key} to level {current + 1}.");
     }
 
     public static Firm GetPlayerFirm(EconomyWorld world)
