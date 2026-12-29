@@ -854,6 +854,27 @@ Test("Slice 14 hull hardpoints carry authentic damage types and firing propagate
     Assert(w.Projectiles.Any(p=>p.DamageType==DamageType.Kinetic),"Fired projectiles inherit turret DamageType");
 });
 
+Test("Slice 28 Fragmentation PD intercepts incoming missile; ship without PD takes the hit",()=>{
+    var w=new CombatWorld{ ScenarioName="pd-intercept", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var pdShip=CombatEngine.SpawnShip(w,"PD",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    pdShip.ShieldsUp=false;
+    double hullBefore=pdShip.HullHp, armorBefore=pdShip.Armor, frontBefore=pdShip.FrontShield, rearBefore=pdShip.RearShield;
+    var missile=new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=100, Y=0, Vx=-100, Vy=0, Damage=36, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30 };
+    w.Projectiles.Add(missile);
+    CombatEngine.Step(w);
+    Assert(w.MissilesIntercepted>=1,$"PD should intercept missile, got {w.MissilesIntercepted}");
+    Assert(!missile.Active,"Intercepted missile should be deactivated");
+    Assert(pdShip.HullHp==hullBefore && pdShip.Armor==armorBefore && pdShip.FrontShield==frontBefore && pdShip.RearShield==rearBefore,"PD ship should take 0 damage");
+    var w2=new CombatWorld{ ScenarioName="pd-control", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var bare=CombatEngine.SpawnShip(w2,"Bare",0,"interceptor",0,0,0,FleetOrder.Hold);
+    bare.ShieldsUp=false; bare.HardFlux=100; // keep AI from re-raising shields before the hit
+    double bareHull=bare.HullHp;
+    w2.Projectiles.Add(new Projectile{ Id=w2.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=10, Y=0, Vx=-100, Vy=0, Damage=36, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30 });
+    CombatEngine.Step(w2);
+    Assert(w2.MissilesIntercepted==0,"Ship without PD should not intercept");
+    Assert(bare.HullHp<bareHull,$"Ship without PD should take missile damage, hull {bareHull}->{bare.HullHp}");
+});
+
 Test("Slice 15 hull systems assigned by class with duration/cooldown/flux cost",()=>{
     Assert(HullCatalog.KestrelFreighter.ShipSystem==ShipSystemKind.BurnDrive,"Freighter BurnDrive");
     Assert(HullCatalog.PatrolFrigate.ShipSystem==ShipSystemKind.FortressShield,"Patrol FortressShield");

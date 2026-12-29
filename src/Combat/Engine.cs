@@ -687,8 +687,10 @@ public static class CombatEngine
             double wx = s.X + hp.LocalX * cos - hp.LocalY * sin;
             double wy = s.Y + hp.LocalX * sin + hp.LocalY * cos;
 
-            // Point-defense automatically targets incoming enemy missiles
-            if (hp.WeaponKind == "pd")
+            // Point-defense (Fragmentation) automatically targets incoming
+            // enemy missiles. FireTurrets' early returns already enforce
+            // !Venting && !IsOverloaded && !PhaseCloak for the ship.
+            if (hp.DamageType == DamageType.Fragmentation)
             {
                 var missile = FindNearestHostileMissile(world, s.Team, wx, wy, hp.Range);
                 if (missile != null)
@@ -702,8 +704,10 @@ public static class CombatEngine
                         missile.Active = false;
                         world.MissilesIntercepted++;
                         world.ShotsFired++;
-                        continue;
                     }
+                    // A missile in range consumes this turret's tick: never
+                    // fall through to ship targeting while one threatens.
+                    continue;
                 }
             }
 
@@ -945,14 +949,15 @@ public static class CombatEngine
     static Projectile? FindNearestHostileMissile(CombatWorld world, int myTeam, double x, double y, double range)
     {
         Projectile? best = null;
-        double bestD2 = range * range;
+        double bestD2 = double.PositiveInfinity;
         for (int i = 0; i < world.Projectiles.Count; i++)
         {
             var pr = world.Projectiles[i];
             if (!pr.Active || pr.Team == myTeam || pr.Kind != "missile") continue;
             double dx = pr.X - x, dy = pr.Y - y;
             double d2 = dx * dx + dy * dy;
-            if (d2 < bestD2) { bestD2 = d2; best = pr; }
+            if (d2 > range * range) continue;
+            if (best == null || d2 < bestD2 || (d2 == bestD2 && pr.Id < best.Id)) { bestD2 = d2; best = pr; }
         }
         return best;
     }
