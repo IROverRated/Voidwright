@@ -108,6 +108,7 @@ public partial class Atlas : Node2D
     readonly Label layerLabel = new(), dossierLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
         jobLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
         auditLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
+        obsTelemetryLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
         stationHeader = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
         sysHeader = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
         sysBodiesLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
@@ -119,6 +120,7 @@ public partial class Atlas : Node2D
     Vector2 combatCamPos = Vector2.Zero;
     bool combatFollowPlayer = true;
     float combatZoom = 0.85f;
+    bool combatShieldKeyPrev;
 
     bool InCombat => campaign?.ActiveEncounter != null;
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
@@ -243,6 +245,8 @@ public partial class Atlas : Node2D
             RefreshUi();
         });
         devDrawer.AddChild(auditLabel);
+        obsTelemetryLabel.AddThemeColorOverride("font_color", cyan);
+        devDrawer.AddChild(obsTelemetryLabel);
 
         // Right Context Sidebar (frosted dark glass)
         rightPanel = new Panel
@@ -925,7 +929,7 @@ public partial class Atlas : Node2D
                 Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = false, Position = capturePickPos.Value });
             }
             if (captureFrames == 2)
-                GD.Print($"PICK TEST after synthetic right-click: poiPick={(poiPick == null ? "NULL" : poiPick.Label)} poiMenuVisible={poiMenu?.Visible} status={campaign.LastStatus}");
+                GD.Print($"PICK TEST after synthetic right-click: poiPick={(poiPick == null ? "NULL" : poiPick.Label)} poiMenuVisible={poiMenu?.Visible} status={campaign?.LastStatus ?? "?"}");
             // Frame the system, let shaders warm up, then screenshot + quit.
             SyncCelestials();
             QueueRedraw();
@@ -945,12 +949,16 @@ public partial class Atlas : Node2D
             var battle = campaign.ActiveEncounter!;
             if (simRunning)
             {
+                bool shieldKey = Input.IsKeyPressed(Key.X);
                 var inp = new PlayerFlightInput(
                     Thrust: Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up),
                     Brake: Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down),
                     TurnLeft: Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left),
                     TurnRight: Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right),
-                    Fire: Input.IsKeyPressed(Key.E) || Input.IsKeyPressed(Key.Shift));
+                    Fire: Input.IsKeyPressed(Key.E) || Input.IsKeyPressed(Key.Shift),
+                    Vent: Input.IsKeyPressed(Key.V),
+                    ToggleShield: shieldKey && !combatShieldKeyPrev);
+                combatShieldKeyPrev = shieldKey;
                 combatAccum += delta;
                 int steps = 0;
                 while (combatAccum >= CombatWorld.Dt && steps < 3)
@@ -1405,6 +1413,7 @@ public partial class Atlas : Node2D
         long totalCr = econ.LaborPoolCredits + econ.Firms.Sum(f => f.Credits);
         auditLabel.AddThemeColorOverride("font_color", totalCr == econ.InitialTotalCredits ? emerald : coral);
         auditLabel.Text = $"LEDGER OK · Active {w.ActiveCharacters.Count}/{w.HardCap} · Archived {w.ArchivedCharacters.Count}";
+        obsTelemetryLabel.Text = BuildObsTelemetry(econ);
 
         chronicleLabel.Text = string.Join("\n", w.History.TakeLast(5).Reverse().Select(h => $"[{h.Year}] {h.Summary}"));
 
@@ -1617,6 +1626,40 @@ public partial class Atlas : Node2D
             }
         }
 
+        // Faction territory rings: one ring per faction owning stations
+        // in a system (concentric when several factions share it).
+        var factionSystems = new Dictionary<int, HashSet<int>>();
+        foreach (var st in econ.Stations)
+        {
+            if (st.OwnerFirmId < 0 || st.OwnerFirmId >= econ.Firms.Count) continue;
+            int fid = econ.Firms[st.OwnerFirmId].FactionId;
+            if (fid <= 0) continue;
+            (factionSystems.TryGetValue(st.SystemId, out var set) ? set : factionSystems[st.SystemId] = []).Add(fid);
+        }
+        foreach (var (sysId, fids) in factionSystems)
+        {
+            if (sysId < 0 || sysId >= m.Systems.Length) continue;
+            var sp = Pos(m.Systems[sysId]);
+            if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
+            int ring = 0;
+            foreach (int fid in fids.OrderBy(f => f))
+                DrawArc(sp, 13f + ring++ * 3.5f, 0, MathF.Tau, 28, new Color(FactionColor(econ, fid), 0.55f), 1.5f, true);
+        }
+
+        // Patrol markers: diamond chevrons interpolated along the
+        // current -> target lane by LegProgress.
+        foreach (var patrol in econ.Patrols)
+        {
+            if (patrol.CurrentSystemId < 0 || patrol.CurrentSystemId >= m.Systems.Length) continue;
+            Vector2 pp2 = Pos(m.Systems[patrol.CurrentSystemId]);
+            if (patrol.TargetSystemId >= 0 && patrol.TargetSystemId < m.Systems.Length && patrol.TargetSystemId != patrol.CurrentSystemId)
+                pp2 = pp2.Lerp(Pos(m.Systems[patrol.TargetSystemId]), (float)Math.Clamp(patrol.LegProgress, 0.0, 1.0));
+            if (pp2.X < minX || pp2.X > maxX || pp2.Y < minY || pp2.Y > maxY) continue;
+            Color pc = patrol.FactionId > 0 ? FactionColor(econ, patrol.FactionId) : mint;
+            DrawColoredPolygon([pp2 + new Vector2(0, -6), pp2 + new Vector2(5, 0), pp2 + new Vector2(0, 6), pp2 + new Vector2(-5, 0)], new Color(pc, 0.9f));
+            DrawPolyline([pp2 + new Vector2(0, -6), pp2 + new Vector2(5, 0), pp2 + new Vector2(0, 6), pp2 + new Vector2(-5, 0), pp2 + new Vector2(0, -6)], pale, 1f, true);
+        }
+
         // Flows only: no individual ships are ever drawn at galactic
         // zoom (SYSTEM-SCALE-SCOPE.md) — haulers/fleets exist only in
         // the system layer. Lane lines above are the strategic view.
@@ -1632,6 +1675,33 @@ public partial class Atlas : Node2D
             mint, UiTheme.BorderSubtle, 11);
         if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
             DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
+    }
+
+    static Color FactionColor(EconomyWorld econ, int factionId)
+    {
+        var f = econ.Factions.FirstOrDefault(x => x.Id == factionId);
+        return f?.Code switch
+        {
+            "CORE" => new("6fa8dc"),   // Core Hegemony: steel-blue
+            "RIM" => new("ff8a5c"),    // Rim Syndicate: amber-red
+            "GUILD" => new("5de397"),  // Free Guilds: emerald
+            _ => factionId switch { 1 => new("6fa8dc"), 2 => new("ff8a5c"), 3 => new("5de397"), _ => new("c9a8ff") }
+        };
+    }
+
+    static string BuildObsTelemetry(EconomyWorld econ)
+    {
+        int bankrupt = econ.Firms.Count(f => f.Bankrupt);
+        int activeOrders = econ.ProcurementOrders.Count(o => o.IsActive(econ.Tick));
+        var tariffPairs = econ.FactionRelations.Where(r => r.TariffBps > 0 || r.Embargo).ToList();
+        string pairSummary = tariffPairs.Count == 0 ? "none"
+            : string.Join(", ", tariffPairs.Take(4).Select(r =>
+                $"{econ.Factions.FirstOrDefault(f => f.Id == r.FactionAId)?.Code ?? r.FactionAId.ToString()}-{econ.Factions.FirstOrDefault(f => f.Id == r.FactionBId)?.Code ?? r.FactionBId.ToString()} {(r.Embargo ? "embargo" : $"tariff {r.TariffBps}bps")}"));
+        return $"OBSERVATORY TELEMETRY\n" +
+            $"FIRMS  Expansions {econ.Expansions} · Auctions {econ.Auctions} · Bailouts {econ.Bailouts} · Bankrupt {bankrupt}\n" +
+            $"PROCUREMENT  Active {activeOrders} · Deliveries {econ.ProcurementDeliveries} · Spent {econ.ProcurementCreditsSpent:N0} cr\n" +
+            $"DIPLOMACY  Tariff/Embargo pairs {tariffPairs.Count} ({pairSummary}) · Events {econ.DiplomaticEventsCount}\n" +
+            $"SECURITY  Patrols {econ.Patrols.Count} · RaidsPrevented {econ.RaidsPrevented} · BlockadesCleared {econ.BlockadesCleared} · PatrolsLost {econ.PatrolsLost}";
     }
 
     void DrawHudPill(Vector2 pos, string text, Color textColor, Color borderColor, int fontSize = 11)

@@ -91,13 +91,43 @@ public partial class Atlas
             float bw = Math.Max(16f, r * 2f);
             DrawRect(new Rect2(sp + new Vector2(-bw / 2f, r + 6f), new Vector2(bw, 3f)), new Color("182433"));
             DrawRect(new Rect2(sp + new Vector2(-bw / 2f, r + 6f), new Vector2(bw * hpFrac, 3f)), teamCol);
+
+            // Dual-segment flux bar: soft (cyan) then hard (amber/orange).
+            if (s.Hull.MaxFlux > 0)
+            {
+                float softFrac = (float)Math.Clamp(s.SoftFlux / s.Hull.MaxFlux, 0.0, 1.0);
+                float hardFrac = (float)Math.Clamp(s.HardFlux / s.Hull.MaxFlux, 0.0, 1.0);
+                Vector2 fy = sp + new Vector2(-bw / 2f, r + 11f);
+                DrawRect(new Rect2(fy, new Vector2(bw, 3f)), new Color("182433"));
+                if (softFrac > 0) DrawRect(new Rect2(fy, new Vector2(bw * softFrac, 3f)), cyan);
+                if (hardFrac > 0) DrawRect(new Rect2(fy + new Vector2(bw * softFrac, 0), new Vector2(bw * hardFrac, 3f)), new Color("ffb347"));
+                float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f);
+                if (s.IsOverloaded)
+                {
+                    DrawArc(sp, r + 7f, 0, MathF.Tau, 24, new Color(coral, 0.4f + 0.6f * pulse), 2.2f, true);
+                    DrawString(ThemeDB.FallbackFont, sp + new Vector2(-bw / 2f, r + 24f), "OVERLOADED", fontSize: 9, modulate: coral);
+                }
+                else if (s.Venting)
+                {
+                    DrawArc(sp, r + 7f, 0, MathF.Tau, 24, new Color(cyan, 0.4f + 0.6f * pulse), 2f, true);
+                    DrawString(ThemeDB.FallbackFont, sp + new Vector2(-bw / 2f, r + 24f), "VENTING", fontSize: 9, modulate: cyan);
+                }
+            }
         }
 
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28),
             $"COMBAT ({CombatViewTier} VIEW)  /  {w.Mode.ToString().ToUpperInvariant()}  /  TICK {w.Tick}",
             fontSize: 13, modulate: mint);
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+        if (player != null && player.Hull.MaxFlux > 0)
+        {
+            string state = player.IsOverloaded ? "OVERLOADED" : player.Venting ? "VENTING" : player.ShieldsUp ? "SHIELDS UP" : "SHIELDS DOWN";
+            DrawHudPill(new(LeftWidth + 18, 38),
+                $"FLUX {player.TotalFlux:0}/{player.Hull.MaxFlux:0}  HARD {player.HardFlux:0}  SOFT {player.SoftFlux:0}  {state}",
+                player.IsOverloaded ? coral : player.Venting ? cyan : mint, UiTheme.BorderSubtle, 11);
+        }
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
-            "WASD fly  ·  E/Shift fire  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
+            "WASD fly  ·  E/Shift fire  ·  V Vent  ·  X Shields  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
             fontSize: 12, modulate: dim);
     }
 }
