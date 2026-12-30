@@ -373,20 +373,63 @@ public partial class Atlas
         canvas.DrawLine(new Vector2(x - 9f, pipY), new Vector2(x + 9f, pipY), cyan, 1.5f, true);
     }
 
+    FleetOrder? _activeFleetOrder; // Visual Slice 41: last order issued via IssueFleetOrder.
+
+    // Active wingman order: first alive non-player Team 0 ship's Order
+    // (reflects IssueTeamOrder), falling back to the last issued order.
+    FleetOrder? ActiveFleetOrder(CombatWorld w)
+        => w.Ships.FirstOrDefault(s => s.Team == 0 && !s.IsPlayerControlled && s.Alive && !s.Retreated)?.Order ?? _activeFleetOrder;
+
     void DrawBattleHeader(CombatWorld w)
     {
         int friendly = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
         int hostile = w.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
         string line1 = $"FRIENDLY: {friendly}  vs  HOSTILE: {hostile}   ·   {CombatViewTier}   ·   {w.Mode.ToString().ToUpperInvariant()}   ·   TICK {w.Tick}";
-        string line2 = "[1] Attack · [2] Escort · [3] Flank · [4] Intercept · [5] Retreat · [V] Vent · [X] Shields · [F] System";
+        const string extraKeys = "[V] Vent · [X] Shields · [F] System";
+        (string Key, string Label, FleetOrder Order)[] orders =
+        [
+            ("1", "Attack", FleetOrder.Attack), ("2", "Escort", FleetOrder.Escort),
+            ("3", "Flank", FleetOrder.Flank), ("4", "Intercept", FleetOrder.Intercept),
+            ("5", "Retreat", FleetOrder.Retreat),
+        ];
         var font = ThemeDB.FallbackFont;
-        float panelW = Math.Max(font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X, font.GetStringSize(line2, HorizontalAlignment.Left, -1, 11).X) + 24f;
+        FleetOrder? active = ActiveFleetOrder(w);
+        const float pillH = 18f, pillGap = 6f, pillPadX = 8f;
+        float pillsW = 0f;
+        foreach (var (key, label, _) in orders)
+            pillsW += font.GetStringSize($"[{key}] {label}", HorizontalAlignment.Left, -1, 11).X + pillPadX * 2f + pillGap;
+        pillsW -= pillGap;
+        float extraW = font.GetStringSize(extraKeys, HorizontalAlignment.Left, -1, 11).X;
+        float panelW = Math.Max(font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X, pillsW + pillGap + extraW) + 24f;
         float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
-        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 10f), new Vector2(panelW, 40f));
+        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 10f), new Vector2(panelW, 52f));
         DrawRect(rect, HudPanelBg);
         DrawRect(rect, HudBorder, filled: false, width: 1f);
         DrawString(font, rect.Position + new Vector2(12f, 16f), line1, fontSize: 12, modulate: pale);
-        DrawString(font, rect.Position + new Vector2(12f, 32f), line2, fontSize: 11, modulate: dim);
+        float x = rect.Position.X + 12f;
+        float pillY = rect.Position.Y + 26f;
+        foreach (var (key, label, order) in orders)
+        {
+            string text = $"[{key}] {label}";
+            float pillW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 11).X + pillPadX * 2f;
+            var pill = new Rect2(new Vector2(x, pillY), new Vector2(pillW, pillH));
+            if (active == order)
+            {
+                // Bright cyan-gold active highlight with a crisp border.
+                DrawRect(pill.Grow(1f), new Color(cyan, 0.35f));
+                DrawRect(pill, new Color(1f, 0.82f, 0.3f, 0.95f)); // gold fill
+                DrawRect(pill, cyan, filled: false, width: 2f);
+                DrawString(font, pill.Position + new Vector2(pillPadX, 13f), text, fontSize: 11, modulate: new Color(0.05f, 0.12f, 0.16f));
+            }
+            else
+            {
+                DrawRect(pill, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+                DrawRect(pill, HudBorder, filled: false, width: 1f);
+                DrawString(font, pill.Position + new Vector2(pillPadX, 13f), text, fontSize: 11, modulate: dim);
+            }
+            x += pillW + pillGap;
+        }
+        DrawString(font, new Vector2(x, pillY + 13f), extraKeys, fontSize: 11, modulate: dim);
     }
 
     void DrawBattleConcludedBanner(CombatWorld w)
@@ -430,6 +473,7 @@ public partial class Atlas
     // Keys 1-5: order all non-player friendly ships (Team 0, !IsPlayerControlled).
     void IssueFleetOrder(FleetOrder order)
     {
+        _activeFleetOrder = order;
         if (combatWorld == null) return;
         CombatEngine.IssueTeamOrder(combatWorld, 0, order, includeFreighters: true);
         if (order == FleetOrder.Escort)

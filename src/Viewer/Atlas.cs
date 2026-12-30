@@ -38,6 +38,7 @@ public partial class Atlas : Node2D
 
     // Camera & Zoom state (starts zoomed out on the whole galaxy!)
     Vector2 pan = Vector2.Zero;
+    Vector2? _panGlideTarget; // Visual Slice 41: smooth galactic-map camera glide target.
     Vector2 sysPan = Vector2.Zero; // decoupled camera offset in world units (right-drag)
     bool cameraLocked = true; // locked: camera follows ship; decoupled: free pan
     float zoom = 0.88f;
@@ -724,7 +725,7 @@ public partial class Atlas : Node2D
         }
     }
 
-    void ZoomToGalaxy() { ClearEngineTrail(); zoom = 0.88f; pan = Vector2.Zero; sysPan = Vector2.Zero; cameraLocked = true; RefreshUi(); QueueRedraw(); }
+    void ZoomToGalaxy() { ClearEngineTrail(); zoom = 0.88f; pan = Vector2.Zero; _panGlideTarget = null; sysPan = Vector2.Zero; cameraLocked = true; RefreshUi(); QueueRedraw(); }
 
     /// <summary>IntelMenu <c>[Map]</c> focus: close Intel, leave Local Flight
     /// for the Galactic Map, select the system and centre the camera on it.</summary>
@@ -737,6 +738,7 @@ public partial class Atlas : Node2D
         ClearEngineTrail();
         autoPilot = false;
         autoDest = null;
+        bool wasSystemLayer = InSystemLayer; // transitioning out of Local Flight: snap cleanly
         zoom = 0.88f; // Galactic Map layer (exits Local Flight / InSystemLayer).
         sysPan = Vector2.Zero;
         cameraLocked = true;
@@ -744,7 +746,9 @@ public partial class Atlas : Node2D
         focusedSystemId = systemId;
         hoveredSystemId = -1;
         var s = systems[systemId];
-        pan = -new Vector2((float)s.X, (float)s.Y) * ScaleFactor;
+        var targetPan = -new Vector2((float)s.X, (float)s.Y) * ScaleFactor;
+        if (wasSystemLayer) { pan = targetPan; _panGlideTarget = null; }
+        else _panGlideTarget = targetPan; // glide from current pan in _Process
         RefreshUi();
         QueueRedraw();
     }
@@ -754,7 +758,7 @@ public partial class Atlas : Node2D
         inspectedSystemId = campaign.World.Economy.Player.CurrentSystemId;
         focusedSystemId = inspectedSystemId;
         zoom = 8.0f;
-        pan = Vector2.Zero;
+        pan = Vector2.Zero; _panGlideTarget = null;
         sysPan = Vector2.Zero;
         cameraLocked = true;
         RefreshUi();
@@ -1109,6 +1113,14 @@ public partial class Atlas : Node2D
             _warpFlashTimer = Math.Max(0f, _warpFlashTimer - (float)delta);
             _arrivalBannerTimer = Math.Max(0f, _arrivalBannerTimer - (float)delta);
             QueueRedraw();
+        }
+
+        // Visual Slice 41: smooth galactic-map camera glide.
+        if (_panGlideTarget.HasValue)
+        {
+            pan = pan.Lerp(_panGlideTarget.Value, MathF.Min(1f, (float)delta * 10f));
+            QueueRedraw();
+            if (pan.DistanceTo(_panGlideTarget.Value) < 0.5f) { pan = _panGlideTarget.Value; _panGlideTarget = null; }
         }
 
         if (InCombat)
@@ -1610,7 +1622,10 @@ public partial class Atlas : Node2D
             else
             {
                 if (m.ButtonMask.HasFlag(MouseButtonMask.Right))
+                {
+                    _panGlideTarget = null; // manual drag cancels glide
                     pan += m.Relative;
+                }
                 else if (m.Position.X >= LeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
                 {
                     var nearest = econ.Map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(m.Position));
@@ -1624,6 +1639,7 @@ public partial class Atlas : Node2D
             if (b.Position.X < LeftWidth || b.Position.X > Size.X - ActiveRightWidth) return;
             if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
+                _panGlideTarget = null; // manual zoom cancels glide
                 bool wasSys = InSystemLayer;
                 float old = zoom;
                 // Find the system nearest to the mouse pointer BEFORE changing zoom
