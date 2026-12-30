@@ -336,6 +336,43 @@ public partial class Atlas
         }
     }
 
+    // Visual Slice 40: vertical Zoom Tier Rail. Pure _Draw only; no Control allocations.
+    // Log-mapped between the wheel bounds (0.14..2.5) so PILOT/TAC/FLEET ticks
+    // stay legible; the pip tracks the smoothed combatZoom.
+    void DrawZoomTierRail(CanvasItem canvas, Vector2 viewSize)
+    {
+        const float railH = 110f;
+        const float minZoom = 0.14f, maxZoom = 2.5f;
+        float x = viewSize.X - 24f;
+        float top = viewSize.Y * 0.5f - railH * 0.5f;
+        float bottom = top + railH;
+        float ZoomY(float z) => bottom - Math.Clamp((MathF.Log(MathF.Max(z, minZoom)) - MathF.Log(minZoom)) / (MathF.Log(maxZoom) - MathF.Log(minZoom)), 0f, 1f) * railH;
+        var font = ThemeDB.FallbackFont;
+        canvas.DrawRect(new Rect2(new Vector2(x - 7f, top - 6f), new Vector2(14f, railH + 12f)), new Color(0.043f, 0.075f, 0.133f, 0.55f));
+        canvas.DrawLine(new Vector2(x, top), new Vector2(x, bottom), new Color(cyan, 0.35f), 1.5f, true);
+        // Tier ticks at the CombatViewTier thresholds (0.70 PILOT, 0.28 TAC).
+        (string Label, float Zoom, bool Active)[] tiers =
+        [
+            ("PILOT", 0.70f, combatZoom >= 0.70f),
+            ("TAC", 0.28f, combatZoom >= 0.28f && combatZoom < 0.70f),
+            ("FLEET", minZoom, combatZoom < 0.28f),
+        ];
+        foreach (var (label, zoom, active) in tiers)
+        {
+            float y = ZoomY(zoom);
+            Color col = active ? cyan : dim;
+            canvas.DrawLine(new Vector2(x - 5f, y), new Vector2(x + 5f, y), active ? cyan : new Color(cyan, 0.4f), active ? 2f : 1.2f, true);
+            float lw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 9).X;
+            canvas.DrawString(font, new Vector2(x - 10f - lw, y + 3f), label, fontSize: 9, modulate: col);
+        }
+        // Glowing cyan pip at the current (smoothed) normalized zoom position.
+        float pipY = ZoomY(combatZoom);
+        canvas.DrawCircle(new Vector2(x, pipY), 7f, new Color(cyan, 0.18f));
+        canvas.DrawCircle(new Vector2(x, pipY), 4.5f, new Color(cyan, 0.45f));
+        canvas.DrawCircle(new Vector2(x, pipY), 2.5f, cyan);
+        canvas.DrawLine(new Vector2(x - 9f, pipY), new Vector2(x + 9f, pipY), cyan, 1.5f, true);
+    }
+
     void DrawBattleHeader(CombatWorld w)
     {
         int friendly = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);

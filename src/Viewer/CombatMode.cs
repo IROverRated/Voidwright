@@ -608,6 +608,7 @@ public partial class Atlas
         DrawFriendlyFleetRoster(this, w, Size);
         DrawTargetInfoConsole(this, w, Size);
         DrawRadarMinimap(w);
+        DrawZoomTierRail(this, Size);
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
             "WASD fly  ·  E/Shift fire  ·  Tab switch ship  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
             fontSize: 12, modulate: dim);

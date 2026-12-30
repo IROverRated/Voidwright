@@ -152,6 +152,7 @@ public partial class Atlas : Node2D
     Vector2 combatCamPos = Vector2.Zero;
     bool combatFollowPlayer = true;
     float combatZoom = 0.85f;
+    float _targetCombatZoom = 0.85f; // Visual Slice 40: wheel target; combatZoom lerps toward it in _Process.
     bool combatShieldKeyPrev;
     bool combatSystemKeyPrev;
     bool _combatPaused; // Visual Slice 26: tactical pause freezes CombatEngine.Step only.
@@ -430,7 +431,10 @@ public partial class Atlas : Node2D
             cameraLocked = !userArgs.Contains("--capture-unlocked");
             sysPan = Vector2.Zero;
             if (userArgs.Contains("--capture-combat"))
+            {
                 CampaignEngine.StartEncounter(campaign!, "Capture combat backdrop", 3);
+                _targetCombatZoom = combatZoom;
+            }
             if (userArgs.Contains("--capture-pick"))
             {
                 var st = campaign!.World.Economy.Stations.FirstOrDefault(s => s.SystemId == campaign.World.Economy.Player!.CurrentSystemId);
@@ -800,6 +804,7 @@ public partial class Atlas : Node2D
         }
         CampaignEngine.StartEncounter(campaign, "Sector raider distress call", raiderCount: 3);
         combatZoom = 0.85f;
+        _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
         _combatPaused = false;
         RefreshUi();
@@ -1108,6 +1113,7 @@ public partial class Atlas : Node2D
 
         if (InCombat)
         {
+            combatZoom = Mathf.Lerp(combatZoom, _targetCombatZoom, MathF.Min(1f, (float)delta * 10f));
             var battle = campaign.ActiveEncounter!;
             if (simRunning && !_combatPaused)
             {
@@ -1560,7 +1566,7 @@ public partial class Atlas : Node2D
                 if (order.HasValue && combatWorld != null) IssueFleetOrder(order.Value);
             }
             if (e is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
-                combatZoom = Math.Clamp(combatZoom * (mb.ButtonIndex == MouseButton.WheelUp ? 1.18f : 1 / 1.18f), 0.14f, 2.5f);
+                _targetCombatZoom = Math.Clamp(_targetCombatZoom * (mb.ButtonIndex == MouseButton.WheelUp ? 1.18f : 1 / 1.18f), 0.14f, 2.5f);
             else if (e is InputEventKey ck && ck.Pressed && !ck.Echo && ck.Keycode == Key.Space) ToggleCombatPause();
             QueueRedraw();
             return;
