@@ -81,6 +81,66 @@ public partial class Atlas
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
     }
 
+    // Visual Slice 19: friendly fleet roster, stacked above the Ship Status Console.
+    void DrawFriendlyFleetRoster(CanvasItem canvas, CombatWorld world, Vector2 viewSize)
+    {
+        const float cardW = 188f, cardH = 34f, gap = 4f;
+        var friendly = world.Ships
+            .Where(s => s.Team == 0 && s.Alive && !s.Retreated)
+            .OrderByDescending(s => s.IsPlayerControlled).ThenBy(s => s.Id)
+            .ToList();
+        if (friendly.Count == 0) return;
+        int shown = Math.Min(6, friendly.Count);
+        int remaining = friendly.Count - shown;
+        float footerH = remaining > 0 ? 14f : 0f;
+        float totalH = shown * cardH + Math.Max(0, shown - 1) * gap + footerH;
+        // Bottom-anchored just above the Ship Status Console (148px tall, 16px margin).
+        float bottom = viewSize.Y - 148f - 16f - 8f;
+        float top = bottom - totalH;
+        var font = ThemeDB.FallbackFont;
+        float x = LeftWidth + 16f;
+        for (int i = 0; i < shown; i++)
+        {
+            var ship = friendly[i];
+            var origin = new Vector2(x, top + i * (cardH + gap));
+            var rect = new Rect2(origin, new Vector2(cardW, cardH));
+            canvas.DrawRect(rect, new Color(0.043f, 0.075f, 0.133f, 0.88f));
+            canvas.DrawRect(rect, ship.IsPlayerControlled ? cyan : HudBorder, filled: false, width: 1f);
+            var thumb = new Rect2(origin + new Vector2(4f, 5f), new Vector2(24f, 24f));
+            canvas.DrawRect(thumb, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+            if (SpriteBank.Get(SpriteBank.HullSpriteName(ship.Hull.Id)) is Texture2D tex)
+                SpriteBank.DrawCentered(canvas, tex, thumb.GetCenter(), 0f, 24f);
+            string tag = ship.IsPlayerControlled ? "FLAG" : ship.Order switch
+            {
+                FleetOrder.Attack => "ATK", FleetOrder.Escort => "ESC", FleetOrder.Flank => "FLK",
+                FleetOrder.Intercept => "INT", FleetOrder.Retreat => "RET", _ => "HLD",
+            };
+            Color tagCol = pale;
+            if (ship.IsOverloaded) { tag = "OVL"; tagCol = coral; }
+            else if (ship.Venting) { tag = "VNT"; tagCol = cyan; }
+            float tagW = font.GetStringSize(tag, HorizontalAlignment.Left, -1, 10).X;
+            float nameMaxW = cardW - 32f - tagW - 12f;
+            string name = ship.Name;
+            while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
+                name = name[..^1];
+            if (name != ship.Name && name.Length > 1) name = name[..^1] + "…";
+            canvas.DrawString(font, origin + new Vector2(32f, 13f), name, fontSize: 10, modulate: pale);
+            canvas.DrawString(font, origin + new Vector2(cardW - tagW - 6f, 13f), tag, fontSize: 10, modulate: tagCol);
+            float barX = origin.X + 32f, barW = cardW - 38f;
+            double hullFrac = ship.Hull.MaxHull > 0 ? Math.Clamp(ship.HullHp / ship.Hull.MaxHull, 0.0, 1.0) : 0.0;
+            Color hullCol = hullFrac > 0.60 ? emerald : hullFrac >= 0.30 ? amber : coral;
+            var hullBar = new Rect2(new Vector2(barX, origin.Y + 18f), new Vector2(barW, 3f));
+            canvas.DrawRect(hullBar, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+            if (hullFrac > 0) canvas.DrawRect(new Rect2(hullBar.Position, new Vector2(barW * (float)hullFrac, 3f)), hullCol);
+            double fluxFrac = ship.Hull.MaxFlux > 0 ? Math.Clamp(ship.TotalFlux / ship.Hull.MaxFlux, 0.0, 1.0) : 0.0;
+            var fluxBar = new Rect2(new Vector2(barX, origin.Y + 25f), new Vector2(barW, 3f));
+            canvas.DrawRect(fluxBar, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+            if (fluxFrac > 0) canvas.DrawRect(new Rect2(fluxBar.Position, new Vector2(barW * (float)fluxFrac, 3f)), fluxFrac >= 0.80 ? new Color(1f, 0.7f, 0.25f) : cyan);
+        }
+        if (remaining > 0)
+            canvas.DrawString(font, new Vector2(x + 4f, bottom - 2f), $"+{remaining} more", fontSize: 10, modulate: dim);
+    }
+
     void DrawRadarMinimap(CombatWorld w)
     {
         const float size = 160f;
