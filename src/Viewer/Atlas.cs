@@ -2962,9 +2962,14 @@ public partial class Atlas : Node2D
             Vector2 centre = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 4500f;
             Vector2 fp = origin + centre * SysScale;
             Color fc = fl.FirmId == p.FirmId ? mint : fl.Policy == "Responding" ? amber : cyan;
+            Vector2 tangent = new(-MathF.Sin(ang), MathF.Cos(ang));
             Texture2D? patrolTex = zoom >= 15f ? SpriteBank.Get("patrol_frigate") : null;
             if (patrolTex != null)
-                SpriteBank.DrawCentered(this, patrolTex, fp, ang + MathF.PI * 0.5f, 36f);
+            {
+                SpriteBank.DrawCentered(this, patrolTex, fp, MathF.Atan2(tangent.Y, tangent.X) + MathF.PI * 0.5f, 36f);
+                float glow = 0.7f + 0.3f * MathF.Sin((float)elapsed * 8f + fl.Id * 2.1f);
+                DrawCircle(fp - tangent * 19f, 3.6f * glow, new Color(fc, 0.55f));
+            }
             else
                 for (int si = 0; si < Math.Min(fl.Ships, 6); si++)
                     DrawCircle(fp + new Vector2(MathF.Cos(ang + si * 1.1f), MathF.Sin(ang + si * 1.1f)) * 14f, 3f, fc);
