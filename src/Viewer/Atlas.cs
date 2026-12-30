@@ -109,6 +109,7 @@ public partial class Atlas : Node2D
     ColorRect? newUniverseBackdrop;
     ScrollContainer? leftScroll, rightScroll;
     VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
+    SystemEconomyPanel? systemEconomyPanel;
     Button? playBtn, dockBtn, fightBtn, devToggleBtn;
     IntelMenu? intelMenu;
     FleetMenu? fleetMenu;
@@ -323,6 +324,9 @@ public partial class Atlas : Node2D
         sysCard.AddChild(diagram);
         sysCard.AddChild(sysHeader);
         sysCard.AddChild(sysBodiesLabel);
+
+        systemEconomyPanel = new SystemEconomyPanel();
+        rui.AddChild(systemEconomyPanel);
 
         var poiCard = UiTheme.AddCard(rui, "POINT OF INTEREST", mint);
         poiInfoLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, Text = "Left-click a station, gate or planet for details." };
@@ -1530,7 +1534,8 @@ public partial class Atlas : Node2D
             var hudMode = InCombat ? HudMode.Combat
                 : econ0.Player == null ? HudMode.Obs
                 : InSystemLayer ? HudMode.Voyage : HudMode.Campaign;
-            int hudSys = econ0.Player?.CurrentSystemId ?? (focusedSystemId >= 0 ? focusedSystemId : 0);
+            int hudSys = econ0.Player?.CurrentSystemId ?? (focusedSystemId >= 0 ? focusedSystemId : inspectedSystemId >= 0 ? inspectedSystemId : 0);
+            systemEconomyPanel?.Refresh(econ0, hudSys);
             bool anyModal = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true;
             hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal);
         }
@@ -1577,6 +1582,7 @@ public partial class Atlas : Node2D
         // Remote system view is intel-only: never show station services
         // for a system the player is not in.
         int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
+        systemEconomyPanel?.Refresh(econ, viewSysId);
         bool showDocked = !InCombat && p.DockedStationId.HasValue && (!InSystemLayer || viewSysId == p.CurrentSystemId);
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
