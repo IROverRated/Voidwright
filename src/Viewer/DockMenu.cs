@@ -141,6 +141,7 @@ public sealed partial class DockMenu : PanelContainer
             AddNote("Not docked at a station.");
             return;
         }
+        BuildPortBanner(_world, station);
         switch (_activeTab)
         {
             case 0: BuildMarket(_world, station); break;
@@ -173,7 +174,7 @@ public sealed partial class DockMenu : PanelContainer
 
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
-    static void AddFactionEmblem(Control parent, int factionId)
+    static void AddFactionEmblem(Control parent, int factionId, int size = 28)
     {
         string? name = SpriteBank.FactionEmblemName(factionId);
         if (name == null) return;
@@ -182,7 +183,7 @@ public sealed partial class DockMenu : PanelContainer
         parent.AddChild(new TextureRect
         {
             Texture = tex,
-            CustomMinimumSize = new Vector2(28, 28),
+            CustomMinimumSize = new Vector2(size, size),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
@@ -223,6 +224,65 @@ public sealed partial class DockMenu : PanelContainer
     static string CostText(int metal, int hullParts, int electronics, long credits) =>
         $"{metal} Metal · {hullParts} HullParts · {electronics} Electronics · {credits:N0} cr";
 
+    static string SystemName(EconomyWorld world, int systemId) =>
+        systemId >= 0 && systemId < world.Map.Systems.Length
+            ? (string.IsNullOrEmpty(world.Map.Systems[systemId].Name) ? $"VW-{systemId:D5}" : world.Map.Systems[systemId].Name)
+            : $"System {systemId}";
+
+    /// <summary>Unified dark-glass port header shown at the top of every tab.</summary>
+    void BuildPortBanner(EconomyWorld world, Station station)
+    {
+        var p = world.Player!;
+        var owner = world.GetFirm(station.OwnerFirmId);
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(0.04f, 0.07f, 0.13f, 0.88f), UiTheme.BorderAccent, 1, 6, 10, 8));
+        _body.AddChild(card);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 10);
+        card.AddChild(row);
+        var tex = SpriteBank.Get(StationSpriteName(station.Role));
+        if (tex != null)
+        {
+            row.AddChild(new TextureRect
+            {
+                Texture = tex,
+                CustomMinimumSize = new Vector2(44, 44),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            });
+        }
+        else row.AddChild(MakeLabel("[station]", Muted, 11));
+        AddFactionEmblem(row, owner.FactionId, 24);
+        var center = new VBoxContainer();
+        center.AddThemeConstantOverride("separation", 2);
+        center.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        row.AddChild(center);
+        center.AddChild(MakeLabel(station.Name, Colors.White, 15));
+        center.AddChild(MakeLabel($"{station.Role} · {owner.Name} · {SystemName(world, station.SystemId)}", Muted, 11));
+        if (station.Population > 0)
+            center.AddChild(MakeLabel($"Population: {station.Population:N0}", Muted, 11));
+        if (station.RationingActive)
+        {
+            var badge = MakeLabel("RATIONING", Colors.White, 11);
+            badge.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Amber.R, Amber.G, Amber.B, 0.35f), Amber, 1, 8, 8, 2));
+            center.AddChild(badge);
+        }
+        var right = new VBoxContainer();
+        right.AddThemeConstantOverride("separation", 2);
+        row.AddChild(right);
+        right.AddChild(MakeLabel($"{world.GetFirm(p.FirmId).Credits:N0} cr", new Color("ffd75e"), 13));
+        right.AddChild(MakeLabel($"Fuel {p.Fuel}/{p.FuelCapacity}", Muted, 12));
+        right.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}", Muted, 12));
+        var undock = new Button { Text = "[Undock]", CustomMinimumSize = new(0, 26) };
+        undock.Pressed += () =>
+        {
+            PlayerActions.Undock(world);
+            Visible = false;
+        };
+        right.AddChild(undock);
+    }
+
     // ---- Tab 0: Market & Refuel ----
 
     static string StationSpriteName(string role)
@@ -237,32 +297,9 @@ public sealed partial class DockMenu : PanelContainer
     void BuildMarket(EconomyWorld world, Station station)
     {
         var p = world.Player!;
-        var top = new HBoxContainer();
-        top.AddThemeConstantOverride("separation", 8);
-        _body.AddChild(top);
-        var tex = SpriteBank.Get(StationSpriteName(station.Role));
-        if (tex != null)
-        {
-            top.AddChild(new TextureRect
-            {
-                Texture = tex,
-                CustomMinimumSize = new Vector2(32, 32),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
-            });
-        }
-        else top.AddChild(MakeLabel("[station]", Muted, 11));
-        var info = new VBoxContainer();
-        info.AddThemeConstantOverride("separation", 2);
-        top.AddChild(info);
-        info.AddChild(MakeLabel(station.Name, Primary, 13));
-        info.AddChild(MakeLabel(station.Role, Muted, 11));
-        var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        top.AddChild(spacer);
-        top.AddChild(MakeLabel($"{world.GetFirm(p.FirmId).Credits:N0} cr", new Color("ffd75e"), 13));
-        top.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}", Muted, 12));
-        top.AddChild(MakeLabel($"Fuel {p.Fuel}/{p.FuelCapacity}", Muted, 12));
+        var refuelRow = new HBoxContainer();
+        refuelRow.AddThemeConstantOverride("separation", 8);
+        _body.AddChild(refuelRow);
         var refuel = new Button { Text = "[Refuel +10]", CustomMinimumSize = new(0, 26) };
         refuel.Pressed += () =>
         {
@@ -270,14 +307,7 @@ public sealed partial class DockMenu : PanelContainer
             SetStatus(msg, ok);
             Refresh(world);
         };
-        top.AddChild(refuel);
-        var undock = new Button { Text = "[Undock]", CustomMinimumSize = new(0, 26) };
-        undock.Pressed += () =>
-        {
-            PlayerActions.Undock(world);
-            Visible = false;
-        };
-        top.AddChild(undock);
+        refuelRow.AddChild(refuel);
 
         AddSection("MARKET", Cyan);
         bool any = false;
