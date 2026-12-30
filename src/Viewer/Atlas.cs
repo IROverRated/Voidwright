@@ -1843,8 +1843,15 @@ public partial class Atlas : Node2D
             Vector2 sp = origin + LocalStationPos(econ, st) * SysScale;
             bool inRange = playerIsHere && !p.DockedStationId.HasValue && LocalStationPos(econ, st).DistanceTo(shipPos) <= DockRadius;
             DrawArc(sp, 54f, 0, MathF.Tau, 36, inRange ? emerald : new Color(cyan, 0.35f), inRange ? 2.2f : 1.2f, true);
-            DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), new Color("1b2f4d"));
-            DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), mint, filled: false, width: 2f);
+            string stationSprite = st.Role is "shipyard" or "refinery" or "mine" ? "station_shipyard" : "station_hub";
+            Texture2D? stationTex = SpriteBank.Get(stationSprite);
+            if (stationTex != null)
+                SpriteBank.DrawCentered(this, stationTex, sp, (float)elapsed * 0.04f, 64f);
+            else
+            {
+                DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), new Color("1b2f4d"));
+                DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), mint, filled: false, width: 2f);
+            }
             DrawString(ThemeDB.FallbackFont, sp + new Vector2(-40, -18), st.Name, fontSize: 11, modulate: pale);
             if (inRange) DrawString(ThemeDB.FallbackFont, sp + new Vector2(-28, 28), "[E] DOCK", fontSize: 11, modulate: emerald);
         }
@@ -1883,8 +1890,14 @@ public partial class Atlas : Node2D
             Vector2 hp = origin + local * SysScale;
             Color hc = h.OwnerFirmId == p.FirmId ? mint : h.State == HaulerState.Stranded ? coral : h.State == HaulerState.HeadingToDropoff ? emerald : cyan;
             Vector2 dir = haulerVisualDir.TryGetValue(h.Id, out var vdir) ? vdir : local.Normalized();
-            Vector2[] hull = [hp + dir * 9f, hp - dir * 7f + new Vector2(-dir.Y, dir.X) * 5f, hp - dir * 7f - new Vector2(-dir.Y, dir.X) * 5f];
-            DrawColoredPolygon(hull, hc);
+            Texture2D? haulerTex = zoom >= 15f ? SpriteBank.Get("hauler_heavy") : null;
+            if (haulerTex != null)
+                SpriteBank.DrawCentered(this, haulerTex, hp, MathF.Atan2(dir.Y, dir.X) + MathF.PI * 0.5f, 36f);
+            else
+            {
+                Vector2[] hull = [hp + dir * 9f, hp - dir * 7f + new Vector2(-dir.Y, dir.X) * 5f, hp - dir * 7f - new Vector2(-dir.Y, dir.X) * 5f];
+                DrawColoredPolygon(hull, hc);
+            }
             DrawArc(hp, 12f, 0, MathF.Tau, 16, new Color(hc, 0.5f), 1.2f, true);
             if (zoom >= 15f) DrawString(ThemeDB.FallbackFont, hp + new Vector2(10, 4), h.CargoQty > 0 ? $"{h.Name} ({h.CargoQty} {h.CargoKind})" : h.Name, fontSize: 9, modulate: hc);
         }
@@ -1896,8 +1909,12 @@ public partial class Atlas : Node2D
             Vector2 centre = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 4500f;
             Vector2 fp = origin + centre * SysScale;
             Color fc = fl.FirmId == p.FirmId ? mint : fl.Policy == "Responding" ? amber : cyan;
-            for (int si = 0; si < Math.Min(fl.Ships, 6); si++)
-                DrawCircle(fp + new Vector2(MathF.Cos(ang + si * 1.1f), MathF.Sin(ang + si * 1.1f)) * 14f, 3f, fc);
+            Texture2D? patrolTex = zoom >= 15f ? SpriteBank.Get("patrol_frigate") : null;
+            if (patrolTex != null)
+                SpriteBank.DrawCentered(this, patrolTex, fp, ang + MathF.PI * 0.5f, 36f);
+            else
+                for (int si = 0; si < Math.Min(fl.Ships, 6); si++)
+                    DrawCircle(fp + new Vector2(MathF.Cos(ang + si * 1.1f), MathF.Sin(ang + si * 1.1f)) * 14f, 3f, fc);
             DrawArc(fp, 22f, 0, MathF.Tau, 20, new Color(fc, 0.6f), 1.4f, true);
             if (zoom >= 15f) DrawString(ThemeDB.FallbackFont, fp + new Vector2(14, 4), fl.Policy == "Responding" ? "QRF!" : "PATROL", fontSize: 10, modulate: fc);
         }
@@ -1915,10 +1932,16 @@ public partial class Atlas : Node2D
             Vector2 right = new(-fwd.Y, fwd.X);
             if (shipThrusting)
                 DrawPolygon([spDraw - fwd * 9f + right * 4f, spDraw - fwd * 9f - right * 4f, spDraw - fwd * 22f], [new Color("ffae42", 0.85f)]);
-            Vector2[] hull = [spDraw + fwd * 14f, spDraw + fwd * 2f + right * 9f, spDraw - fwd * 10f + right * 11f, spDraw - fwd * 8f, spDraw - fwd * 10f - right * 11f, spDraw + fwd * 2f - right * 9f];
-            DrawColoredPolygon(hull, new Color("355070"));
-            DrawPolyline([.. hull, hull[0]], mint, 1.8f, true);
-            DrawCircle(spDraw + fwd * 4f, 2.6f, cyan);
+            Texture2D? playerTex = SpriteBank.Get("kestrel_freighter");
+            if (playerTex != null)
+                SpriteBank.DrawCentered(this, playerTex, spDraw, shipAngle + MathF.PI * 0.5f, 48f);
+            else
+            {
+                Vector2[] hull = [spDraw + fwd * 14f, spDraw + fwd * 2f + right * 9f, spDraw - fwd * 10f + right * 11f, spDraw - fwd * 8f, spDraw - fwd * 10f - right * 11f, spDraw + fwd * 2f - right * 9f];
+                DrawColoredPolygon(hull, new Color("355070"));
+                DrawPolyline([.. hull, hull[0]], mint, 1.8f, true);
+                DrawCircle(spDraw + fwd * 4f, 2.6f, cyan);
+            }
         }
 
         string sysLabel = string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name;

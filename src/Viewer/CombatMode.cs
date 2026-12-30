@@ -77,8 +77,17 @@ public partial class Atlas
             if (s.RearShield > 1f)
                 DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, 0.15f + 0.55f * (float)(s.RearShield / halfMax)), 1.6f, true);
 
+            bool burnDriveActive = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive;
             if (s.Thrusting)
-                DrawLine(sp - fwd * (r * 0.8f), sp - fwd * (r * 1.9f), amber, Math.Max(1.5f, 3f * combatZoom), true);
+            {
+                // Thruster plume behind the ship (drawn before the hull/sprite).
+                float plumeLen = burnDriveActive ? r * 3.2f : r * 1.9f;
+                float plumeHalf = burnDriveActive ? r * 0.42f : r * 0.28f;
+                DrawPolygon([sp - fwd * (r * 0.8f) + right * plumeHalf, sp - fwd * (r * 0.8f) - right * plumeHalf, sp - fwd * plumeLen],
+                    [burnDriveActive ? new Color(1f, 0.72f, 0.25f, 0.95f) : new Color(amber, 0.75f)]);
+                DrawPolygon([sp - fwd * (r * 0.8f) + right * plumeHalf * 0.45f, sp - fwd * (r * 0.8f) - right * plumeHalf * 0.45f, sp - fwd * (plumeLen * 0.65f)],
+                    [new Color(1f, 1f, 1f, burnDriveActive ? 0.95f : 0.7f)]);
+            }
 
             if (s.IsSystemActive)
             {
@@ -92,7 +101,7 @@ public partial class Atlas
                         DrawArc(sp, r + 7f, 0, MathF.Tau, 28, new Color("4db8ff", 0.9f), 2.4f, true);
                         break;
                     case ShipSystemKind.BurnDrive:
-                        DrawLine(sp - fwd * (r * 0.8f), sp - fwd * (r * 3.2f), new Color(amber, 0.9f), Math.Max(2f, 4.5f * combatZoom), true);
+                        // Plume above already renders the elongated amber burn.
                         break;
                     case ShipSystemKind.FlareLauncher:
                         DrawArc(sp, r + 7f, 0, MathF.Tau, 28, new Color(amber, 0.8f), 2f, true);
@@ -100,11 +109,20 @@ public partial class Atlas
                 }
             }
 
-            Vector2[] poly = s.Hull.Role == "freighter"
-                ? [sp + fwd * r, sp + fwd * r * 0.4f + right * r * 0.8f, sp - fwd * r + right * r * 0.8f, sp - fwd * r - right * r * 0.8f, sp + fwd * r * 0.4f - right * r * 0.8f]
-                : [sp + fwd * r * 1.25f, sp - fwd * r * 0.85f + right * r * 0.85f, sp - fwd * r * 0.45f, sp - fwd * r * 0.85f - right * r * 0.85f];
-            DrawColoredPolygon(poly, new Color("1c2f48"));
-            DrawPolyline([.. poly, poly[0]], teamCol, 1.6f, true);
+            Texture2D? sprite = 2f * r > 10f ? SpriteBank.Get(SpriteBank.HullSpriteName(s.Hull.Id)) : null;
+            if (sprite != null)
+            {
+                // Sprites point UP (-Y); ship.Angle == 0 points RIGHT (+X).
+                SpriteBank.DrawCentered(this, sprite, sp, (float)s.Angle + MathF.PI * 0.5f, (float)(s.Hull.Radius * 2.6) * combatZoom);
+            }
+            else
+            {
+                Vector2[] poly = s.Hull.Role == "freighter"
+                    ? [sp + fwd * r, sp + fwd * r * 0.4f + right * r * 0.8f, sp - fwd * r + right * r * 0.8f, sp - fwd * r - right * r * 0.8f, sp + fwd * r * 0.4f - right * r * 0.8f]
+                    : [sp + fwd * r * 1.25f, sp - fwd * r * 0.85f + right * r * 0.85f, sp - fwd * r * 0.45f, sp - fwd * r * 0.85f - right * r * 0.85f];
+                DrawColoredPolygon(poly, new Color("1c2f48"));
+                DrawPolyline([.. poly, poly[0]], teamCol, 1.6f, true);
+            }
 
             foreach (var t in s.Turrets)
             {
