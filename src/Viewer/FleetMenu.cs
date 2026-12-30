@@ -245,7 +245,7 @@ public sealed partial class FleetMenu : PanelContainer
         AddCard(flag);
 
         AddSection("ESCORTS", Emerald);
-        if (p.Escorts.Count == 0) AddNote("No escorts. Buy one at a station shipyard (DockMenu).");
+        if (p.Escorts.Count == 0) AddNote("No escorts. Buy one at a station shipyard ([D] Station -> Shipyard).");
         foreach (var escort in p.Escorts)
         {
             var card = new VBoxContainer();

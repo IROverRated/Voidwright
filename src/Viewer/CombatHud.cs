@@ -232,7 +232,7 @@ public partial class Atlas
         canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), HudBorder, filled: false, width: 1f);
         canvas.DrawString(font, new Vector2(barX + barW + 6f, y), $"{target.TotalFlux:0}/{target.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
         string sysText = target.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE" : target.IsSystemActive ? $"SYS: {target.Hull.ShipSystem}  ACTIVE" : $"SYS: {target.Hull.ShipSystem}";
-        canvas.DrawString(font, origin + new Vector2(10f, origin.Y + panelH - 8f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
+        canvas.DrawString(font, origin + new Vector2(10f, panelH - 10f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
         if (target.IsOverloaded)
         {
             string badge = "OVERLOADED";
