@@ -15,21 +15,51 @@ public sealed partial class TitleScreen : Control
     public Action? OnEconomyObservatory;
     public Action? OnGalaxyLab;
 
+    ColorRect vignette;
+    CenterContainer center;
+
+    public override void _Ready()
+    {
+        Layout(GetViewportRect().Size);
+        GetViewport().SizeChanged += OnResize;
+    }
+
+    void OnResize() => Layout(GetViewportRect().Size);
+
+    /// <summary>Fill the whole viewport. The parent (<see cref="Atlas"/>) is
+    /// a Node2D, not a Control, so FullRect anchors do nothing — size and
+    /// position must be set explicitly, and the CenterContainer must be
+    /// sized too or the card stays at the top-left corner.</summary>
+    public void Layout(Vector2 viewSize)
+    {
+        Position = Vector2.Zero;
+        Size = viewSize;
+        if (vignette != null)
+        {
+            vignette.Position = Vector2.Zero;
+            vignette.Size = viewSize;
+        }
+        if (center != null)
+        {
+            center.Position = Vector2.Zero;
+            center.Size = viewSize;
+        }
+    }
+
     public TitleScreen()
     {
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        // No FullRect anchors: the parent is a Node2D, so anchors do
+        // nothing and conflict with the explicit Position/Size in Layout().
         MouseFilter = MouseFilterEnum.Stop;
 
-        var vignette = new ColorRect
+        vignette = new ColorRect
         {
-            Color = new Color(0.01f, 0.02f, 0.05f, 0.45f),
+            Color = new Color(0.02f, 0.04f, 0.08f, 0.72f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        vignette.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(vignette);
 
-        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
+        center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
         AddChild(center);
 
         var card = new PanelContainer { CustomMinimumSize = new Vector2(420, 0) };

@@ -418,7 +418,9 @@ public partial class Atlas : Node2D
         titleScreen.OnEconomyObservatory = () => { _labMode = false; _observatoryMode = true; StartNewGame(42, systems: 150, shape: "spiral"); _observatoryMode = true; ZoomToGalaxy(); RefreshUi(); };
         titleScreen.OnGalaxyLab = () => { _labMode = true; _observatoryMode = false; ZoomToGalaxy(); RefreshUi(); };
         AddChild(titleScreen);
-        pauseMenu.OnReturnToTitle = () => { if (titleScreen != null) titleScreen.Visible = true; };
+        titleScreen.Layout(Size);
+        ApplyTitleVisibility();
+        pauseMenu.OnReturnToTitle = () => { if (titleScreen != null) { titleScreen.Visible = true; ApplyTitleVisibility(); } };
 
         GetViewport().SizeChanged += OnResize;
         var userArgs = OS.GetCmdlineUserArgs();
@@ -574,6 +576,8 @@ public partial class Atlas : Node2D
         LayoutMapLayerBar();
         UpdateMapLayerBarVisibility();
         hudOverlay?.Layout(Size);
+        titleScreen?.Layout(Size);
+        ApplyTitleVisibility();
         if (newUniverseCard != null) newUniverseCard.Position = (Size - newUniverseCard.Size) * 0.5f;
         SaveWindowState();
         QueueRedraw();
@@ -1093,6 +1097,21 @@ public partial class Atlas : Node2D
         QueueRedraw();
     }
 
+    bool TitleVisible => titleScreen?.Visible == true;
+
+    /// <summary>While the title screen is up, only the galaxy backdrop and
+    /// the centered menu are visible: hide every in-game HUD element.
+    /// Restores them (sidebars always, command bar unless in combat) as
+    /// soon as the title screen is hidden by a mode-selection callback.</summary>
+    void ApplyTitleVisibility()
+    {
+        if (leftPanel != null) leftPanel.Visible = !TitleVisible;
+        if (rightPanel != null) rightPanel.Visible = !TitleVisible;
+        if (hudOverlay != null) hudOverlay.Visible = !TitleVisible;
+        if (commandBar != null) commandBar.Visible = !TitleVisible && !InCombat;
+        if (mapLayerBar != null) mapLayerBar.Visible = !TitleVisible && campaign != null && !InCombat && !InSystemLayer;
+    }
+
     public override void _Process(double delta)
     {
         if (captureMode)
@@ -1118,6 +1137,15 @@ public partial class Atlas : Node2D
         }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
 
+        // Title screen: freeze the economy/campaign simulation entirely.
+        // Only the (visual-only) backdrop refresh runs.
+        if (TitleVisible)
+        {
+            ApplyTitleVisibility();
+            SyncCelestials();
+            QueueRedraw();
+            return;
+        }
         PollMilestoneToasts();
         if (_toastTimer > 0f)
         {
@@ -1743,6 +1771,7 @@ public partial class Atlas : Node2D
 
     void RefreshUi()
     {
+        ApplyTitleVisibility();
         if (campaign?.World.Economy != null)
         {
             var econ0 = campaign.World.Economy;
@@ -1810,7 +1839,7 @@ public partial class Atlas : Node2D
         if (refitCard != null) refitCard.Visible = !hideLegacyDocked;
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
-        if (commandBar != null) commandBar.Visible = !InCombat;
+        if (commandBar != null) commandBar.Visible = !TitleVisible && !InCombat;
         if (cmdFleetBtn != null) cmdFleetBtn.Visible = !InCombat;
         if (cmdStationBtn != null) cmdStationBtn.Visible = p.DockedStationId.HasValue;
         intelMenu?.Refresh(econ);
@@ -2279,7 +2308,7 @@ public partial class Atlas : Node2D
 
         // HudOverlay owns the top telemetry bar in Obs/Voyage/Campaign;
         // only Lab (HudOverlay hidden) draws this legacy header.
-        if (_labMode)
+        if (_labMode && !TitleVisible)
             DrawHudPill(new(LeftWidth + 14, 12),
                 $"{CurrentLayerName}  /  {m.Systems.Length} SYSTEMS ({m.Settings.Shape.ToUpperInvariant()})  /  YEAR {w.CurrentYear}  /  ZOOM {zoom:F2}×",
                 mint, UiTheme.BorderSubtle, 11);
@@ -2326,7 +2355,7 @@ public partial class Atlas : Node2D
     // at 236px wide) never overlaps it.
     void DrawFactionTerritoryLegend(EconomyWorld econ)
     {
-        bool anyModalOpen = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true;
+        bool anyModalOpen = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || titleScreen?.Visible == true;
         if (econ == null || !_showMapTerritory || econ.Factions.Count == 0 || anyModalOpen || InSystemLayer || InCombat || _labMode) return;
         var font = ThemeDB.FallbackFont;
         const float pad = 10f, rowH = 20f, headerH = 20f;
@@ -2525,7 +2554,7 @@ public partial class Atlas : Node2D
     // the Command Bar or the side panels.
     void DrawStatusTicker()
     {
-        if (campaign == null || string.IsNullOrWhiteSpace(campaign.LastStatus)) return;
+        if (TitleVisible || campaign == null || string.IsNullOrWhiteSpace(campaign.LastStatus)) return;
         float left = LeftWidth + 14f;
         float maxW = Math.Max(0f, Size.X - ActiveRightWidth - left - 14f);
         if (maxW <= 0f) return;
@@ -3029,7 +3058,8 @@ public partial class Atlas : Node2D
         string headerText = playerIsHere
             ? $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (RIGHT-DRAG PAN · F CENTER)"
             : $"REMOTE SYSTEM  /  {sysLabel.ToUpperInvariant()}  (PRESS F TO RETURN TO YOUR SHIP · SCROLL OUT FOR GALAXY)";
-        DrawHudPill(new(LeftWidth + 14, 50), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
+        if (!TitleVisible)
+            DrawHudPill(new(LeftWidth + 14, 50), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
         DrawStatusTicker();
         DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
         DrawFlightInstrumentPanel(econ, viewSysId, playerIsHere);
