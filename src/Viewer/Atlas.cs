@@ -101,6 +101,9 @@ public partial class Atlas : Node2D
     ScrollContainer? leftScroll, rightScroll;
     VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
     Button? playBtn, dockBtn, fightBtn, devToggleBtn;
+    IntelMenu? intelMenu;
+    PanelContainer? commandBar;
+    Button? cmdIntelBtn, cmdMapBtn;
     LineEdit? nuSeedEdit;
     OptionButton? nuSizeOpt, nuShapeOpt, nuPresetOpt;
     bool NewUniverseOpen => newUniverseBackdrop != null && newUniverseBackdrop.Visible;
@@ -321,6 +324,24 @@ public partial class Atlas : Node2D
 
         BuildNewUniverseModal(theme);
 
+        // Bottom-center Command Bar + tabbed Galaxy Intel overlay.
+        intelMenu = new IntelMenu();
+        intelMenu.Layout(Size);
+        AddChild(intelMenu);
+        commandBar = new PanelContainer { Visible = false };
+        commandBar.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.PanelBg, UiTheme.BorderAccent, 1, 6, 10, 6));
+        var cmdRow = new HBoxContainer();
+        cmdRow.AddThemeConstantOverride("separation", 8);
+        commandBar.AddChild(cmdRow);
+        cmdIntelBtn = new Button { Text = "[I] Intel", CustomMinimumSize = new(0, 26) };
+        cmdIntelBtn.Pressed += ToggleIntelMenu;
+        cmdRow.AddChild(cmdIntelBtn);
+        cmdMapBtn = new Button { Text = "[M] Map/Flight", CustomMinimumSize = new(0, 26) };
+        cmdMapBtn.Pressed += ToggleMapFlight;
+        cmdRow.AddChild(cmdMapBtn);
+        AddChild(commandBar);
+        LayoutCommandBar();
+
         GetViewport().SizeChanged += OnResize;
         var userArgs = OS.GetCmdlineUserArgs();
         captureMode = userArgs.Contains("--capture");
@@ -463,6 +484,8 @@ public partial class Atlas : Node2D
         if (rightPanel != null) { rightPanel.Position = new(Size.X - RightWidth, 0); rightPanel.Size = new(RightWidth, Size.Y); }
         if (rightScroll != null) rightScroll.Size = new(RightWidth - 20, Math.Max(100, Size.Y - 20));
         if (newUniverseBackdrop != null) newUniverseBackdrop.Size = Size;
+        intelMenu?.Layout(Size);
+        LayoutCommandBar();
         if (newUniverseCard != null) newUniverseCard.Position = (Size - newUniverseCard.Size) * 0.5f;
         SaveWindowState();
         QueueRedraw();
@@ -1241,9 +1264,42 @@ public partial class Atlas : Node2D
         return first != null ? LocalBeaconPos(econ, viewSysId, first.A == viewSysId ? first.B : first.A) : new Vector2(SystemRadius, 0);
     }
 
+    void LayoutCommandBar()
+    {
+        if (commandBar == null) return;
+        commandBar.Size = new(280, 38);
+        commandBar.Position = new((Size.X - 280f) / 2f, Size.Y - 46f);
+    }
+
+    void ToggleIntelMenu()
+    {
+        if (intelMenu == null || campaign?.World.Economy.Player == null) return;
+        intelMenu.Visible = !intelMenu.Visible;
+        if (intelMenu.Visible) intelMenu.Refresh(campaign.World.Economy);
+    }
+
+    void ToggleMapFlight()
+    {
+        if (InSystemLayer) ZoomToGalaxy(); else ZoomToShip();
+    }
+
     public override void _UnhandledInput(InputEvent e)
     {
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
+
+        if (e is InputEventKey hk && hk.Pressed && !hk.Echo)
+        {
+            if (hk.Keycode == Key.Escape && intelMenu != null && intelMenu.Visible)
+            {
+                intelMenu.Visible = false;
+                return;
+            }
+            if (hk.Keycode == Key.I && GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit)
+            {
+                ToggleIntelMenu();
+                return;
+            }
+        }
 
         if (InCombat)
         {
@@ -1429,6 +1485,8 @@ public partial class Atlas : Node2D
         bool showDocked = !InCombat && p.DockedStationId.HasValue && (!InSystemLayer || viewSysId == p.CurrentSystemId);
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
+        if (commandBar != null) commandBar.Visible = true;
+        intelMenu?.Refresh(econ);
 
         if (showDocked)
         {
