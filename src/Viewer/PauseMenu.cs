@@ -13,6 +13,7 @@ public sealed partial class PauseMenu : PanelContainer
     public Action? OnSave;
     public Action? OnLoad;
     public Action? OnNewUniverse;
+    public Action? OnReturnToTitle;
 
     readonly Label _status;
     readonly PanelContainer _controlsBox;
@@ -96,6 +97,10 @@ public sealed partial class PauseMenu : PanelContainer
             controls.AddChild(lbl);
         }
         root.AddChild(controlsBox);
+
+        var titleBtn = MakeButton("Return to Title");
+        titleBtn.Pressed += () => { Visible = false; OnReturnToTitle?.Invoke(); };
+        root.AddChild(titleBtn);
 
         var quitBtn = MakeButton("Quit to Desktop");
         quitBtn.Pressed += () => GetTree().Quit();

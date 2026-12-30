@@ -124,6 +124,9 @@ public partial class Atlas : Node2D
     FleetMenu? fleetMenu;
     DockMenu? dockMenu;
     PauseMenu? pauseMenu;
+    TitleScreen? titleScreen;
+    bool _labMode;
+    bool _observatoryMode;
     PanelContainer? commandBar;
     PanelContainer? mapLayerBar;
     Button? mapTerritoryBtn, mapTradeBtn, mapPatrolsBtn, mapEventsBtn;
@@ -396,6 +399,13 @@ public partial class Atlas : Node2D
         pauseMenu.OnNewUniverse = () => { if (pauseMenu != null) pauseMenu.Visible = false; OpenNewUniverseModal(); };
         pauseMenu.Layout(Size);
         AddChild(pauseMenu);
+        titleScreen = new TitleScreen { Visible = !isSmokeMode };
+        titleScreen.OnPlayCampaign = () => { _labMode = false; _observatoryMode = false; StartNewGame(42, systems: 150, shape: "spiral"); };
+        titleScreen.OnCombatSkirmish = () => { _labMode = false; _observatoryMode = false; StartNewGame(42, systems: 150, shape: "spiral"); ToggleEncounter(); };
+        titleScreen.OnEconomyObservatory = () => { _labMode = false; _observatoryMode = true; StartNewGame(42, systems: 150, shape: "spiral"); _observatoryMode = true; ZoomToGalaxy(); RefreshUi(); };
+        titleScreen.OnGalaxyLab = () => { _labMode = true; _observatoryMode = false; ZoomToGalaxy(); RefreshUi(); };
+        AddChild(titleScreen);
+        pauseMenu.OnReturnToTitle = () => { if (titleScreen != null) titleScreen.Visible = true; };
 
         GetViewport().SizeChanged += OnResize;
         var userArgs = OS.GetCmdlineUserArgs();
@@ -1654,6 +1664,8 @@ public partial class Atlas : Node2D
         {
             var econ0 = campaign.World.Economy;
             var hudMode = InCombat ? HudMode.Combat
+                : _labMode ? HudMode.Lab
+                : _observatoryMode ? HudMode.Obs
                 : econ0.Player == null ? HudMode.Obs
                 : InSystemLayer ? HudMode.Voyage : HudMode.Campaign;
             int hudSys = econ0.Player?.CurrentSystemId ?? (focusedSystemId >= 0 ? focusedSystemId : inspectedSystemId >= 0 ? inspectedSystemId : 0);
