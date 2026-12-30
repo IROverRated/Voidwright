@@ -1354,6 +1354,19 @@ public partial class Atlas : Node2D
 
         if (InCombat)
         {
+            if (e is InputEventKey fk && fk.Pressed && !fk.Echo)
+            {
+                FleetOrder? order = fk.Keycode switch
+                {
+                    Key.Key1 => FleetOrder.Attack,
+                    Key.Key2 => FleetOrder.Escort,
+                    Key.Key3 => FleetOrder.Flank,
+                    Key.Key4 => FleetOrder.Intercept,
+                    Key.Key5 => FleetOrder.Retreat,
+                    _ => null
+                };
+                if (order.HasValue && combatWorld != null) IssueFleetOrder(order.Value);
+            }
             if (e is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
                 combatZoom = Math.Clamp(combatZoom * (mb.ButtonIndex == MouseButton.WheelUp ? 1.18f : 1 / 1.18f), 0.14f, 2.5f);
             else if (e is InputEventKey ck && ck.Pressed && !ck.Echo && ck.Keycode == Key.Space) TogglePause();

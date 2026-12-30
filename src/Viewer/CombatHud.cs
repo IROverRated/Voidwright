@@ -1,0 +1,142 @@
+using Godot;
+using Voidwright.Combat;
+
+// Visual Slice 7: Starsector-style tactical HUD (partial class on Atlas).
+public partial class Atlas
+{
+    static readonly Color HudPanelBg = new(0.043f, 0.075f, 0.133f, 0.88f);
+    static readonly Color HudBorder = new(0.36f, 0.55f, 0.68f, 0.9f); // cyan-slate
+
+    void DrawHudBar(Vector2 pos, float width, float frac, Color fill, string label, string readout, int fontSize = 10)
+    {
+        var font = ThemeDB.FallbackFont;
+        DrawString(font, pos, label, fontSize: fontSize, modulate: dim);
+        float barX = pos.X + 52f;
+        float barW = width - 52f - 58f;
+        Vector2 barPos = new(barX, pos.Y - 3f);
+        DrawRect(new Rect2(barPos, new Vector2(barW, 7f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        if (barW > 0 && frac > 0) DrawRect(new Rect2(barPos, new Vector2(barW * Math.Clamp(frac, 0f, 1f), 7f)), fill);
+        DrawRect(new Rect2(barPos, new Vector2(barW, 7f)), HudBorder, filled: false, width: 1f);
+        DrawString(font, new Vector2(barX + barW + 6f, pos.Y), readout, fontSize: fontSize, modulate: pale);
+    }
+
+    void DrawShipStatusConsole(CombatShip player)
+    {
+        const float panelW = 300f, panelH = 148f;
+        var origin = new Vector2(LeftWidth + 16f, Size.Y - panelH - 16f);
+        var rect = new Rect2(origin, new Vector2(panelW, panelH));
+        DrawRect(rect, HudPanelBg);
+        DrawRect(rect, HudBorder, filled: false, width: 1f);
+        var font = ThemeDB.FallbackFont;
+        var thumb = new Rect2(origin + new Vector2(8f, 8f), new Vector2(36f, 36f));
+        DrawRect(thumb, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        DrawRect(thumb, HudBorder, filled: false, width: 1f);
+        if (SpriteBank.Get(SpriteBank.HullSpriteName(player.Hull.Id)) is Texture2D tex)
+            SpriteBank.DrawCentered(this, tex, thumb.GetCenter(), 0f, 36f);
+        DrawString(font, origin + new Vector2(52f, 22f), player.Name, fontSize: 13, modulate: pale);
+        DrawString(font, origin + new Vector2(52f, 38f), player.Hull.DisplayName, fontSize: 10, modulate: dim);
+        float y = origin.Y + 56f;
+        double shieldFrac = player.Hull.MaxShield > 0 ? Math.Clamp((player.FrontShield + player.RearShield) / player.Hull.MaxShield, 0.0, 1.0) : 0.0;
+        DrawHudBar(new Vector2(origin.X + 10f, y), panelW - 20f, (float)shieldFrac, new Color(0.36f, 0.78f, 1f), "SHIELD", $"{player.FrontShield + player.RearShield:0}/{player.Hull.MaxShield:0}");
+        y += 18f;
+        double armorFrac = player.Hull.MaxArmor > 0 ? Math.Clamp(player.Armor / player.Hull.MaxArmor, 0.0, 1.0) : 0.0;
+        DrawHudBar(new Vector2(origin.X + 10f, y), panelW - 20f, (float)armorFrac, new Color(1f, 0.78f, 0.25f), "ARMOR", $"{player.Armor:0}/{player.Hull.MaxArmor:0}");
+        y += 18f;
+        double hullFrac = player.Hull.MaxHull > 0 ? Math.Clamp(player.HullHp / player.Hull.MaxHull, 0.0, 1.0) : 0.0;
+        Color hullCol = hullFrac > 0.60 ? emerald : hullFrac >= 0.30 ? amber : coral;
+        DrawHudBar(new Vector2(origin.X + 10f, y), panelW - 20f, (float)hullFrac, hullCol, "HULL", $"{player.HullHp:0}/{player.Hull.MaxHull:0}");
+        y += 18f;
+        float barX = origin.X + 62f, barW = panelW - 20f - 52f - 58f;
+        DrawString(font, new Vector2(origin.X + 10f, y), "FLUX", fontSize: 10, modulate: dim);
+        var barPos = new Vector2(barX, y - 3f);
+        DrawRect(new Rect2(barPos, new Vector2(barW, 7f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        if (player.Hull.MaxFlux > 0)
+        {
+            float hardFrac = (float)Math.Clamp(player.HardFlux / player.Hull.MaxFlux, 0.0, 1.0);
+            float softFrac = (float)Math.Clamp(player.SoftFlux / player.Hull.MaxFlux, 0.0, 1.0);
+            if (hardFrac > 0) DrawRect(new Rect2(barPos, new Vector2(barW * hardFrac, 7f)), new Color(1f, 0.45f, 0.2f));
+            if (softFrac > 0) DrawRect(new Rect2(barPos + new Vector2(barW * hardFrac, 0), new Vector2(barW * softFrac, 7f)), cyan);
+        }
+        DrawRect(new Rect2(barPos, new Vector2(barW, 7f)), HudBorder, filled: false, width: 1f);
+        DrawString(font, new Vector2(barX + barW + 6f, y), $"{player.TotalFlux:0}/{player.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
+        if (player.IsOverloaded) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "OVERLOADED", fontSize: 10, modulate: coral);
+        else if (player.Venting) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "VENTING", fontSize: 10, modulate: cyan);
+        y += 18f;
+        var sysRect = new Rect2(origin + new Vector2(10f, y - 11f), new Vector2(panelW - 20f, 16f));
+        DrawRect(sysRect, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        DrawRect(sysRect, HudBorder, filled: false, width: 1f);
+        if (player.Hull.ShipSystem == ShipSystemKind.None)
+            DrawString(font, sysRect.Position + new Vector2(6f, 12f), "SYS [F]: NONE", fontSize: 10, modulate: dim);
+        else if (player.IsSystemActive)
+            DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  ACTIVE", fontSize: 10, modulate: amber);
+        else if (player.SystemCooldownRemaining > 0)
+        {
+            int totalCd = player.Hull.SystemDurationTicks + player.Hull.SystemCooldownTicks;
+            float cdFrac = totalCd > 0 ? 1f - (float)player.SystemCooldownRemaining / totalCd : 0f;
+            DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  CD", fontSize: 10, modulate: dim);
+            DrawRect(new Rect2(sysRect.Position + new Vector2(sysRect.Size.X - 70f, 5f), new Vector2(60f, 6f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
+            if (cdFrac > 0) DrawRect(new Rect2(sysRect.Position + new Vector2(sysRect.Size.X - 70f, 5f), new Vector2(60f * Math.Clamp(cdFrac, 0f, 1f), 6f)), cyan);
+        }
+        else
+            DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
+    }
+
+    void DrawRadarMinimap(CombatWorld w)
+    {
+        const float size = 160f;
+        var origin = new Vector2(Size.X - ActiveRightWidth - size - 16f, Size.Y - size - 16f);
+        var rect = new Rect2(origin, new Vector2(size, size));
+        DrawRect(rect, HudPanelBg);
+        DrawRect(rect, HudBorder, filled: false, width: 1f);
+        var center = rect.GetCenter();
+        float scale = w.BoundaryRadius > 0 ? 76f / (float)w.BoundaryRadius : 0f;
+        foreach (float fr in new[] { 1f / 3f, 2f / 3f, 1f })
+            DrawArc(center, 76f * fr, 0, MathF.Tau, 48, new Color(cyan, 0.25f), 1f, true);
+        DrawLine(center + new Vector2(-76f, 0), center + new Vector2(76f, 0), new Color(cyan, 0.18f), 1f, true);
+        DrawLine(center + new Vector2(0, -76f), center + new Vector2(0, 76f), new Color(cyan, 0.18f), 1f, true);
+        Vector2 tl = (new Vector2(LeftWidth, 0) - Center) / combatZoom + combatCamPos;
+        Vector2 br = (new Vector2(Size.X - ActiveRightWidth, Size.Y) - Center) / combatZoom + combatCamPos;
+        Vector2 vTl = center + new Vector2((float)tl.X, (float)tl.Y) * scale;
+        Vector2 vBr = center + new Vector2((float)br.X, (float)br.Y) * scale;
+        DrawRect(new Rect2(vTl, vBr - vTl), new Color(cyan, 0.35f), filled: false, width: 1f);
+        foreach (var s in w.Ships)
+        {
+            if (!s.Alive || s.Retreated) continue;
+            Vector2 p = center + new Vector2((float)s.X, (float)s.Y) * scale;
+            if (p.DistanceTo(center) > 76f) p = center + (p - center).Normalized() * 76f;
+            if (s.IsPlayerControlled) DrawCircle(p, 4.5f, new Color(0.85f, 0.98f, 1f));
+            else if (s.Team == 0) DrawCircle(p, 2.5f, emerald);
+            else DrawCircle(p, 2.5f, coral);
+        }
+    }
+
+    void DrawBattleHeader(CombatWorld w)
+    {
+        int friendly = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
+        int hostile = w.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
+        string line1 = $"FRIENDLY: {friendly}  vs  HOSTILE: {hostile}   ·   {CombatViewTier}   ·   {w.Mode.ToString().ToUpperInvariant()}   ·   TICK {w.Tick}";
+        string line2 = "[1] Attack · [2] Escort · [3] Flank · [4] Intercept · [5] Retreat · [V] Vent · [X] Shields · [F] System";
+        var font = ThemeDB.FallbackFont;
+        float panelW = Math.Max(font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X, font.GetStringSize(line2, HorizontalAlignment.Left, -1, 11).X) + 24f;
+        float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
+        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 10f), new Vector2(panelW, 40f));
+        DrawRect(rect, HudPanelBg);
+        DrawRect(rect, HudBorder, filled: false, width: 1f);
+        DrawString(font, rect.Position + new Vector2(12f, 16f), line1, fontSize: 12, modulate: pale);
+        DrawString(font, rect.Position + new Vector2(12f, 32f), line2, fontSize: 11, modulate: dim);
+    }
+
+    // Keys 1-5: order all non-player friendly ships (Team 0, !IsPlayerControlled).
+    void IssueFleetOrder(FleetOrder order)
+    {
+        if (combatWorld == null) return;
+        CombatEngine.IssueTeamOrder(combatWorld, 0, order, includeFreighters: true);
+        if (order == FleetOrder.Escort)
+        {
+            int? playerId = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled)?.Id;
+            if (playerId.HasValue)
+                foreach (var s in combatWorld.Ships.Where(s => s.Team == 0 && !s.IsPlayerControlled && s.Alive && !s.Retreated))
+                    s.EscortTargetId = playerId;
+        }
+    }
+}

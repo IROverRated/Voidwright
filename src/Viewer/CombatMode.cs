@@ -345,25 +345,12 @@ public partial class Atlas
             DrawCircle(CombatToScreen(m.X, m.Y), 5f, new Color(1f, 0.95f, 0.7f, (1f - t) * 0.95f));
         }
 
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28),
-            $"COMBAT ({CombatViewTier} VIEW)  /  {w.Mode.ToString().ToUpperInvariant()}  /  TICK {w.Tick}",
-            fontSize: 13, modulate: mint);
+        DrawBattleHeader(w);
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
-        if (player != null && player.Hull.MaxFlux > 0)
-        {
-            string state = player.IsOverloaded ? "OVERLOADED" : player.Venting ? "VENTING" : player.ShieldsUp ? "SHIELDS UP" : "SHIELDS DOWN";
-            DrawHudPill(new(LeftWidth + 18, 38),
-                $"FLUX {player.TotalFlux:0}/{player.Hull.MaxFlux:0}  HARD {player.HardFlux:0}  SOFT {player.SoftFlux:0}  {state}",
-                player.IsOverloaded ? coral : player.Venting ? cyan : mint, UiTheme.BorderSubtle, 11);
-            string sysState = player.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE"
-                : player.IsSystemActive ? $"SYS: ACTIVE {player.Hull.ShipSystem} {player.SystemActiveTicks}"
-                : player.SystemCooldownRemaining > 0 ? $"SYS: CD {player.SystemCooldownRemaining}"
-                : $"SYS: READY {player.Hull.ShipSystem} [F]";
-            DrawHudPill(new(LeftWidth + 18, 56), sysState,
-                player.IsSystemActive ? amber : player.SystemCooldownRemaining > 0 ? dim : mint, UiTheme.BorderSubtle, 11);
-        }
+        if (player != null) DrawShipStatusConsole(player);
+        DrawRadarMinimap(w);
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
-            "WASD fly  ·  E/Shift fire  ·  F Ship System  ·  V Vent  ·  X Shields  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
+            "WASD fly  ·  E/Shift fire  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
             fontSize: 12, modulate: dim);
     }
 }
