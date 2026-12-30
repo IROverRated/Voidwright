@@ -114,6 +114,7 @@ public partial class Atlas : Node2D
     FleetMenu? fleetMenu;
     DockMenu? dockMenu;
     PanelContainer? commandBar;
+    HudOverlay? hudOverlay;
     Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdStationBtn;
     LineEdit? nuSeedEdit;
     OptionButton? nuSizeOpt, nuShapeOpt, nuPresetOpt;
@@ -364,6 +365,9 @@ public partial class Atlas : Node2D
         cmdRow.AddChild(cmdStationBtn);
         AddChild(commandBar);
         LayoutCommandBar();
+        hudOverlay = new HudOverlay();
+        AddChild(hudOverlay);
+        hudOverlay.Layout(Size);
 
         GetViewport().SizeChanged += OnResize;
         var userArgs = OS.GetCmdlineUserArgs();
@@ -511,6 +515,7 @@ public partial class Atlas : Node2D
         fleetMenu?.Layout(Size);
         dockMenu?.Layout(Size);
         LayoutCommandBar();
+        hudOverlay?.Layout(Size);
         if (newUniverseCard != null) newUniverseCard.Position = (Size - newUniverseCard.Size) * 0.5f;
         SaveWindowState();
         QueueRedraw();
@@ -1519,6 +1524,16 @@ public partial class Atlas : Node2D
 
     void RefreshUi()
     {
+        if (campaign?.World.Economy != null)
+        {
+            var econ0 = campaign.World.Economy;
+            var hudMode = InCombat ? HudMode.Combat
+                : econ0.Player == null ? HudMode.Obs
+                : InSystemLayer ? HudMode.Voyage : HudMode.Campaign;
+            int hudSys = econ0.Player?.CurrentSystemId ?? (focusedSystemId >= 0 ? focusedSystemId : 0);
+            bool anyModal = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true;
+            hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal);
+        }
         if (campaign?.World.Economy.Player == null) return;
         var w = campaign.World;
         var econ = w.Economy;
