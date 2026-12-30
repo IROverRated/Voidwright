@@ -85,6 +85,29 @@ public partial class Atlas
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
     }
 
+    // Visual Slice 37: sleek translucent top-left kill feed. Pure _Draw only.
+    void DrawKillFeed()
+    {
+        if (fxKillFeed.Count == 0) return;
+        var font = ThemeDB.FallbackFont;
+        const float rowH = 22f;
+        for (int i = 0; i < fxKillFeed.Count; i++)
+        {
+            var entry = fxKillFeed[i];
+            float alpha = entry.Age > KillFeedLifetime - 1.0f ? Math.Clamp((KillFeedLifetime - entry.Age) / 1.0f, 0f, 1f) : 1f;
+            bool kill = entry.Team == 1;
+            Color accent = kill ? emerald : coral;
+            string text = kill ? $"[KILL] {entry.Name} destroyed" : $"[LOST] {entry.Name} destroyed";
+            float textW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 11).X;
+            var origin = new Vector2(16f, 68f + i * rowH);
+            var rect = new Rect2(origin, new Vector2(textW + 16f, 18f));
+            DrawRect(rect, new Color(0.043f, 0.075f, 0.133f, 0.72f * alpha));
+            DrawRect(rect, new Color(accent, 0.85f * alpha), filled: false, width: 1f);
+            DrawRect(new Rect2(origin, new Vector2(3f, 18f)), new Color(accent, 0.9f * alpha));
+            DrawString(font, origin + new Vector2(8f, 13f), text, fontSize: 11, modulate: new Color(accent, alpha));
+        }
+    }
+
     // Visual Slice 31: weapon hardpoint strip to the right of the Ship Status Console.
     // Pure _Draw calls only; no Control allocations.
     void DrawWeaponHardpointStrip(CanvasItem canvas, CombatWorld world, Vector2 viewSize)

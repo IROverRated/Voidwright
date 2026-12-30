@@ -11,6 +11,8 @@ public partial class Atlas
     const int MaxMuzzleFlashes = 64;
     const int MaxFloaters = 48;
     const int MaxSmoke = 128; // Visual Slice 18: capped hull-damage smoke/ember pool
+    const int MaxKillFeed = 4; // Visual Slice 37: capped top-left kill feed
+    const float KillFeedLifetime = 5.0f; // Visual Slice 37: seconds per kill-feed entry
     float shakeIntensity;
     Vector2 shakeOffset;
     const int TrailPoints = 10;
@@ -22,6 +24,8 @@ public partial class Atlas
     readonly List<MuzzleFx> fxMuzzles = new(MaxMuzzleFlashes);
     readonly List<FloaterFx> fxFloaters = new(MaxFloaters);
     readonly List<SmokeFx> fxSmoke = new(MaxSmoke);
+    readonly List<KillFeedEntry> fxKillFeed = new(MaxKillFeed);
+    struct KillFeedEntry { public string Name; public int Team; public float Age; }
     readonly Dictionary<int, ShipFxState> fxShips = new();
 
     struct ExplosionFx { public double X, Y, Age, Life, Radius; }
@@ -34,7 +38,7 @@ public partial class Atlas
         public bool Seen;
         public bool PrevAlive = true;
         public bool PrevOverloaded, PrevVenting;
-        public double PrevFront, PrevRear;
+        public double PrevFront, PrevRear, PrevArmor, PrevHullHp;
         public float FrontFlash, RearFlash; // seconds remaining
         public int[] PrevCooldowns = [];
         public float SmokeTimer; // Visual Slice 18: hull-damage smoke accumulator (seconds)
@@ -52,7 +56,7 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear();
         shakeIntensity = 0f; shakeOffset = Vector2.Zero;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
@@ -133,13 +137,15 @@ public partial class Atlas
         {
             if (!fxShips.TryGetValue(s.Id, out var st))
             {
-                st = new ShipFxState { PrevAlive = s.Alive, PrevFront = s.FrontShield, PrevRear = s.RearShield, PrevCooldowns = new int[s.Turrets.Length] };
+                st = new ShipFxState { PrevAlive = s.Alive, PrevFront = s.FrontShield, PrevRear = s.RearShield, PrevArmor = s.Armor, PrevHullHp = s.HullHp, PrevCooldowns = new int[s.Turrets.Length] };
                 fxShips[s.Id] = st;
             }
             if (st.Seen)
             {
                 if (st.PrevAlive && !s.Alive && !s.Retreated)
                 {
+                    if (fxKillFeed.Count >= MaxKillFeed) fxKillFeed.RemoveAt(0);
+                    fxKillFeed.Add(new KillFeedEntry { Name = s.Name, Team = s.Team, Age = 0f });
                     SpawnExplosion(s.X, s.Y, s.Hull.Radius);
                     shakeIntensity += (float)Math.Clamp(6.0 + s.Hull.Radius * 0.1, 6.0, 12.0);
                     SpawnFloater(s.X, s.Y, "DESTROYED", new Color(1f, 0.45f, 0.2f));
@@ -152,12 +158,22 @@ public partial class Atlas
                 if (!st.PrevVenting && s.Venting) SpawnFloater(s.X, s.Y, "VENTING", cyan);
                 if (s.FrontShield < st.PrevFront - 0.01) st.FrontFlash = 0.2f;
                 if (s.RearShield < st.PrevRear - 0.01) st.RearFlash = 0.2f;
+                // Visual Slice 37: crisp rising damage floaters (Pilot/Tactical only).
+                if (combatZoom >= 0.28f)
+                {
+                    double shieldDmg = (st.PrevFront - s.FrontShield) + (st.PrevRear - s.RearShield);
+                    if (shieldDmg >= 12.0) SpawnFloater(s.X, s.Y, $"-{Math.Round(shieldDmg)}", cyan);
+                    double armorDmg = st.PrevArmor - s.Armor;
+                    if (armorDmg >= 12.0) SpawnFloater(s.X, s.Y, $"-{Math.Round(armorDmg)}", amber);
+                    double hullDmg = st.PrevHullHp - s.HullHp;
+                    if (hullDmg >= 12.0) SpawnFloater(s.X, s.Y, $"-{Math.Round(hullDmg)}", coral);
+                }
                 for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++)
                     if (s.Turrets[i].Cooldown > st.PrevCooldowns[i])
                         SpawnMuzzle(s.X + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalX - Math.Sin(s.Angle) * s.Turrets[i].Def.LocalY,
                                     s.Y + Math.Sin(s.Angle) * s.Turrets[i].Def.LocalX + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalY);
             }
-            st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield;
+            st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
             st.FrontFlash = Math.Max(0f, st.FrontFlash - dt); st.RearFlash = Math.Max(0f, st.RearFlash - dt);
             // Visual Slice 18: crippled hulls (<50% HP) trail smoke/embers.
@@ -192,6 +208,7 @@ public partial class Atlas
         for (int i = fxMuzzles.Count - 1; i >= 0; i--) { var m = fxMuzzles[i]; m.Age += dt; if (m.Age >= m.Life) fxMuzzles.RemoveAt(i); else fxMuzzles[i] = m; }
         for (int i = fxSmoke.Count - 1; i >= 0; i--) { var p = fxSmoke[i]; p.Age += dt; if (p.Age >= p.Life) { fxSmoke.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.98; p.Vy *= 0.98; fxSmoke[i] = p; }
         for (int i = fxFloaters.Count - 1; i >= 0; i--) { var f = fxFloaters[i]; f.Age += dt; if (f.Age >= f.Life) fxFloaters.RemoveAt(i); else fxFloaters[i] = f; }
+        for (int i = fxKillFeed.Count - 1; i >= 0; i--) { var k = fxKillFeed[i]; k.Age += dt; if (k.Age >= KillFeedLifetime) fxKillFeed.RemoveAt(i); else fxKillFeed[i] = k; }
     }
 
     void DrawEngineTrail(ShipFxState st, CombatShip s)
@@ -580,6 +597,7 @@ public partial class Atlas
         }
 
         DrawFloaters();
+        DrawKillFeed();
         DrawTargetLockReticle(w);
         DrawBattleHeader(w);
         DrawTacticalPausePill();
