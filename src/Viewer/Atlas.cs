@@ -88,6 +88,13 @@ public partial class Atlas : Node2D
     string _arrivalSubtitle = ""; // faction name or UNCLAIMED FRONTIER
     string _arrivalEventTag = ""; // active galaxy event tag, or ""
     string? _arrivalEmblemName; // SpriteBank emblem key, or null
+    // Visual Slice 42: diegetic milestone toasts. Pure _Draw, zero Controls.
+    EconomyWorld? _toastEconomy; // identity guard: reset baseline on world change
+    int _lastMilestoneEventCount;
+    float _toastTimer; // 3.2s milestone toast lifetime
+    string _toastTitle = "";
+    string _toastDetail = "";
+    Color _toastAccent = new("ffd166");
     // Presentation-only hauler positions (world units), integrated at
     // local cruise speed every frame — never derived from tick state.
     readonly Dictionary<int, Vector2> haulerVisualPos = new();
@@ -1108,6 +1115,13 @@ public partial class Atlas : Node2D
         }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
 
+        PollMilestoneToasts();
+        if (_toastTimer > 0f)
+        {
+            _toastTimer = Math.Max(0f, _toastTimer - (float)delta);
+            QueueRedraw();
+        }
+
         if (_warpFlashTimer > 0f || _arrivalBannerTimer > 0f)
         {
             _warpFlashTimer = Math.Max(0f, _warpFlashTimer - (float)delta);
@@ -1887,6 +1901,77 @@ public partial class Atlas : Node2D
             DrawGalacticLayer();
         }
         DrawArrivalOverlay();
+        DrawMilestoneToast();
+    }
+
+    // Visual Slice 42: poll newly appended EconomyWorld.Events for milestone
+    // kinds. Baseline is reset whenever the EconomyWorld instance changes
+    // (new game / load), so pre-existing events never spam toasts.
+    void PollMilestoneToasts()
+    {
+        var econ = campaign!.World.Economy;
+        if (!ReferenceEquals(_toastEconomy, econ))
+        {
+            _toastEconomy = econ;
+            _lastMilestoneEventCount = econ.Events.Count;
+            _toastTimer = 0f;
+            return;
+        }
+        if (econ.Events.Count <= _lastMilestoneEventCount) return;
+        for (int i = _lastMilestoneEventCount; i < econ.Events.Count; i++)
+        {
+            var ev = econ.Events[i];
+            string? title = ev.Kind switch
+            {
+                "captain_level_up" => "CAPTAIN LEVEL UP",
+                "player_commission" => "FACTION COMMISSION GRANTED",
+                "player_bought_escort" => "ESCORT JOINED FLEET",
+                "player_hullmod_installed" => "HULL MOD INSTALLED",
+                "system_claimed" => "NEW SYSTEM CLAIMED",
+                "diplomacy_embargo" => "TRADE EMBARGO DECLARED",
+                "galaxy_event" => "GALAXY EVENT",
+                _ => null,
+            };
+            if (title == null) continue;
+            _toastTitle = title;
+            _toastDetail = ev.Detail;
+            _toastAccent = ev.Kind switch
+            {
+                "captain_level_up" => new Color("ffd166"), // gold
+                "player_commission" or "system_claimed" => emerald,
+                "player_bought_escort" or "player_hullmod_installed" => cyan,
+                "diplomacy_embargo" => coral,
+                _ => amber, // galaxy_event
+            };
+            _toastTimer = 3.2f;
+        }
+        _lastMilestoneEventCount = econ.Events.Count;
+        if (_toastTimer > 0f) QueueRedraw();
+    }
+
+    // Dark-glass pill near top-center, below the arrival banner when it is
+    // active so the two never overlap. Pure _Draw, zero Control allocations.
+    void DrawMilestoneToast()
+    {
+        if (_toastTimer <= 0f || _toastTitle.Length == 0) return;
+        float elapsed = 3.2f - _toastTimer;
+        float alpha = Math.Clamp(elapsed / 0.25f, 0f, 1f); // fade-in, first 0.25s
+        if (_toastTimer < 0.6f) alpha *= Math.Clamp(_toastTimer / 0.6f, 0f, 1f); // fade-out, last 0.6s
+        if (alpha <= 0f) return;
+        var font = ThemeDB.FallbackFont;
+        float titleW = font.GetStringSize(_toastTitle, HorizontalAlignment.Left, -1, 13).X;
+        float detailW = font.GetStringSize(_toastDetail, HorizontalAlignment.Left, -1, 12).X;
+        float w = Math.Max(titleW, detailW) + 36f;
+        float h = 40f;
+        float cx = Size.X * 0.5f;
+        float y = _arrivalBannerTimer > 0f ? 162f : 72f; // below arrival banner (y=115) when active
+        var rect = new Rect2(cx - w * 0.5f, y, w, h);
+        DrawRect(rect, new Color(0.05f, 0.07f, 0.12f, 0.82f * alpha));
+        DrawRect(rect, new Color(_toastAccent, 0.45f * alpha), filled: false, width: 1f);
+        DrawRect(new Rect2(rect.Position, new Vector2(4f, h)), new Color(_toastAccent, alpha));
+        float textX = rect.Position.X + 14f;
+        DrawString(font, new Vector2(textX, y + 16f), _toastTitle, fontSize: 13, modulate: new Color(_toastAccent, alpha));
+        DrawString(font, new Vector2(textX, y + 32f), _toastDetail, fontSize: 12, modulate: new Color(pale, 0.85f * alpha));
     }
 
     // Inserts a space between every character ("ENTERING" -> "E N T E R I N G").
