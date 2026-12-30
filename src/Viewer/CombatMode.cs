@@ -63,6 +63,22 @@ public partial class Atlas
         fxFloaters.Add(new FloaterFx { X = x, Y = y, Age = 0, Life = 1.2, Text = text, Color = color });
     }
 
+    // Visual Slice 29: [TAB] cycles control to the next alive Team 0 ship
+    // (ordered by Id, wrapping). Reuses the combat floater pool for the
+    // cyan "CONTROL: <ShipName>" callout on the newly controlled ship.
+    void CycleCombatShip()
+    {
+        if (combatWorld == null) return;
+        var candidates = combatWorld.Ships
+            .Where(s => s.Team == 0 && s.Alive && !s.Retreated)
+            .OrderBy(s => s.Id).ToList();
+        if (candidates.Count <= 1) return;
+        int curIdx = candidates.FindIndex(s => s.IsPlayerControlled);
+        var next = candidates[(curIdx + 1) % candidates.Count];
+        if (!CombatEngine.SwitchPlayerShip(combatWorld, next.Id)) return;
+        SpawnFloater(next.X, next.Y, $"CONTROL: {next.Name}", cyan);
+    }
+
     void SpawnExplosion(double x, double y, double radius)
     {
         if (fxExplosions.Count >= MaxExplosions) fxExplosions.RemoveAt(0);
@@ -574,7 +590,7 @@ public partial class Atlas
         DrawTargetInfoConsole(this, w, Size);
         DrawRadarMinimap(w);
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
-            "WASD fly  ·  E/Shift fire  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
+            "WASD fly  ·  E/Shift fire  ·  Tab switch ship  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
             fontSize: 12, modulate: dim);
     }
 }

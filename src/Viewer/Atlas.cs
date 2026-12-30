@@ -1140,7 +1140,8 @@ public partial class Atlas : Node2D
                 }
             }
             var pl = battle.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
-            if (pl != null && combatFollowPlayer) combatCamPos = new Vector2((float)pl.X, (float)pl.Y);
+            if (pl != null && combatFollowPlayer)
+                combatCamPos = combatCamPos.Lerp(new Vector2((float)pl.X, (float)pl.Y), MathF.Min(1f, (float)delta * 8f));
             // Combat gets its own backdrop (no system star/planets/asteroids):
             // SyncCelestials hides celestials and sets a distinct tint.
             SyncCelestials();
@@ -1544,6 +1545,7 @@ public partial class Atlas : Node2D
 
         if (InCombat)
         {
+            if (e is InputEventKey tk && tk.Pressed && !tk.Echo && tk.Keycode == Key.Tab) { CycleCombatShip(); QueueRedraw(); return; }
             if (e is InputEventKey fk && fk.Pressed && !fk.Echo)
             {
                 FleetOrder? order = fk.Keycode switch
@@ -2559,9 +2561,44 @@ public partial class Atlas : Node2D
         // Auto Pilot destination marker + route line.
         if (autoDest != null && playerIsHere)
         {
-            var dp = origin + AutoDestWorldPos(econ, autoDest, Time.GetTicksMsec() / 1000.0) * SysScale;
+            double elapsedNow = Time.GetTicksMsec() / 1000.0;
+            var destWorld = AutoDestWorldPos(econ, autoDest, elapsedNow);
+            var dp = origin + destWorld * SysScale;
             var spDraw = origin + shipPos * SysScale;
-            DrawLine(spDraw, dp, new Color(mint, autoPilot ? 0.7f : 0.35f), 1.5f, true);
+            // Visual Slice 29: active Auto-Pilot vector to a station/gate
+            // in the current system (or the next gate on a multi-hop route).
+            bool autoVector = autoPilot && (autoDest.Kind == "Station" || autoDest.Kind == "Gate")
+                && (autoDest.DestSystemId == p.CurrentSystemId || AutoNextHop(econ, autoDest) >= 0);
+            if (autoVector)
+            {
+                float dist = destWorld.DistanceTo(shipPos);
+                DrawLine(spDraw, dp, new Color(cyan, 0.35f), 1.5f, true);
+                // Animated chevron/dot beads flowing toward the destination.
+                Vector2 dir = dp - spDraw;
+                float len = dir.Length();
+                if (len > 1f)
+                {
+                    dir /= len;
+                    Vector2 perp = new(-dir.Y, dir.X);
+                    float spacing = 28f;
+                    float offset = (float)(elapsedNow * 60.0) % spacing;
+                    for (float d = offset; d < len; d += spacing)
+                    {
+                        var bead = spDraw + dir * d;
+                        DrawCircle(bead, 2f, new Color(cyan, 0.8f));
+                        DrawLine(bead - dir * 5f + perp * 4f, bead, new Color(cyan, 0.7f), 1.4f, true);
+                        DrawLine(bead - dir * 5f - perp * 4f, bead, new Color(cyan, 0.7f), 1.4f, true);
+                    }
+                }
+                var font = ThemeDB.FallbackFont;
+                string autoLabel = $"AUTO \u00B7 {dist:0}u";
+                float lw = font.GetStringSize(autoLabel, HorizontalAlignment.Left, -1, 11).X;
+                DrawString(font, (spDraw + dp) * 0.5f + new Vector2(-lw / 2f, -8f), autoLabel, fontSize: 11, modulate: cyan);
+            }
+            else
+            {
+                DrawLine(spDraw, dp, new Color(mint, 0.35f), 1.5f, true);
+            }
             DrawArc(dp, 14f, 0, MathF.Tau, 24, autoPilot ? mint : new Color(mint, 0.5f), 2f, true);
             DrawString(ThemeDB.FallbackFont, dp + new Vector2(-40, -20), autoPilot ? $"AUTO PILOT -> {autoDest.Label}" : $"DEST: {autoDest.Label} (P)" , fontSize: 11, modulate: mint);
         }
