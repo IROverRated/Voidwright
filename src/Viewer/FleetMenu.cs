@@ -20,14 +20,14 @@ public sealed partial class FleetMenu : PanelContainer
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
 
-    static readonly string[] TabNames = { "Ships & Loadout", "Captain & Skills", "Faction Standing" };
+    static readonly string[] TabNames = { "Ships & Loadout", "Captain & Skills", "Faction Standing", "Empire" };
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
     readonly ScrollContainer _scroll = new();
     readonly VBoxContainer _body = new();
     readonly Label _status = new();
-    readonly Button[] _tabButtons = new Button[3];
+    readonly Button[] _tabButtons = new Button[4];
 
     EconomyWorld? _world;
     int _activeTab;
@@ -133,7 +133,8 @@ public sealed partial class FleetMenu : PanelContainer
         {
             case 0: BuildShips(_world); break;
             case 1: BuildCaptain(_world); break;
-            default: BuildStanding(_world); break;
+            case 2: BuildStanding(_world); break;
+            default: BuildEmpire(_world); break;
         }
     }
 
@@ -330,5 +331,130 @@ public sealed partial class FleetMenu : PanelContainer
         else comm.AddChild(MakeLabel("No active commission. Accept one at a station Faction Desk.", Muted, 12));
         comm.AddChild(MakeLabel($"Total stipends received: {p.TotalStipendsReceived:N0} cr", Muted, 12));
         AddCard(comm);
+    }
+
+    // ---- Tab 4: Empire ----
+
+    static string SystemName(EconomyWorld world, int systemId)
+    {
+        if (world.Map == null || systemId < 0 || systemId >= world.Map.Systems.Length) return $"VW-{systemId:D5}";
+        var sys = world.Map.Systems[systemId];
+        return string.IsNullOrEmpty(sys.Name) ? $"VW-{systemId:D5}" : sys.Name;
+    }
+
+    static string StationSpriteName(string role)
+    {
+        string r = role.ToLowerInvariant();
+        return r.Contains("mine") || r.Contains("extract") ? "station_mine"
+            : r.Contains("fuel") ? "station_fuel_depot"
+            : r.Contains("shipyard") || r.Contains("refin") ? "station_shipyard"
+            : "station_hub";
+    }
+
+    void AddThumbnail(Control parent, string spriteName)
+    {
+        var tex = SpriteBank.Get(spriteName);
+        if (tex != null)
+        {
+            parent.AddChild(new TextureRect
+            {
+                Texture = tex,
+                CustomMinimumSize = new Vector2(28, 28),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            });
+        }
+        else parent.AddChild(MakeLabel($"[{spriteName}]", Muted, 11));
+    }
+
+    void BuildEmpire(EconomyWorld world)
+    {
+        var p = world.Player!;
+        AddSection("AUTONOMOUS FREIGHTERS", Cyan);
+        var freighters = world.Haulers.Where(h => h.OwnerFirmId == p.FirmId).ToArray();
+        if (freighters.Length == 0) AddNote("No autonomous freighters commissioned yet.");
+        foreach (var h in freighters) AddHaulerCard(world, h);
+
+        AddSection("OWNED STATIONS", Emerald);
+        var stations = world.Stations.Where(s => s.OwnerFirmId == p.FirmId).ToArray();
+        if (stations.Length == 0) AddNote("No owned stations yet.");
+        foreach (var st in stations) AddStationCard(world, st);
+    }
+
+    void AddHaulerCard(EconomyWorld world, Hauler h)
+    {
+        var card = new VBoxContainer();
+        card.AddThemeConstantOverride("separation", 3);
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 8);
+        card.AddChild(head);
+        AddThumbnail(head, "hauler_heavy");
+        var info = new VBoxContainer();
+        info.AddThemeConstantOverride("separation", 2);
+        head.AddChild(info);
+        info.AddChild(MakeLabel(h.Name, Primary, 12));
+        info.AddChild(MakeLabel($"{SystemName(world, h.CurrentSystemId)}  ·  {h.State}", Muted, 12));
+        info.AddChild(MakeLabel($"Deliveries: {h.DeliveriesCompleted}   ·   Net Profit: +{h.NetProfitEarned:N0} cr", Amber, 12));
+        var buttons = new HBoxContainer();
+        buttons.AddThemeConstantOverride("separation", 6);
+        card.AddChild(buttons);
+        var rangeBtn = new Button { Text = $"Range: {(h.MaxJumpRange <= 0 ? "Any" : h.MaxJumpRange + "j")}", CustomMinimumSize = new(0, 26) };
+        rangeBtn.Pressed += () =>
+        {
+            h.MaxJumpRange = (h.MaxJumpRange + 1) % 4;
+            if (h.MaxJumpRange > 0) h.HomeSystemId = h.CurrentSystemId;
+            else h.HomeSystemId = null;
+            SetStatus($"{h.Name}: jump range {(h.MaxJumpRange <= 0 ? "Any" : h.MaxJumpRange + "j")}{(h.MaxJumpRange > 0 ? $" from {SystemName(world, h.CurrentSystemId)}" : "")}.", true);
+            Refresh(world);
+        };
+        buttons.AddChild(rangeBtn);
+        var cargoBtn = new Button { Text = $"Cargo: {(h.AllowedCommodities.Count == 0 ? "All" : string.Join(", ", h.AllowedCommodities))}", CustomMinimumSize = new(0, 26) };
+        cargoBtn.Pressed += () =>
+        {
+            Commodity? next = h.AllowedCommodities.Count == 1 ? h.AllowedCommodities[0] switch
+            {
+                Commodity.Ore => Commodity.Metal,
+                Commodity.Metal => Commodity.Fuel,
+                Commodity.Fuel => Commodity.Supplies,
+                Commodity.Supplies => null,
+                _ => null
+            } : h.AllowedCommodities.Count == 0 ? Commodity.Ore : null;
+            h.AllowedCommodities.Clear();
+            if (next.HasValue) h.AllowedCommodities.Add(next.Value);
+            SetStatus($"{h.Name}: cargo {(h.AllowedCommodities.Count == 0 ? "All" : string.Join(", ", h.AllowedCommodities))}.", true);
+            Refresh(world);
+        };
+        buttons.AddChild(cargoBtn);
+        AddCard(card);
+    }
+
+    void AddStationCard(EconomyWorld world, Station st)
+    {
+        var card = new VBoxContainer();
+        card.AddThemeConstantOverride("separation", 3);
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 8);
+        card.AddChild(head);
+        AddThumbnail(head, StationSpriteName(st.Role));
+        var info = new VBoxContainer();
+        info.AddThemeConstantOverride("separation", 2);
+        head.AddChild(info);
+        info.AddChild(MakeLabel(st.Name, Primary, 12));
+        info.AddChild(MakeLabel($"{st.Role}  ·  {SystemName(world, st.SystemId)}", Muted, 12));
+        if (st.InstalledModules.Count > 0)
+        {
+            var badges = new HBoxContainer();
+            badges.AddThemeConstantOverride("separation", 4);
+            card.AddChild(badges);
+            foreach (var module in st.InstalledModules)
+            {
+                var badge = MakeLabel(module.ToUpperInvariant().Replace('_', ' '), Colors.White, 11);
+                badge.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Amber.R, Amber.G, Amber.B, 0.35f), Amber, 1, 8, 8, 2));
+                badges.AddChild(badge);
+            }
+        }
+        else card.AddChild(MakeLabel("No modules installed", Muted, 11));
+        AddCard(card);
     }
 }
