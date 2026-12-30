@@ -231,6 +231,11 @@ public partial class Atlas
         fxLastMsec = now;
         UpdateCombatFx(w, fxDt);
 
+        // Visual Slice 15: parallax starfield / nebula / dust backdrop.
+        var backdropPlayer = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+        Vector2 backdropVel = backdropPlayer != null ? new Vector2((float)backdropPlayer.Vx, (float)backdropPlayer.Vy) : Vector2.Zero;
+        SpaceBackdrop.Draw(this, Size, combatCamPos, backdropVel, w.Seed);
+
         float gridStep = 250f * combatZoom;
         if (gridStep >= 22f)
         {

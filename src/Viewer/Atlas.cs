@@ -2248,6 +2248,10 @@ public partial class Atlas : Node2D
         var sys = econ.Map.Systems[viewSysId];
         Vector2 origin = SystemOrigin(playerIsHere);
 
+        // Visual Slice 15: parallax starfield / nebula / dust backdrop.
+        Vector2 camWorld = (cameraLocked && playerIsHere) ? shipPos : -sysPan;
+        SpaceBackdrop.Draw(this, Size, camWorld, shipVel, viewSysId);
+
         // Locked-camera warp-lane transit: warp_lane.gdshader renders the tunnel behind us;
         // draw only the centred ship hull, warp engine glow, and transit HUD on top.
         if (playerIsHere && jumpTransiting && cameraLocked)
