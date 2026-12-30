@@ -3,6 +3,143 @@ using Voidwright.Combat;
 
 public partial class Atlas
 {
+    // ---- Client-side combat VFX (Visual Slice 5) ----
+    // Purely presentational: never reads/writes simulation state except
+    // observing it during _Draw. Capped, ring-reused, reset per combat.
+    const int MaxExplosions = 32;
+    const int MaxSparks = 200;
+    const int MaxMuzzleFlashes = 64;
+    const int TrailPoints = 10;
+    CombatWorld? fxWorld;
+    ulong fxLastMsec;
+    ulong fxRngState = 0x9E3779B97F4A7C15UL;
+    readonly List<ExplosionFx> fxExplosions = new(MaxExplosions);
+    readonly List<SparkFx> fxSparks = new(MaxSparks);
+    readonly List<MuzzleFx> fxMuzzles = new(MaxMuzzleFlashes);
+    readonly Dictionary<int, ShipFxState> fxShips = new();
+
+    struct ExplosionFx { public double X, Y, Age, Life, Radius; }
+    struct SparkFx { public double X, Y, Vx, Vy, Age, Life; public Color Color; }
+    struct MuzzleFx { public double X, Y, Age, Life; }
+    sealed class ShipFxState
+    {
+        public bool Seen;
+        public bool PrevAlive = true;
+        public double PrevFront, PrevRear;
+        public float FrontFlash, RearFlash; // seconds remaining
+        public int[] PrevCooldowns = [];
+        public readonly Vector2[] Trail = new Vector2[TrailPoints]; // world coords, oldest at Head
+        public int TrailHead, TrailCount;
+    }
+
+    double FxRand() // visual-only LCG; never touches CombatWorld.RngState
+    {
+        fxRngState += 0x9E3779B97F4A7C15UL;
+        ulong v = (fxRngState ^ (fxRngState >> 30)) * 0xBF58476D1CE4E5B9UL;
+        v = (v ^ (v >> 27)) * 0x94D049BB133111EBUL;
+        return ((v ^ (v >> 31)) >> 11) / 9007199254740992.0;
+    }
+
+    void ResetCombatFx()
+    {
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear();
+        fxRngState = 0x9E3779B97F4A7C15UL;
+    }
+
+    void SpawnExplosion(double x, double y, double radius)
+    {
+        if (fxExplosions.Count >= MaxExplosions) fxExplosions.RemoveAt(0);
+        fxExplosions.Add(new ExplosionFx { X = x, Y = y, Age = 0, Life = 0.8, Radius = radius });
+        int count = 12 + (int)(FxRand() * 5); // 12-16 sparks
+        for (int i = 0; i < count; i++)
+        {
+            double a = FxRand() * Math.Tau;
+            double speed = 60 + FxRand() * 220;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx
+            {
+                X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
+                Age = 0, Life = 0.5 + FxRand() * 0.3,
+                Color = FxRand() < 0.4 ? new Color(1f, 0.95f, 0.8f) : new Color(1f, 0.55f, 0.2f)
+            });
+        }
+    }
+
+    void SpawnMuzzle(double x, double y)
+    {
+        if (fxMuzzles.Count >= MaxMuzzleFlashes) fxMuzzles.RemoveAt(0);
+        fxMuzzles.Add(new MuzzleFx { X = x, Y = y, Age = 0, Life = 0.08 });
+    }
+
+    // Detect transitions (death / shield drop / turret fire) and age all
+    // effects. Called once per _Draw from DrawCombat.
+    void UpdateCombatFx(CombatWorld w, float dt)
+    {
+        if (!ReferenceEquals(fxWorld, w)) { fxWorld = w; ResetCombatFx(); }
+        foreach (var s in w.Ships)
+        {
+            if (!fxShips.TryGetValue(s.Id, out var st))
+            {
+                st = new ShipFxState { PrevAlive = s.Alive, PrevFront = s.FrontShield, PrevRear = s.RearShield, PrevCooldowns = new int[s.Turrets.Length] };
+                fxShips[s.Id] = st;
+            }
+            if (st.Seen)
+            {
+                if (st.PrevAlive && !s.Alive && !s.Retreated) SpawnExplosion(s.X, s.Y, s.Hull.Radius);
+                if (s.FrontShield < st.PrevFront - 0.01) st.FrontFlash = 0.2f;
+                if (s.RearShield < st.PrevRear - 0.01) st.RearFlash = 0.2f;
+                for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++)
+                    if (s.Turrets[i].Cooldown > st.PrevCooldowns[i])
+                        SpawnMuzzle(s.X + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalX - Math.Sin(s.Angle) * s.Turrets[i].Def.LocalY,
+                                    s.Y + Math.Sin(s.Angle) * s.Turrets[i].Def.LocalX + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalY);
+            }
+            st.Seen = true; st.PrevAlive = s.Alive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield;
+            for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
+            st.FrontFlash = Math.Max(0f, st.FrontFlash - dt); st.RearFlash = Math.Max(0f, st.RearFlash - dt);
+            // Engine trail: push while thrusting, drop oldest otherwise.
+            if (s.Thrusting && s.Alive && !s.Retreated)
+            {
+                if (st.TrailCount < TrailPoints) { st.Trail[(st.TrailHead + st.TrailCount) % TrailPoints] = new Vector2((float)s.X, (float)s.Y); st.TrailCount++; }
+                else { st.Trail[st.TrailHead] = new Vector2((float)s.X, (float)s.Y); st.TrailHead = (st.TrailHead + 1) % TrailPoints; }
+            }
+            else if (st.TrailCount > 0) { st.TrailHead = (st.TrailHead + 1) % TrailPoints; st.TrailCount--; }
+        }
+        for (int i = fxExplosions.Count - 1; i >= 0; i--) { var e = fxExplosions[i]; e.Age += dt; if (e.Age >= e.Life) fxExplosions.RemoveAt(i); else fxExplosions[i] = e; }
+        for (int i = fxSparks.Count - 1; i >= 0; i--) { var p = fxSparks[i]; p.Age += dt; if (p.Age >= p.Life) { fxSparks.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.92; p.Vy *= 0.92; fxSparks[i] = p; }
+        for (int i = fxMuzzles.Count - 1; i >= 0; i--) { var m = fxMuzzles[i]; m.Age += dt; if (m.Age >= m.Life) fxMuzzles.RemoveAt(i); else fxMuzzles[i] = m; }
+    }
+
+    void DrawEngineTrail(ShipFxState st, CombatShip s)
+    {
+        if (st.TrailCount < 2) return;
+        Color col = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? new Color(1f, 0.72f, 0.25f)
+            : s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak ? violet
+            : new Color(0.36f, 0.8f, 1f);
+        // Tapered ribbon: two passes over one pre-sized buffer.
+        Span<Vector2> pts = stackalloc Vector2[TrailPoints];
+        for (int i = 0; i < st.TrailCount; i++) pts[i] = CombatToScreen(st.Trail[(st.TrailHead + i) % TrailPoints].X, st.Trail[(st.TrailHead + i) % TrailPoints].Y);
+        DrawPolyline(pts[..st.TrailCount], new Color(col, 0.18f), 5f, true);
+        DrawPolyline(pts[..st.TrailCount], new Color(col, 0.55f), 2.2f, true);
+    }
+
+    void DrawOverloadArcs(Vector2 sp, float r, CombatShip s)
+    {
+        ulong seed = (ulong)Time.GetTicksMsec() * 2654435761UL ^ (ulong)(s.Id * 40503);
+        for (int arc = 0; arc < 3; arc++)
+        {
+            var pts = new Vector2[5];
+            double start = (seed % 628) / 100.0 + arc * 2.1;
+            for (int i = 0; i < pts.Length; i++)
+            {
+                seed = seed * 6364136223846793005UL + 1442695040888963407UL;
+                double a = start + i * 0.45;
+                float rr = r + 4f + (float)((seed >> 33) % 100) / 100f * 7f;
+                pts[i] = sp + new Vector2(MathF.Cos((float)a), MathF.Sin((float)a)) * rr;
+            }
+            DrawPolyline(pts, new Color(arc % 2 == 0 ? 0.4f : 1f, arc % 2 == 0 ? 0.9f : 0.45f, 1f, 0.85f), 1.4f, true);
+        }
+    }
+
     string CombatViewTier => combatZoom >= 0.70f ? "PILOT" : combatZoom >= 0.28f ? "TACTICAL" : "FLEET";
 
     Vector2 CombatToScreen(double wx, double wy) =>
@@ -12,6 +149,10 @@ public partial class Atlas
     {
         if (combatWorld == null) return;
         var w = combatWorld;
+        ulong now = Time.GetTicksMsec();
+        float fxDt = fxLastMsec == 0 ? 0.016f : Math.Clamp((float)(now - fxLastMsec) / 1000f, 0.001f, 0.1f);
+        fxLastMsec = now;
+        UpdateCombatFx(w, fxDt);
 
         float gridStep = 250f * combatZoom;
         if (gridStep >= 22f)
@@ -33,15 +174,34 @@ public partial class Atlas
         {
             var p = CombatToScreen(pr.X, pr.Y);
             if (p.X < LeftWidth || p.X > Size.X - ActiveRightWidth) continue;
+            // Velocity-aligned streak: length/width/colour by kind & damage type.
+            double tailSec = pr.Kind == "missile" ? 0.09 : pr.DamageType switch { DamageType.HighExplosive => 0.05, DamageType.Energy => 0.04, _ => 0.03 };
+            var tail = CombatToScreen(pr.X - pr.Vx * tailSec, pr.Y - pr.Vy * tailSec);
             Color pc = pr.DamageType switch
             {
-                DamageType.Kinetic => new Color(1.0f, 0.95f, 0.75f), // warm gold/white
-                DamageType.HighExplosive => new Color(1.0f, 0.35f, 0.15f), // fiery orange-red
-                DamageType.Fragmentation => new Color(1.0f, 0.85f, 0.55f), // pale amber
-                _ => cyan // Energy: bright cyan
+                DamageType.Kinetic => new Color(1.0f, 0.95f, 0.75f),
+                DamageType.HighExplosive => new Color(1.0f, 0.35f, 0.15f),
+                DamageType.Fragmentation => new Color(1.0f, 0.85f, 0.55f),
+                _ => cyan
             };
-            var tail = CombatToScreen(pr.X - pr.Vx * 0.03, pr.Y - pr.Vy * 0.03);
-            DrawLine(tail, p, pc, pr.Kind == "missile" ? 2.5f : 1.6f, true);
+            if (pr.Kind == "missile") // long, smoky: translucent outer + bright core
+            {
+                DrawLine(tail, p, new Color(pc, 0.25f), 4.5f, true);
+                DrawLine(tail, p, new Color(pc, 0.7f), 2.5f, true);
+            }
+            else if (pr.DamageType == DamageType.HighExplosive) // fiery bolt
+            {
+                DrawLine(tail, p, new Color(1f, 0.6f, 0.2f, 0.5f), 3.2f, true);
+                DrawLine(tail, p, new Color(1f, 0.95f, 0.85f), 1.4f, true);
+            }
+            else if (pr.DamageType == DamageType.Energy) // bright beam-bolt
+            {
+                DrawLine(tail, p, new Color(pc, 0.35f), 3.4f, true);
+                DrawLine(tail, p, new Color(0.9f, 0.98f, 1f), 1.6f, true);
+            }
+            else // crisp tracer (Kinetic / Fragmentation)
+                DrawLine(tail, p, pc, 1.6f, true);
+            DrawCircle(p, pr.Kind == "missile" ? 2.6f : 2f, new Color(1f, 1f, 1f, 0.95f));
         }
 
         foreach (var s in w.Ships)
@@ -76,6 +236,12 @@ public partial class Atlas
                 DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(cyan, 0.15f + 0.65f * (float)(s.FrontShield / halfMax)), 2.0f, true);
             if (s.RearShield > 1f)
                 DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, 0.15f + 0.55f * (float)(s.RearShield / halfMax)), 1.6f, true);
+            if (fxShips.TryGetValue(s.Id, out var fxSt))
+            {
+                if (fxSt.FrontFlash > 0) DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(0.8f, 0.95f, 1f, fxSt.FrontFlash / 0.2f), 3.5f, true);
+                if (fxSt.RearFlash > 0) DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(0.8f, 0.95f, 1f, fxSt.RearFlash / 0.2f), 3.5f, true);
+                DrawEngineTrail(fxSt, s);
+            }
 
             bool burnDriveActive = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive;
             if (s.Thrusting)
@@ -148,6 +314,7 @@ public partial class Atlas
                 float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f);
                 if (s.IsOverloaded)
                 {
+                    DrawOverloadArcs(sp, r, s);
                     DrawArc(sp, r + 7f, 0, MathF.Tau, 24, new Color(coral, 0.4f + 0.6f * pulse), 2.2f, true);
                     DrawString(ThemeDB.FallbackFont, sp + new Vector2(-bw / 2f, r + 24f), "OVERLOADED", fontSize: 9, modulate: coral);
                 }
@@ -157,6 +324,25 @@ public partial class Atlas
                     DrawString(ThemeDB.FallbackFont, sp + new Vector2(-bw / 2f, r + 24f), "VENTING", fontSize: 9, modulate: cyan);
                 }
             }
+        }
+
+        // Explosions: expanding shockwave ring + bright core flash, then sparks.
+        foreach (var e in fxExplosions)
+        {
+            float t = (float)(e.Age / e.Life);
+            var ep = CombatToScreen(e.X, e.Y);
+            DrawArc(ep, (float)e.Radius * (0.5f + t * 4f) * combatZoom, 0, MathF.Tau, 32, new Color(1f, 0.6f, 0.25f, (1f - t) * 0.9f), 2.5f, true);
+            DrawCircle(ep, Math.Max(1f, (float)e.Radius * (1f - t * 0.5f) * combatZoom), new Color(1f, 0.95f, 0.8f, (1f - t) * 0.95f));
+        }
+        foreach (var p in fxSparks)
+        {
+            float t = (float)(p.Age / p.Life);
+            DrawCircle(CombatToScreen(p.X, p.Y), 2f, new Color(p.Color, (1f - t) * 0.95f));
+        }
+        foreach (var m in fxMuzzles)
+        {
+            float t = (float)(m.Age / m.Life);
+            DrawCircle(CombatToScreen(m.X, m.Y), 5f, new Color(1f, 0.95f, 0.7f, (1f - t) * 0.95f));
         }
 
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, 28),
