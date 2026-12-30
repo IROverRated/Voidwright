@@ -1709,7 +1709,8 @@ public partial class Atlas : Node2D
             int hudSys = econ0.Player?.CurrentSystemId ?? (focusedSystemId >= 0 ? focusedSystemId : inspectedSystemId >= 0 ? inspectedSystemId : 0);
             systemEconomyPanel?.Refresh(econ0, hudSys);
             bool anyModal = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true;
-            hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal);
+            int speedMultiplier = ticksPerSec >= 12.0 ? 12 : ticksPerSec >= 4.0 ? 4 : 1;
+            hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal, paused: !simRunning, speedMultiplier: speedMultiplier);
         }
         UpdateMapLayerBarVisibility();
         if (campaign?.World.Economy.Player == null) return;
@@ -2159,7 +2160,56 @@ public partial class Atlas : Node2D
         if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
             DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
 
+        DrawFactionTerritoryLegend(econ);
         DrawSystemTooltip(econ, w);
+    }
+
+    // Visual Slice 34: bottom-left faction territory legend. Pure _Draw,
+    // zero Control allocations. Anchored 12px above the bottom edge at
+    // x=16; the comms feed starts at LeftWidth+12, so the card (capped
+    // at 236px wide) never overlaps it.
+    void DrawFactionTerritoryLegend(EconomyWorld econ)
+    {
+        bool anyModalOpen = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true;
+        if (econ == null || !_showMapTerritory || econ.Factions.Count == 0 || anyModalOpen || InSystemLayer || InCombat || _labMode) return;
+        var font = ThemeDB.FallbackFont;
+        const float pad = 10f, rowH = 20f, headerH = 20f;
+        var counts = new Dictionary<int, int>();
+        foreach (var sys in econ.Map.Systems)
+        {
+            int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
+            if (fid > 0) counts[fid] = counts.GetValueOrDefault(fid) + 1;
+        }
+        float cardW = 180f;
+        foreach (var f in econ.Factions)
+        {
+            float nameW = font.GetStringSize(f.Name, HorizontalAlignment.Left, -1, 11).X;
+            float countW = font.GetStringSize($"{counts.GetValueOrDefault(f.Id)} sys", HorizontalAlignment.Left, -1, 11).X;
+            cardW = Math.Max(cardW, pad * 2f + 20f + nameW + 8f + countW);
+        }
+        cardW = Math.Min(cardW, 236f);
+        float cardH = pad * 2f + headerH + 4f + econ.Factions.Count * rowH;
+        var origin = new Vector2(16f, Math.Max(12f, Size.Y - 12f - cardH));
+        var rect = new Rect2(origin, new Vector2(cardW, cardH));
+        DrawRect(rect, new Color(0.039f, 0.067f, 0.122f, 0.88f));
+        DrawRect(rect, UiTheme.BorderSubtle, filled: false, width: 1f);
+        DrawString(font, origin + new Vector2(pad, pad + 13f), "FACTIONS", fontSize: 11, modulate: dim);
+        float y = origin.Y + pad + headerH + 4f;
+        DrawLine(new Vector2(origin.X + pad, y - 3f), new Vector2(origin.X + cardW - pad, y - 3f), new Color(UiTheme.BorderSubtle, 0.6f), 1f, true);
+        foreach (var f in econ.Factions)
+        {
+            Color accent = FactionColor(econ, f.Id);
+            string? emblemName = SpriteBank.FactionEmblemName(f.Id);
+            if (emblemName != null && SpriteBank.Get(emblemName) is Texture2D emblem)
+                DrawTextureRect(emblem, new Rect2(origin.X + pad, y + 2f, 16f, 16f), tile: false);
+            else
+                DrawCircle(new Vector2(origin.X + pad + 8f, y + 10f), 4f, accent);
+            DrawString(font, new Vector2(origin.X + pad + 20f, y + 13f), f.Name, fontSize: 11, modulate: accent);
+            string countText = $"{counts.GetValueOrDefault(f.Id)} sys";
+            float countW = font.GetStringSize(countText, HorizontalAlignment.Left, -1, 11).X;
+            DrawString(font, new Vector2(origin.X + cardW - pad - countW, y + 13f), countText, fontSize: 11, modulate: pale);
+            y += rowH;
+        }
     }
 
     void DrawSystemTooltip(EconomyWorld econ, AutonomyWorld w)

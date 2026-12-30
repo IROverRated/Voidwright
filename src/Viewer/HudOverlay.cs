@@ -87,7 +87,7 @@ public sealed partial class HudOverlay : Control
         _feed.Position = new Vector2(LeftWidth + 12f, Math.Max(0f, viewportSize.Y - _feed.Size.Y - 12f));
     }
 
-    public void Refresh(EconomyWorld? world, int currentSystemId, HudMode mode, bool anyModalOpen)
+    public void Refresh(EconomyWorld? world, int currentSystemId, HudMode mode, bool anyModalOpen, bool paused = false, int speedMultiplier = 1)
     {
         bool showBar = world != null && mode is not (HudMode.Lab or HudMode.Combat);
         _topBar.Visible = showBar;
@@ -102,6 +102,9 @@ public sealed partial class HudOverlay : Control
         BuildIdentity(world!, currentSystemId);
         if (world!.Player != null) BuildPlayerPills(world);
         else BuildObsPills(world);
+        // Visual Slice 34: live sim-speed pill at the right end of the bar.
+        // Amber when paused, cyan when running.
+        AddPill(paused ? "PAUSED" : $"{Math.Max(1, speedMultiplier)}×", paused ? Gold : Cyan);
 
         // Fit to content, then centre on the top edge between the side panels.
         _topBar.ResetSize();
