@@ -114,12 +114,13 @@ public partial class Atlas : Node2D
     IntelMenu? intelMenu;
     FleetMenu? fleetMenu;
     DockMenu? dockMenu;
+    PauseMenu? pauseMenu;
     PanelContainer? commandBar;
     PanelContainer? mapLayerBar;
     Button? mapTerritoryBtn, mapTradeBtn, mapPatrolsBtn, mapEventsBtn;
     bool _showMapTerritory = true, _showMapTrade = true, _showMapPatrols = true, _showMapEvents = true;
     HudOverlay? hudOverlay;
-    Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdStationBtn;
+    Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdStationBtn, cmdMenuBtn;
     LineEdit? nuSeedEdit;
     OptionButton? nuSizeOpt, nuShapeOpt, nuPresetOpt;
     bool NewUniverseOpen => newUniverseBackdrop != null && newUniverseBackdrop.Visible;
@@ -370,12 +371,22 @@ public partial class Atlas : Node2D
         cmdStationBtn = new Button { Text = "[D] Station", CustomMinimumSize = new(0, 26) };
         cmdStationBtn.Pressed += ToggleDockMenu;
         cmdRow.AddChild(cmdStationBtn);
+        cmdMenuBtn = new Button { Text = "[≡] [ESC]", CustomMinimumSize = new(0, 26) };
+        cmdMenuBtn.Pressed += () => { if (pauseMenu != null) pauseMenu.Visible = !pauseMenu.Visible; };
+        cmdRow.AddChild(cmdMenuBtn);
         AddChild(commandBar);
         LayoutCommandBar();
         BuildMapLayerBar();
         hudOverlay = new HudOverlay();
         AddChild(hudOverlay);
         hudOverlay.Layout(Size);
+        pauseMenu = new PauseMenu();
+        pauseMenu.OnResume = () => { if (pauseMenu != null) pauseMenu.Visible = false; };
+        pauseMenu.OnSave = SaveCampaign;
+        pauseMenu.OnLoad = LoadCampaign;
+        pauseMenu.OnNewUniverse = () => { if (pauseMenu != null) pauseMenu.Visible = false; OpenNewUniverseModal(); };
+        pauseMenu.Layout(Size);
+        AddChild(pauseMenu);
 
         GetViewport().SizeChanged += OnResize;
         var userArgs = OS.GetCmdlineUserArgs();
@@ -522,6 +533,7 @@ public partial class Atlas : Node2D
         intelMenu?.Layout(Size);
         fleetMenu?.Layout(Size);
         dockMenu?.Layout(Size);
+        pauseMenu?.Layout(Size);
         LayoutCommandBar();
         LayoutMapLayerBar();
         UpdateMapLayerBarVisibility();
@@ -741,19 +753,21 @@ public partial class Atlas : Node2D
 
     void SaveCampaign()
     {
-        if (campaign == null || InCombat) return;
+        if (campaign == null || InCombat) { pauseMenu?.SetStatus("No campaign to save."); return; }
         CampaignEngine.Save(campaign, SavePath);
         campaign.LastStatus = $"Saved campaign (Year {campaign.World.CurrentYear}, tick {campaign.World.Tick}).";
+        pauseMenu?.SetStatus(campaign.LastStatus);
         RefreshUi();
     }
 
     void LoadCampaign()
     {
-        if (!System.IO.File.Exists(SavePath)) return;
+        if (!System.IO.File.Exists(SavePath)) { pauseMenu?.SetStatus("No campaign save found."); return; }
         campaign = CampaignEngine.Load(SavePath);
         inspectedSystemId = campaign.World.Economy.Player!.CurrentSystemId;
         PlaceShipAtCurrentSystem();
         campaign.LastStatus = $"Reloaded campaign (Year {campaign.World.CurrentYear}, tick {campaign.World.Tick}).";
+        pauseMenu?.SetStatus(campaign.LastStatus);
         RefreshUi();
         QueueRedraw();
     }
@@ -1324,8 +1338,8 @@ public partial class Atlas : Node2D
     void LayoutCommandBar()
     {
         if (commandBar == null) return;
-        commandBar.Size = new(520, 38);
-        commandBar.Position = new((Size.X - 520f) / 2f, Size.Y - 46f);
+        commandBar.Size = new(600, 38);
+        commandBar.Position = new((Size.X - 600f) / 2f, Size.Y - 46f);
     }
 
     void BuildMapLayerBar()
@@ -1426,19 +1440,26 @@ public partial class Atlas : Node2D
         if (InSystemLayer) ZoomToGalaxy(); else ZoomToShip();
     }
 
+    void HandleEscape()
+    {
+        if (NewUniverseOpen) { if (newUniverseBackdrop != null) newUniverseBackdrop.Visible = false; return; }
+        if (intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true)
+        {
+            if (intelMenu != null) intelMenu.Visible = false;
+            if (fleetMenu != null) fleetMenu.Visible = false;
+            if (dockMenu != null) dockMenu.Visible = false;
+            return;
+        }
+        if (pauseMenu != null) pauseMenu.Visible = !pauseMenu.Visible;
+    }
+
     public override void _UnhandledInput(InputEvent e)
     {
+        if (e is InputEventKey esc && esc.Pressed && !esc.Echo && esc.Keycode == Key.Escape) { HandleEscape(); return; }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
 
         if (e is InputEventKey hk && hk.Pressed && !hk.Echo)
         {
-            if (hk.Keycode == Key.Escape && (intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true))
-            {
-                if (intelMenu != null) intelMenu.Visible = false;
-                if (fleetMenu != null) fleetMenu.Visible = false;
-                if (dockMenu != null) dockMenu.Visible = false;
-                return;
-            }
             if (GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit)
             {
                 if (hk.Keycode == Key.I) { ToggleIntelMenu(); return; }
