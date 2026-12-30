@@ -34,6 +34,14 @@ public static class SpriteBank
         return tex;
     }
 
+    public static string? FactionEmblemName(int factionId) => factionId switch
+    {
+        1 => "faction_core",
+        2 => "faction_rim",
+        3 => "faction_guild",
+        _ => null,
+    };
+
     public static string HullSpriteName(string hullId) => hullId switch
     {
         "kestrel_freighter" => "kestrel_freighter",

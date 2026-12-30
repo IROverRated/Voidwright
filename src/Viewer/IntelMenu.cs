@@ -146,6 +146,22 @@ public sealed partial class IntelMenu : PanelContainer
 
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
+    static void AddFactionEmblem(Control parent, int factionId)
+    {
+        string? name = SpriteBank.FactionEmblemName(factionId);
+        if (name == null) return;
+        var tex = SpriteBank.Get(name);
+        if (tex == null) return;
+        parent.AddChild(new TextureRect
+        {
+            Texture = tex,
+            CustomMinimumSize = new Vector2(28, 28),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        });
+    }
+
     /// <summary>Two-column row: muted key, primary value.</summary>
     void AddRow(string key, string value, Color valueColor)
     {
@@ -201,6 +217,7 @@ public sealed partial class IntelMenu : PanelContainer
             card.AddThemeConstantOverride("separation", 3);
             var head = new HBoxContainer();
             head.AddThemeConstantOverride("separation", 6);
+            AddFactionEmblem(head, f.Id);
             head.AddChild(new ColorRect { Color = FactionColor(f.Id, f.Code), CustomMinimumSize = new Vector2(10, 10), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
             head.AddChild(MakeLabel($"{f.Name}  [{f.Code}]", Primary, 13));
             if (world.Player != null && world.Player.CommissionFactionId == f.Id)

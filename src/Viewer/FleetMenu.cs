@@ -159,6 +159,22 @@ public sealed partial class FleetMenu : PanelContainer
 
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
+    static void AddFactionEmblem(Control parent, int factionId)
+    {
+        string? name = SpriteBank.FactionEmblemName(factionId);
+        if (name == null) return;
+        var tex = SpriteBank.Get(name);
+        if (tex == null) return;
+        parent.AddChild(new TextureRect
+        {
+            Texture = tex,
+            CustomMinimumSize = new Vector2(28, 28),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        });
+    }
+
     void AddCard(Control content)
     {
         var card = new PanelContainer();
@@ -290,6 +306,7 @@ public sealed partial class FleetMenu : PanelContainer
             card.AddThemeConstantOverride("separation", 3);
             var head = new HBoxContainer();
             head.AddThemeConstantOverride("separation", 6);
+            AddFactionEmblem(head, f.Id);
             head.AddChild(MakeLabel($"{f.Name}  [{f.Code}]", Primary, 12));
             var pill = MakeLabel(badge, Colors.White, 11);
             pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(badgeColor.R, badgeColor.G, badgeColor.B, 0.35f), badgeColor, 1, 8, 8, 2));

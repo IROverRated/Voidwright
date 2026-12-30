@@ -26,6 +26,11 @@ public partial class Atlas : Node2D
     const float JumpTransitSeconds = 4.0f; // in-lane traversal, camera follows ship
 
     CampaignState? campaign;
+    // Cached top trade opportunities for galactic-map flow arcs.
+    // Refreshed at most every 20 world ticks (see RefreshTradeArcsCache),
+    // never recomputed per frame in _Draw.
+    List<TradeOpportunity> _tradeArcsCache = new();
+    int _tradeArcsLastTick = int.MinValue;
     bool simRunning = true;
     double tickAccum;
     double ticksPerSec = 1.5;
@@ -1358,6 +1363,7 @@ public partial class Atlas : Node2D
 
         var econ = campaign.World.Economy;
         var p = econ.Player;
+        if (p == null) return;
         if (e is InputEventKey k && k.Pressed && !k.Echo)
         {
             if (k.Keycode == Key.Space) { TogglePause(); return; }
@@ -1442,9 +1448,9 @@ public partial class Atlas : Node2D
                         int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
                         {
                             poiPick = PickPoi(econ, b.Position, viewSysId);
-                            if (poiPick != null)
+                            if (poiPick != null && poiMenu != null)
                             {
-                                poiMenu!.Clear();
+                                poiMenu.Clear();
                                 poiMenu.AddItem($"Set Destination: {poiPick.Label}", 1);
                                 poiMenu.AddItem(autoPilot ? "Disengage Auto Pilot" : "Toggle Auto Pilot (P)", 2);
                                 poiMenu.Popup(new Rect2I((int)b.Position.X, (int)b.Position.Y, 1, 1));
@@ -1491,6 +1497,8 @@ public partial class Atlas : Node2D
         var w = campaign.World;
         var econ = w.Economy;
         var p = econ.Player;
+        if (p == null) return;
+        RefreshTradeArcsCache(econ);
         var firm = PlayerActions.GetPlayerFirm(econ);
         var ent = EnterpriseActions.GetSummary(campaign);
 
@@ -1694,6 +1702,30 @@ public partial class Atlas : Node2D
                 DrawString(ThemeDB.FallbackFont, (pa + pb) * 0.5f + new Vector2(-24, -6), "BLOCKADE", fontSize: 10, modulate: coral);
         }
 
+        // Territory glow: soft low-alpha radial halo behind each
+        // sovereign system, drawn before the stars so it sits behind them.
+        foreach (var sys in m.Systems)
+        {
+            int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
+            if (fid <= 0) continue;
+            var sp = Pos(sys);
+            if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
+            Color fc = FactionColor(econ, fid);
+            DrawCircle(sp, 24f, new Color(fc, 0.08f));
+            DrawCircle(sp, 15f, new Color(fc, 0.11f));
+        }
+
+        // Trade route flow arcs: top 3 cached opportunities only.
+        if (w.Tick - _tradeArcsLastTick >= 20) RefreshTradeArcsCache(econ);
+        for (int ai = 0; ai < _tradeArcsCache.Count && ai < 3; ai++)
+        {
+            var opp = _tradeArcsCache[ai];
+            if (opp.SourceSystemId < 0 || opp.SourceSystemId >= m.Systems.Length ||
+                opp.DestSystemId < 0 || opp.DestSystemId >= m.Systems.Length ||
+                opp.SourceSystemId == opp.DestSystemId) continue;
+            DrawTradeArc(Pos(m.Systems[opp.SourceSystemId]), Pos(m.Systems[opp.DestSystemId]), galTime, ai);
+        }
+
         // Stars & Zoom-Filtered Fog-of-War Intel
         float starR = Math.Clamp(2.4f + zoom * 1.1f, 2.2f, 5.2f);
         foreach (var s in m.Systems)
@@ -1800,6 +1832,35 @@ public partial class Atlas : Node2D
             mint, UiTheme.BorderSubtle, 11);
         if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
             DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
+    }
+
+    void RefreshTradeArcsCache(EconomyWorld econ)
+    {
+        _tradeArcsCache = EconomyReporting.ComputeTopTradeOpportunities(econ, 3);
+        _tradeArcsLastTick = econ.Tick;
+    }
+
+    void DrawTradeArc(Vector2 a, Vector2 b, double galTime, int index)
+    {
+        Vector2 mid = (a + b) * 0.5f;
+        Vector2 perp = new Vector2(-(b.Y - a.Y), b.X - a.X).Normalized();
+        float bend = Math.Min(36f, a.DistanceTo(b) * 0.18f);
+        Vector2 ctrl = mid + perp * bend * (index % 2 == 0 ? 1f : -1f);
+        var pts = new Vector2[17];
+        for (int i = 0; i < pts.Length; i++)
+        {
+            float t = i / (float)(pts.Length - 1);
+            pts[i] = a.Lerp(ctrl, t).Lerp(ctrl.Lerp(b, t), t);
+        }
+        DrawPolyline(pts, new Color("ffd166", 0.30f), 1.2f, true);
+        // Animated flow dots travelling along the arc.
+        for (int d = 0; d < 2; d++)
+        {
+            float t = (float)((galTime * 0.22 + d * 0.5 + index * 0.17) % 1.0);
+            Vector2 dot = a.Lerp(ctrl, t).Lerp(ctrl.Lerp(b, t), t);
+            DrawCircle(dot, 2.2f, new Color(cyan, 0.85f));
+            DrawCircle(dot, 1.1f, new Color("ffd166", 0.9f));
+        }
     }
 
     static Color FactionColor(EconomyWorld econ, int factionId)

@@ -172,6 +172,22 @@ public sealed partial class DockMenu : PanelContainer
 
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
+    static void AddFactionEmblem(Control parent, int factionId)
+    {
+        string? name = SpriteBank.FactionEmblemName(factionId);
+        if (name == null) return;
+        var tex = SpriteBank.Get(name);
+        if (tex == null) return;
+        parent.AddChild(new TextureRect
+        {
+            Texture = tex,
+            CustomMinimumSize = new Vector2(28, 28),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        });
+    }
+
     void AddCard(Control content)
     {
         var card = new PanelContainer();
@@ -342,7 +358,11 @@ public sealed partial class DockMenu : PanelContainer
         AddSection("OWNING FACTION", Cyan);
         var card = new VBoxContainer();
         card.AddThemeConstantOverride("separation", 3);
-        card.AddChild(MakeLabel(faction != null ? $"{faction.Name}  [{faction.Code}]" : $"Independent / Firm {owner.Id} ({owner.Name})", Primary, 12));
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 6);
+        AddFactionEmblem(head, factionId);
+        head.AddChild(MakeLabel(faction != null ? $"{faction.Name}  [{faction.Code}]" : $"Independent / Firm {owner.Id} ({owner.Name})", Primary, 12));
+        card.AddChild(head);
         if (faction != null)
         {
             int standing = p.GetStanding(factionId);
