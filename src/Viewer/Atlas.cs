@@ -2419,11 +2419,20 @@ public partial class Atlas : Node2D
         float MapAu(double au) => 500f + 3100f * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
         double elapsed = Time.GetTicksMsec() / 1000.0;
 
+        // Visual Slice 24: subtle steel-blue orbital chart guides for every
+        // body (planets and belts alike), with faint labels when zoomed out.
         foreach (var b in bodies)
         {
-            if (b.Kind == "belt") continue; // Rendered as instanced 3D-lit asteroids by CelestialRenderer
             float r = MapAu(b.OrbitAu);
-            DrawArc(origin, r * SysScale, 0, MathF.Tau, 64, new Color("253c59", 0.35f), 1f, true);
+            float orbitPx = r * SysScale;
+            if (orbitPx > 4f)
+                DrawArc(origin, orbitPx, 0, MathF.Tau, 64, new Color(0.55f, 0.68f, 0.82f, 0.085f), 1f, true);
+            if (zoom < 10f && orbitPx > 24f)
+            {
+                string label = b.Kind == "belt" ? $"BELT {b.Index + 1}" : $"{b.Kind.ToUpperInvariant()} {b.Index + 1}";
+                DrawString(ThemeDB.FallbackFont, origin + new Vector2(-24f, -orbitPx - 4f), label, fontSize: 10, modulate: new Color(0.55f, 0.68f, 0.82f, 0.45f));
+            }
+            if (b.Kind == "belt") continue; // Rendered as instanced 3D-lit asteroids by CelestialRenderer
             // Slow majestic Keplerian orbit (matches CelestialRenderer)
             float ang = (float)(sys.Id * 1.7 + b.Index * 2.399963 + elapsed * 0.002 / Math.Pow(Math.Max(0.35, b.OrbitAu), 1.5));
             Vector2 bp = origin + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * r * SysScale;

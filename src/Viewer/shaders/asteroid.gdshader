@@ -64,9 +64,16 @@ void fragment() {
         + 0.09 * sin(ang * 3.0 - seed * 11.3)
         + 0.06 * sin(ang * 5.0 + seed * 19.7);
 
-    if (r > edge_disp) {
+    // Soft dusty halo: faint dust just outside the craggy silhouette so a
+    // belt of instances reads as a dusty band, not isolated rocks.
+    if (r > 1.0) {
         discard;
     }
+    if (r > edge_disp) {
+        float halo = smoothstep(1.0, edge_disp, r);
+        vec3 dust = mix(vec3(0.32, 0.27, 0.22), vec3(0.45, 0.38, 0.30), hash21(vec2(seed * 91.7, r * 23.0)));
+        COLOR = vec4(dust, halo * 0.16);
+    } else {
 
     // Normalized radial depth for 3D spherical-ish dome + bumpy rock heightfield
     float rn = r / edge_disp;
@@ -74,6 +81,8 @@ void fragment() {
 
     vec2 rock_uv = p * 2.8 + vec2(seed * 7.3, seed * 13.1);
     float h0 = fbm(rock_uv);
+    // Multi-scale fragments: a finer second octave field for rocky detail.
+    float h_fine = fbm(rock_uv * 2.7 + vec2(seed * 31.7, seed * 17.9));
     float hx = fbm(rock_uv + vec2(0.08, 0.0));
     float hy = fbm(rock_uv + vec2(0.0, 0.08));
 
@@ -93,11 +102,24 @@ void fragment() {
     // Cohesive stony/metallic asteroid albedo (charcoal to dusty silicate)
     vec3 dark_rock = vec3(0.20, 0.19, 0.21);
     vec3 light_rock = mix(vec3(0.56, 0.53, 0.49), vec3(0.48, 0.50, 0.54), tone);
-    vec3 albedo = mix(dark_rock, light_rock, h0);
+    vec3 albedo = mix(dark_rock, light_rock, clamp(h0 * 0.65 + h_fine * 0.45, 0.0, 1.0));
+    // Dusty patches from the fine scale, keeping the rock from looking flat.
+    albedo = mix(albedo, vec3(0.38, 0.33, 0.27), smoothstep(0.62, 0.85, h_fine) * 0.35);
 
     // Subtle rim & shadow
     float ao = mix(0.65, 1.0, z);
     vec3 col = albedo * (0.05 + diffuse * 1.10 + diffuse2 * 1.10 * light2_color) * ao;
-    float alpha = smoothstep(edge_disp, edge_disp - 0.06, r);
-    COLOR = vec4(col, alpha);
+    // Mineral glints: sparse warm gold/copper flecks in fine cells, gently
+    // twinkling with TIME and brighter toward the dominant light.
+    vec2 glint_cell = floor(rock_uv * 6.0);
+    float glint_hash = hash21(glint_cell + seed * 47.0);
+    if (glint_hash > 0.86) {
+        float twinkle = 0.5 + 0.5 * sin(TIME * (1.2 + fract(seed * 7.7) * 1.6) + glint_hash * 40.0);
+        float glint = smoothstep(0.86, 0.99, glint_hash) * (0.25 + 0.75 * twinkle);
+        vec3 fleck = mix(vec3(1.0, 0.72, 0.30), vec3(0.85, 0.48, 0.22), fract(glint_hash * 13.1));
+        col += fleck * glint * (0.35 + diffuse * 0.9) * 0.55;
+    }
+        float alpha = smoothstep(edge_disp, edge_disp - 0.06, r);
+        COLOR = vec4(col, alpha);
+    }
 }
