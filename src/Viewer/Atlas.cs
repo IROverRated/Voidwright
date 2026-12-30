@@ -2442,6 +2442,7 @@ public partial class Atlas : Node2D
             DrawRect(new Rect2(centre + new Vector2(-120f, 56f), new Vector2(240f * transitProgress, 8f)), mint);
             DrawRect(new Rect2(centre + new Vector2(-120f, 56f), new Vector2(240f, 8f)), UiTheme.BorderAccent, filled: false, width: 1f);
             DrawHudPill(centre + new Vector2(-120f, 70f), $"WARP TRANSIT -> {destName.ToUpperInvariant()}  ({Math.Max(0f, jumpTransitRemaining):F1}s)", mint, UiTheme.BorderSubtle, 11);
+            DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
             return;
         }
 
@@ -2766,6 +2767,110 @@ public partial class Atlas : Node2D
         DrawHudPill(new(LeftWidth + 14, 12), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
         if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
             DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
+        DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
+    }
+
+    // Visual Slice 28: 150x150 dark-glass tactical system radar, bottom-right
+    // of Local Flight only (InSystemLayer already excludes Combat/Galactic;
+    // _labMode forces galaxy zoom). Pure _Draw calls, zero Control allocations.
+    void DrawSystemRadar(EconomyWorld econ, int viewSysId, bool playerIsHere, StarSystem sys)
+    {
+        if (_labMode || InCombat) return;
+        const float size = 150f;
+        var origin = new Vector2(Size.X - ActiveRightWidth - size - 16f, Size.Y - size - 16f);
+        var rect = new Rect2(origin, new Vector2(size, size));
+        DrawRect(rect, HudPanelBg);
+        DrawRect(rect, HudBorder, filled: false, width: 1f);
+        var font = ThemeDB.FallbackFont;
+        DrawString(font, origin + new Vector2(8f, 13f), "SYSTEM RADAR", fontSize: 9, modulate: dim);
+        var center = origin + new Vector2(75f, 82f);
+        const float plotR = 62f;
+        // Max orbital/gate radius in this system, so every object fits.
+        var bodies = sys.Bodies ?? [];
+        double totalLum = Math.Max(0.001, sys.Stars.Sum(st => st.LuminositySolar));
+        double hzOut = 1.45 * Math.Sqrt(totalLum);
+        double maxAu = bodies.Length > 0 ? Math.Max(bodies[^1].OrbitAu, hzOut * 1.2) : Math.Max(2.0, hzOut * 1.4);
+        float MapAu(double au) => 500f + 3100f * (float)(Math.Log(1.0 + au * 3.0) / Math.Log(1.0 + maxAu * 3.0));
+        float maxR = 0f;
+        foreach (var b in bodies) maxR = Math.Max(maxR, MapAu(b.OrbitAu));
+        foreach (var st in econ.Stations.Where(x => x.SystemId == viewSysId)) maxR = Math.Max(maxR, LocalStationPos(econ, st).Length());
+        foreach (int nb in econ.Map.Lanes.Where(l => l.A == viewSysId || l.B == viewSysId).Select(l => l.A == viewSysId ? l.B : l.A))
+            maxR = Math.Max(maxR, LocalBeaconPos(econ, viewSysId, nb).Length());
+        foreach (var patrol in econ.Patrols.Where(x => x.CurrentSystemId == viewSysId)) maxR = Math.Max(maxR, 3800f + (patrol.Id % 4) * 650f);
+        if (playerIsHere) maxR = Math.Max(maxR, shipPos.Length());
+        if (maxR <= 0f) maxR = SystemRadius;
+        float scale = plotR / maxR;
+        Vector2 Plot(Vector2 world)
+        {
+            var p = center + world * scale;
+            float d = p.DistanceTo(center);
+            return d > plotR ? center + (p - center) / d * plotR : p;
+        }
+        var ringCol = new Color(cyan, 0.25f);
+        DrawArc(center, plotR, 0, MathF.Tau, 48, ringCol, 1f, true);
+        DrawArc(center, plotR * 0.5f, 0, MathF.Tau, 48, ringCol, 1f, true);
+        DrawLine(center + new Vector2(-plotR, 0), center + new Vector2(plotR, 0), new Color(cyan, 0.18f), 1f, true);
+        DrawLine(center + new Vector2(0, -plotR), center + new Vector2(0, plotR), new Color(cyan, 0.18f), 1f, true);
+        // Central star: warm gold dot.
+        DrawCircle(center, 3.5f, new Color("ffd166"));
+        // Stations: 4x4 faction-colored squares.
+        foreach (var st in econ.Stations.Where(x => x.SystemId == viewSysId))
+        {
+            int ownerFactionId = st.OwnerFirmId >= 0 && st.OwnerFirmId < econ.Firms.Count ? econ.Firms[st.OwnerFirmId].FactionId : 0;
+            Color col = ownerFactionId > 0 ? FactionColor(econ, ownerFactionId) : new Color("8a9bb0");
+            var p = Plot(LocalStationPos(econ, st));
+            DrawRect(new Rect2(p - new Vector2(2f, 2f), new Vector2(4f, 4f)), col);
+        }
+        // Jump gates: cyan-violet diamonds.
+        var gateCol = new Color(0.55f, 0.75f, 1f);
+        foreach (int nb in econ.Map.Lanes.Where(l => l.A == viewSysId || l.B == viewSysId).Select(l => l.A == viewSysId ? l.B : l.A))
+        {
+            var p = Plot(LocalBeaconPos(econ, viewSysId, nb));
+            DrawPolygon([p + new Vector2(0, -3.5f), p + new Vector2(3.5f, 0), p + new Vector2(0, 3.5f), p + new Vector2(-3.5f, 0)], [gateCol]);
+        }
+        double elapsed = Time.GetTicksMsec() / 1000.0;
+        // Patrols: tiny cyan dots on their security orbits.
+        int patrolDrawn = 0;
+        foreach (var patrol in econ.Patrols.Where(x => x.CurrentSystemId == viewSysId))
+        {
+            if (patrolDrawn++ >= 8) break;
+            float orbitR = 3800f + (patrol.Id % 4) * 650f;
+            float pang = (float)(patrol.Id * 2.4 + elapsed * 0.03 * (patrol.FactionId % 2 == 0 ? -1.0 : 1.0));
+            DrawCircle(Plot(new Vector2(MathF.Cos(pang), MathF.Sin(pang)) * orbitR), 1.8f, cyan);
+        }
+        // Haulers/miners: tiny muted amber/slate dots.
+        int haulerDrawn = 0;
+        foreach (var h in econ.Haulers.Where(x => x.CurrentSystemId == viewSysId))
+        {
+            if (haulerDrawn++ >= 16) break;
+            Vector2 local = haulerVisualPos.TryGetValue(h.Id, out var tracked) && haulerVisualSys.TryGetValue(h.Id, out int vs) && vs == viewSysId
+                ? tracked : HaulerGateTarget(econ, h, viewSysId);
+            DrawCircle(Plot(local), 1.5f, new Color("8a9bb0"));
+        }
+        OrbitalBody? beltBody = bodies.FirstOrDefault(b => b.Kind == "belt");
+        int minerDrawn = 0;
+        foreach (var miner in econ.Miners.Where(x => x.CurrentSystemId == viewSysId))
+        {
+            if (minerDrawn++ >= 12) break;
+            Vector2 local;
+            if (beltBody != null)
+            {
+                float beltAng = (float)(sys.Id * 1.7 + beltBody.Index * 2.399963 + elapsed * 0.002 / Math.Pow(Math.Max(0.35, beltBody.OrbitAu), 1.5) + miner.Id * 0.7);
+                local = new Vector2(MathF.Cos(beltAng), MathF.Sin(beltAng)) * MapAu(beltBody.OrbitAu);
+            }
+            else if (miner.TargetStationId >= 0 && econ.Stations.FirstOrDefault(s => s.Id == miner.TargetStationId && s.SystemId == viewSysId) is { } ts)
+                local = LocalStationPos(econ, ts);
+            else continue;
+            DrawCircle(Plot(local), 1.5f, new Color(amber, 0.7f));
+        }
+        // Player ship: bright white-cyan directional triangle along heading.
+        if (playerIsHere)
+        {
+            var p = Plot(shipPos);
+            Vector2 fwd = new(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
+            Vector2 right = new(-fwd.Y, fwd.X);
+            DrawPolygon([p + fwd * 6f, p - fwd * 4f + right * 4f, p - fwd * 4f - right * 4f], [new Color(0.85f, 0.98f, 1f)]);
+        }
     }
 
     sealed partial class SystemDiagram : Control
