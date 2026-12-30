@@ -48,6 +48,7 @@ public partial class Atlas : Node2D
     bool isSmokeMode;
     bool captureMode;
     string captureOut = "";
+    string captureModeName = "campaign";
     int captureFrames;
     Vector2? capturePickPos;
 
@@ -126,6 +127,7 @@ public partial class Atlas : Node2D
     ColorRect? newUniverseBackdrop;
     ScrollContainer? leftScroll, rightScroll;
     VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
+    Control? stationServicesCard, marketCard, refitCard;
     SystemEconomyPanel? systemEconomyPanel;
     Button? playBtn, dockBtn, fightBtn, devToggleBtn;
     IntelMenu? intelMenu;
@@ -316,15 +318,15 @@ public partial class Atlas : Node2D
         dockedGroup = new VBoxContainer();
         dockedGroup.AddThemeConstantOverride("separation", 6);
         rui.AddChild(dockedGroup);
-        var stCard = UiTheme.AddCard(dockedGroup, "STATION SERVICES", mint);
-        stCard.AddChild(stationHeader);
-        var mktCard = UiTheme.AddCard(dockedGroup, "MARKET", emerald, separation: 3);
+        stationServicesCard = UiTheme.AddCard(dockedGroup, "STATION SERVICES", mint);
+        stationServicesCard.AddChild(stationHeader);
+        marketCard = UiTheme.AddCard(dockedGroup, "MARKET", emerald, separation: 3);
         marketBox = new VBoxContainer(); marketBox.AddThemeConstantOverride("separation", 3);
-        mktCard.AddChild(marketBox);
+        marketCard.AddChild(marketBox);
         var jobsCard = UiTheme.AddCard(dockedGroup, "SHORTAGE CONTRACTS", amber, separation: 3);
         jobsBox = new VBoxContainer(); jobsBox.AddThemeConstantOverride("separation", 3);
         jobsCard.AddChild(jobsBox);
-        var refitCard = UiTheme.AddCard(dockedGroup, "REFIT BAY", cyan, separation: 3);
+        refitCard = UiTheme.AddCard(dockedGroup, "REFIT BAY", cyan, separation: 3);
         refitBox = new VBoxContainer(); refitBox.AddThemeConstantOverride("separation", 3);
         refitCard.AddChild(refitBox);
         var entCard = UiTheme.AddCard(dockedGroup, "ENTERPRISE (P7)", mint, separation: 4);
@@ -423,43 +425,44 @@ public partial class Atlas : Node2D
         captureMode = userArgs.Contains("--capture");
         if (captureMode)
         {
-            int seed = ArgInt(userArgs, "--seed", 42);
-            int systems = ArgInt(userArgs, "--systems", 150);
-            string shape = ArgStr(userArgs, "--shape", "spiral");
-            captureOut = ArgStr(userArgs, "--out", "capture.png");
-            int target = ArgInt(userArgs, "--system", -1);
+            int capIdx = Array.IndexOf(userArgs, "--capture");
+            captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
+            captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
+            if (captureModeName is not ("title" or "campaign" or "combat" or "intel" or "fleet" or "dock")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
-            StartNewGame(seed, systems: systems, shape: shape);
-            if (target >= 0 && target < campaign!.World.Economy.Map.Systems.Length)
+            if (captureModeName == "title")
             {
-                focusedSystemId = target;
-                inspectedSystemId = target;
+                if (titleScreen != null) titleScreen.Visible = true;
             }
-            zoom = 11.25f; // 1.5x threshold: system layer, whole system framed
-            cameraLocked = !userArgs.Contains("--capture-unlocked");
-            sysPan = Vector2.Zero;
-            if (userArgs.Contains("--capture-combat"))
+            else
             {
-                CampaignEngine.StartEncounter(campaign!, "Capture combat backdrop", 3);
-                _targetCombatZoom = combatZoom;
-            }
-            if (userArgs.Contains("--capture-pick"))
-            {
-                var st = campaign!.World.Economy.Stations.FirstOrDefault(s => s.SystemId == campaign.World.Economy.Player!.CurrentSystemId);
-                if (st != null)
+                if (titleScreen != null) titleScreen.Visible = false;
+                StartNewGame(42, systems: 150, shape: "spiral");
+                switch (captureModeName)
                 {
-                    var screenPos = SystemOrigin(true) + LocalStationPos(campaign.World.Economy, st) * SysScale;
-                    var hit = PickPoi(campaign.World.Economy, screenPos, campaign.World.Economy.Player!.CurrentSystemId);
-                    GD.Print($"PICK TEST station={st.Name} screen={screenPos} SysScale={SysScale} origin={SystemOrigin(true)} hit={(hit == null ? "NULL" : hit.Label)}");
-                    capturePickPos = screenPos;
+                    case "combat": ToggleEncounter(); break;
+                    case "intel": ToggleIntelMenu(); break;
+                    case "fleet": ToggleFleetMenu(); break;
+                    case "dock": ToggleDockMenu(); break;
                 }
+                if (userArgs.Contains("--capture-pick"))
+                {
+                    var st = campaign!.World.Economy.Stations.FirstOrDefault(s => s.SystemId == campaign.World.Economy.Player!.CurrentSystemId);
+                    if (st != null)
+                    {
+                        var screenPos = SystemOrigin(true) + LocalStationPos(campaign.World.Economy, st) * SysScale;
+                        var hit = PickPoi(campaign.World.Economy, screenPos, campaign.World.Economy.Player!.CurrentSystemId);
+                        GD.Print($"PICK TEST station={st.Name} screen={screenPos} SysScale={SysScale} origin={SystemOrigin(true)} hit={(hit == null ? "NULL" : hit.Label)}");
+                        capturePickPos = screenPos;
+                    }
+                }
+                if (userArgs.Contains("--capture-autopilot"))
+                {
+                    var st = campaign!.World.Economy.Stations.FirstOrDefault(s => s.SystemId == campaign.World.Economy.Player!.CurrentSystemId);
+                    if (st != null) { autoDest = new("Station", st.Id, -1, -1, st.Name, st.SystemId); autoPilot = true; }
+                }
+                RefreshUi();
             }
-            if (userArgs.Contains("--capture-autopilot"))
-            {
-                var st = campaign!.World.Economy.Stations.FirstOrDefault(s => s.SystemId == campaign.World.Economy.Player!.CurrentSystemId);
-                if (st != null) { autoDest = new("Station", st.Id, -1, -1, st.Name, st.SystemId); autoPilot = true; }
-            }
-            RefreshUi();
         }
         else
         {
@@ -1104,11 +1107,11 @@ public partial class Atlas : Node2D
             // Frame the system, let shaders warm up, then screenshot + quit.
             SyncCelestials();
             QueueRedraw();
-            if (++captureFrames >= 4)
+            if (++captureFrames >= 6)
             {
                 var img = GetViewport().GetTexture().GetImage();
                 var err = img.SavePng(captureOut);
-                GD.Print(err == Error.Ok ? $"CAPTURE OK {captureOut}" : $"CAPTURE FAILED {err}");
+                GD.Print(err == Error.Ok ? $"Capture OK {captureOut}" : $"CAPTURE FAILED {err}");
                 GetTree().Quit(err == Error.Ok ? 0 : 1);
             }
             return;
@@ -1445,8 +1448,16 @@ public partial class Atlas : Node2D
     void LayoutCommandBar()
     {
         if (commandBar == null) return;
-        commandBar.Size = new(600, 38);
-        commandBar.Position = new((Size.X - 600f) / 2f, Size.Y - 46f);
+        float left = LeftWidth;
+        float right = Size.X - ActiveRightWidth;
+        float playableW = Math.Max(0f, right - left);
+        float w = Math.Min(600f, Math.Max(0f, playableW - 28f));
+        float x = left + Math.Max(0f, (playableW - w) / 2f);
+        // Keep at least a 16px gap from the Map Layer Filter Bar.
+        float filterX = right - 372f - 14f;
+        if (x + w > filterX - 16f) x = Math.Max(left + 14f, filterX - 16f - w);
+        commandBar.Size = new(w, 38);
+        commandBar.Position = new(x, Size.Y - 46f);
     }
 
     void BuildMapLayerBar()
@@ -1500,7 +1511,7 @@ public partial class Atlas : Node2D
         if (mapLayerBar == null) return;
         const float w = 372f, h = 38f;
         mapLayerBar.Size = new(w, h);
-        mapLayerBar.Position = new(Size.X - ActiveRightWidth - 16f - w, Size.Y - 16f - h);
+        mapLayerBar.Position = new(Size.X - ActiveRightWidth - w - 14f, Size.Y - 46f);
     }
 
     void UpdateMapLayerBarVisibility()
@@ -1794,6 +1805,11 @@ public partial class Atlas : Node2D
         int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
         systemEconomyPanel?.Refresh(econ, viewSysId);
         bool showDocked = !InCombat && p.DockedStationId.HasValue && (!InSystemLayer || viewSysId == p.CurrentSystemId);
+        // DockMenu (Station Terminal) supersedes the legacy sidebar cards.
+        bool hideLegacyDocked = campaign != null;
+        if (stationServicesCard != null) stationServicesCard.Visible = !hideLegacyDocked;
+        if (marketCard != null) marketCard.Visible = !hideLegacyDocked;
+        if (refitCard != null) refitCard.Visible = !hideLegacyDocked;
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
         if (commandBar != null) commandBar.Visible = true;
@@ -2263,11 +2279,13 @@ public partial class Atlas : Node2D
         DrawArc(pp, pPulse, 0, MathF.Tau, 32, mint, 2.4f, true);
         DrawString(ThemeDB.FallbackFont, pp + new Vector2(-18, -18), "YOU", fontSize: 11, modulate: mint);
 
-        DrawHudPill(new(LeftWidth + 14, 12),
-            $"{CurrentLayerName}  /  {m.Systems.Length} SYSTEMS ({m.Settings.Shape.ToUpperInvariant()})  /  YEAR {w.CurrentYear}  /  ZOOM {zoom:F2}×",
-            mint, UiTheme.BorderSubtle, 11);
-        if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
-            DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
+        // HudOverlay owns the top telemetry bar in Obs/Voyage/Campaign;
+        // only Lab (HudOverlay hidden) draws this legacy header.
+        if (_labMode)
+            DrawHudPill(new(LeftWidth + 14, 12),
+                $"{CurrentLayerName}  /  {m.Systems.Length} SYSTEMS ({m.Settings.Shape.ToUpperInvariant()})  /  YEAR {w.CurrentYear}  /  ZOOM {zoom:F2}×",
+                mint, UiTheme.BorderSubtle, 11);
+        DrawStatusTicker();
 
         DrawFactionTerritoryLegend(econ);
         DrawSystemTooltip(econ, w);
@@ -2329,7 +2347,7 @@ public partial class Atlas : Node2D
         }
         cardW = Math.Min(cardW, 236f);
         float cardH = pad * 2f + headerH + 4f + econ.Factions.Count * rowH;
-        var origin = new Vector2(16f, Math.Max(12f, Size.Y - 12f - cardH));
+        var origin = new Vector2(LeftWidth + 14f, Math.Max(12f, Size.Y - cardH - 58f));
         var rect = new Rect2(origin, new Vector2(cardW, cardH));
         DrawRect(rect, new Color(0.039f, 0.067f, 0.122f, 0.88f));
         DrawRect(rect, UiTheme.BorderSubtle, filled: false, width: 1f);
@@ -2502,6 +2520,23 @@ public partial class Atlas : Node2D
         if (top.Count > 0)
             text += "\nTOP TRADES  " + string.Join(" · ", top.Select(o => $"{o.Commodity}: S{o.SourceStationId}→S{o.DestStationId} (+{o.UnitMargin}cr, {o.JumpDistance}j)"));
         return text;
+    }
+
+    // Amber status ticker: above the Command Bar (y = Size.Y - 72),
+    // clipped to the playable canvas width so it never collides with
+    // the Command Bar or the side panels.
+    void DrawStatusTicker()
+    {
+        if (campaign == null || string.IsNullOrWhiteSpace(campaign.LastStatus)) return;
+        float left = LeftWidth + 14f;
+        float maxW = Math.Max(0f, Size.X - ActiveRightWidth - left - 14f);
+        if (maxW <= 0f) return;
+        string text = campaign.LastStatus;
+        var font = ThemeDB.FallbackFont;
+        while (text.Length > 1 && font.GetStringSize(text, HorizontalAlignment.Left, -1, 11).X + 20f > maxW)
+            text = text[..^1];
+        if (text.Length < campaign.LastStatus.Length) text = text.TrimEnd() + "…";
+        DrawHudPill(new(left, Size.Y - 72f), text, amber, new Color(amber, 0.35f), 11);
     }
 
     void DrawHudPill(Vector2 pos, string text, Color textColor, Color borderColor, int fontSize = 11)
@@ -2992,8 +3027,7 @@ public partial class Atlas : Node2D
             ? $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (RIGHT-DRAG PAN · F CENTER)"
             : $"REMOTE SYSTEM  /  {sysLabel.ToUpperInvariant()}  (PRESS F TO RETURN TO YOUR SHIP · SCROLL OUT FOR GALAXY)";
         DrawHudPill(new(LeftWidth + 14, 12), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
-        if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
-            DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
+        DrawStatusTicker();
         DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
         DrawFlightInstrumentPanel(econ, viewSysId, playerIsHere);
     }

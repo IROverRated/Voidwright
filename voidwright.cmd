@@ -32,8 +32,12 @@ dotnet build -v quiet 1>&2
 set "BUILD_RESULT=%ERRORLEVEL%"
 popd
 if not "%BUILD_RESULT%"=="0" goto finish
+if "%~1"=="" goto finish
+set "CAPTURE_OUT=%~1"
 shift
-"%GODOT%" --path src\Viewer --resolution 1280x720 -- --capture %*
+set "CAPTURE_MODE=%~1"
+if "%CAPTURE_MODE%"=="" set "CAPTURE_MODE=campaign"
+"%GODOT%" --path src\Viewer --resolution 1280x720 -- --capture "%CAPTURE_OUT%" --capture-mode %CAPTURE_MODE%
 goto finish
 :viewer
 pushd src\Viewer || goto finish

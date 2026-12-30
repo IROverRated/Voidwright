@@ -82,8 +82,9 @@ public sealed partial class HudOverlay : Control
         _viewport = viewportSize;
         Position = Vector2.Zero;
         Size = viewportSize;
-        // Re-centre / re-anchor using the current (already laid-out) sizes.
-        _topBar.Position = new Vector2(Math.Max(LeftWidth + 8f, (viewportSize.X - _topBar.Size.X) / 2f), 8f);
+        // Re-centre strictly inside the playable canvas rect
+        // [LeftWidth .. viewportSize.X - RightWidth] at y = 8.
+        _topBar.Position = new Vector2(CentredX(viewportSize, _topBar.Size.X), 8f);
         _feed.Position = new Vector2(LeftWidth + 12f, Math.Max(0f, viewportSize.Y - _feed.Size.Y - 12f));
     }
 
@@ -110,9 +111,16 @@ public sealed partial class HudOverlay : Control
         _topBar.ResetSize();
         float avail = Math.Max(200f, _viewport.X - LeftWidth - RightWidth - 32f);
         if (_topBar.Size.X > avail) _topBar.Size = new Vector2(avail, _topBar.Size.Y);
-        _topBar.Position = new Vector2(Math.Max(LeftWidth + 8f, (_viewport.X - _topBar.Size.X) / 2f), 8f);
+        _topBar.Position = new Vector2(CentredX(_viewport, _topBar.Size.X), 8f);
 
         RefreshFeed(world, anyModalOpen);
+    }
+
+    static float CentredX(Vector2 viewportSize, float width)
+    {
+        float left = LeftWidth;
+        float right = viewportSize.X - RightWidth;
+        return left + Math.Max(0f, (right - left - width) / 2f);
     }
 
     void RefreshFeed(EconomyWorld world, bool anyModalOpen)
