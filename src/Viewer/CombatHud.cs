@@ -191,8 +191,8 @@ public partial class Atlas
             if (d < best) { best = d; target = s; }
         }
         if (target == null) return;
-        const float panelW = 240f, panelH = 126f;
-        var origin = new Vector2(viewSize.X - ActiveRightWidth - panelW - 16f, 16f);
+        const float panelW = 240f, panelH = 142f;
+        var origin = new Vector2(viewSize.X - ActiveRightWidth - panelW - 16f, 72f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         canvas.DrawRect(rect, HudPanelBg);
         canvas.DrawRect(rect, coral, filled: false, width: 1f);

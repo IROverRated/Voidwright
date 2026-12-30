@@ -27,6 +27,7 @@ dotnet build tests/Tests -c Release -v quiet 1>&2 || goto finish
 dotnet tests\Tests\bin\Release\net10.0\Tests.dll
 goto finish
 :capture
+shift
 pushd src\Viewer || goto finish
 dotnet build -v quiet 1>&2
 set "BUILD_RESULT=%ERRORLEVEL%"

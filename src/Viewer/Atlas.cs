@@ -1453,9 +1453,6 @@ public partial class Atlas : Node2D
         float playableW = Math.Max(0f, right - left);
         float w = Math.Min(600f, Math.Max(0f, playableW - 28f));
         float x = left + Math.Max(0f, (playableW - w) / 2f);
-        // Keep at least a 16px gap from the Map Layer Filter Bar.
-        float filterX = right - 372f - 14f;
-        if (x + w > filterX - 16f) x = Math.Max(left + 14f, filterX - 16f - w);
         commandBar.Size = new(w, 38);
         commandBar.Position = new(x, Size.Y - 46f);
     }
@@ -1511,7 +1508,7 @@ public partial class Atlas : Node2D
         if (mapLayerBar == null) return;
         const float w = 372f, h = 38f;
         mapLayerBar.Size = new(w, h);
-        mapLayerBar.Position = new(Size.X - ActiveRightWidth - w - 14f, Size.Y - 46f);
+        mapLayerBar.Position = new(Size.X - ActiveRightWidth - w - 14f, 52f);
     }
 
     void UpdateMapLayerBarVisibility()
@@ -1812,7 +1809,7 @@ public partial class Atlas : Node2D
         if (refitCard != null) refitCard.Visible = !hideLegacyDocked;
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
-        if (commandBar != null) commandBar.Visible = true;
+        if (commandBar != null) commandBar.Visible = !InCombat;
         if (cmdFleetBtn != null) cmdFleetBtn.Visible = !InCombat;
         if (cmdStationBtn != null) cmdStationBtn.Visible = p.DockedStationId.HasValue;
         intelMenu?.Refresh(econ);
@@ -2347,7 +2344,7 @@ public partial class Atlas : Node2D
         }
         cardW = Math.Min(cardW, 236f);
         float cardH = pad * 2f + headerH + 4f + econ.Factions.Count * rowH;
-        var origin = new Vector2(LeftWidth + 14f, Math.Max(12f, Size.Y - cardH - 58f));
+        var origin = new Vector2(LeftWidth + 14f, Math.Max(12f, Size.Y - cardH - 86f));
         var rect = new Rect2(origin, new Vector2(cardW, cardH));
         DrawRect(rect, new Color(0.039f, 0.067f, 0.122f, 0.88f));
         DrawRect(rect, UiTheme.BorderSubtle, filled: false, width: 1f);
