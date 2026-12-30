@@ -586,6 +586,7 @@ public partial class Atlas
         DrawBattleConcludedBanner(w);
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         if (player != null) DrawShipStatusConsole(player);
+        DrawWeaponHardpointStrip(this, w, Size);
         DrawFriendlyFleetRoster(this, w, Size);
         DrawTargetInfoConsole(this, w, Size);
         DrawRadarMinimap(w);

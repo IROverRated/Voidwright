@@ -35,6 +35,10 @@ public partial class Atlas
             SpriteBank.DrawCentered(this, tex, thumb.GetCenter(), 0f, 36f);
         DrawString(font, origin + new Vector2(52f, 22f), player.Name, fontSize: 13, modulate: pale);
         DrawString(font, origin + new Vector2(52f, 38f), player.Hull.DisplayName, fontSize: 10, modulate: dim);
+        // Visual Slice 31: speed gauge in the header/status area.
+        string spdText = $"SPD {Math.Sqrt(player.Vx * player.Vx + player.Vy * player.Vy):0}/{player.Hull.MaxSpeed:0}";
+        float spdW = font.GetStringSize(spdText, HorizontalAlignment.Left, -1, 10).X;
+        DrawString(font, origin + new Vector2(panelW - spdW - 8f, 22f), spdText, fontSize: 10, modulate: cyan);
         float y = origin.Y + 56f;
         double shieldFrac = player.Hull.MaxShield > 0 ? Math.Clamp((player.FrontShield + player.RearShield) / player.Hull.MaxShield, 0.0, 1.0) : 0.0;
         DrawHudBar(new Vector2(origin.X + 10f, y), panelW - 20f, (float)shieldFrac, new Color(0.36f, 0.78f, 1f), "SHIELD", $"{player.FrontShield + player.RearShield:0}/{player.Hull.MaxShield:0}");
@@ -79,6 +83,61 @@ public partial class Atlas
         }
         else
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
+    }
+
+    // Visual Slice 31: weapon hardpoint strip to the right of the Ship Status Console.
+    // Pure _Draw calls only; no Control allocations.
+    void DrawWeaponHardpointStrip(CanvasItem canvas, CombatWorld world, Vector2 viewSize)
+    {
+        var player = world.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null || player.Turrets.Length == 0) return;
+        const float slotW = 148f, slotH = 26f, gap = 4f;
+        float x = LeftWidth + 16f + 300f + 12f; // 12px gap right of the 300px console
+        float bottom = viewSize.Y - 16f; // bottom-aligned with the console
+        float totalH = player.Turrets.Length * slotH + Math.Max(0, player.Turrets.Length - 1) * gap;
+        float top = bottom - totalH;
+        var font = ThemeDB.FallbackFont;
+        bool fluxBlocked = player.IsOverloaded || player.Venting;
+        for (int i = 0; i < player.Turrets.Length; i++)
+        {
+            var turret = player.Turrets[i];
+            var origin = new Vector2(x, top + i * (slotH + gap));
+            var rect = new Rect2(origin, new Vector2(slotW, slotH));
+            canvas.DrawRect(rect, HudPanelBg);
+            canvas.DrawRect(rect, HudBorder, filled: false, width: 1f);
+            // Damage-type badge: PD (by weapon kind) takes precedence over raw type.
+            string badge;
+            Color badgeCol;
+            if (turret.Def.WeaponKind == "pd") { badge = "PD"; badgeCol = new Color(1f, 0.7f, 0.25f); }
+            else switch (turret.Def.DamageType)
+            {
+                case DamageType.Kinetic: badge = "KIN"; badgeCol = new Color(1f, 0.85f, 0.3f); break;
+                case DamageType.HighExplosive: badge = "HE"; badgeCol = new Color(1f, 0.35f, 0.15f); break;
+                case DamageType.Fragmentation: badge = "PD"; badgeCol = new Color(1f, 0.7f, 0.25f); break;
+                default: badge = "NRG"; badgeCol = cyan; break;
+            }
+            var badgeRect = new Rect2(origin + new Vector2(4f, 5f), new Vector2(28f, 14f));
+            canvas.DrawRect(badgeRect, new Color(badgeCol, 0.85f));
+            float badgeTextW = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 9).X;
+            canvas.DrawString(font, badgeRect.Position + new Vector2((badgeRect.Size.X - badgeTextW) / 2f, 11f), badge, fontSize: 9, modulate: new Color(0.05f, 0.07f, 0.12f));
+            float nameMaxW = slotW - 36f - 6f;
+            string name = turret.Def.Name;
+            while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
+                name = name[..^1];
+            if (name != turret.Def.Name && name.Length > 1) name = name[..^1] + "…";
+            canvas.DrawString(font, origin + new Vector2(36f, 16f), name, fontSize: 10, modulate: pale);
+            // Reload bar along the bottom edge.
+            float frac = turret.Cooldown <= 0 ? 1f
+                : turret.Def.CooldownTicks > 0 ? (float)Math.Clamp(1.0 - (double)turret.Cooldown / turret.Def.CooldownTicks, 0.0, 1.0) : 1f;
+            var barPos = origin + new Vector2(4f, slotH - 4f);
+            float barW = slotW - 8f;
+            canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 3f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
+            if (frac > 0)
+            {
+                Color fill = fluxBlocked ? new Color(0.7f, 0.2f, 0.15f, 0.6f) : badgeCol;
+                canvas.DrawRect(new Rect2(barPos, new Vector2(barW * frac, 3f)), fill);
+            }
+        }
     }
 
     // Visual Slice 22: top-right target info console for the nearest hostile.
