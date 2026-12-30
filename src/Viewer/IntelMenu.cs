@@ -28,6 +28,9 @@ public sealed partial class IntelMenu : PanelContainer
     EconomyWorld? _world;
     int _activeTab;
 
+    /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
+    public Action<int>? OnFocusSystem { get; set; }
+
     public IntelMenu()
     {
         Visible = false;
@@ -146,6 +149,21 @@ public sealed partial class IntelMenu : PanelContainer
 
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
+    /// <summary>Compact <c>[Map]</c> button; added to <paramref name="parent"/> immediately.</summary>
+    void AddMapButton(Control parent, int systemId)
+    {
+        var btn = new Button
+        {
+            Text = "[Map]",
+            CustomMinimumSize = new Vector2(52, 22),
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        };
+        UiTheme.StyleAccentButton(btn, Cyan);
+        btn.Pressed += () => OnFocusSystem?.Invoke(systemId);
+        parent.AddChild(btn);
+    }
+
     static void AddFactionEmblem(Control parent, int factionId)
     {
         string? name = SpriteBank.FactionEmblemName(factionId);
@@ -222,6 +240,8 @@ public sealed partial class IntelMenu : PanelContainer
             head.AddChild(MakeLabel($"{f.Name}  [{f.Code}]", Primary, 13));
             if (world.Player != null && world.Player.CommissionFactionId == f.Id)
                 head.AddChild(MakeLabel("COMMISSIONED", Amber, 11));
+            int firstSystem = world.Map.Systems.FirstOrDefault(s => Simulator.GetSystemOwnerFactionId(world, s.Id) == f.Id)?.Id ?? -1;
+            if (firstSystem >= 0) AddMapButton(head, firstSystem);
             card.AddChild(head);
             int stations = world.Stations.Count(st => st.OwnerFirmId >= 0 && st.OwnerFirmId < world.Firms.Count && world.Firms[st.OwnerFirmId].FactionId == f.Id);
             card.AddChild(MakeLabel($"Systems controlled: {territory.GetValueOrDefault(f.Id)}   ·   Stations: {stations}", Muted, 12));
@@ -268,6 +288,7 @@ public sealed partial class IntelMenu : PanelContainer
             card.AddThemeConstantOverride("separation", 2);
             card.AddChild(MakeLabel($"{o.Commodity}   {StationName(world, o.SourceStationId)} → {StationName(world, o.DestStationId)}", Primary, 12));
             card.AddChild(MakeLabel($"Buy {o.BuyPrice} cr/u  →  Sell {o.SellPrice} cr/u   ·   +{o.UnitMargin} cr/u   ·   {o.JumpDistance} jump(s)   ·   qty {o.AvailableQty}", Emerald, 12));
+            AddMapButton(card, o.SourceSystemId);
             AddCard(card);
         }
 
@@ -345,6 +366,7 @@ public sealed partial class IntelMenu : PanelContainer
             head.AddChild(MakeLabel(ev.Kind.ToUpperInvariant(), badgeColor, 12));
             head.AddChild(MakeLabel(SystemName(world, ev.SystemId), Primary, 12));
             head.AddChild(MakeLabel($"{Math.Max(0, ev.EndTick - world.Tick)} tick(s) left", Muted, 12));
+            AddMapButton(head, ev.SystemId);
             card.AddChild(head);
             if (!string.IsNullOrWhiteSpace(ev.Detail))
                 card.AddChild(MakeLabel(ev.Detail, Muted, 12, autowrap: true));

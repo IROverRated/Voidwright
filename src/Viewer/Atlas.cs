@@ -359,6 +359,7 @@ public partial class Atlas : Node2D
 
         // Bottom-center Command Bar + tabbed overlays.
         intelMenu = new IntelMenu();
+        intelMenu.OnFocusSystem = FocusSystemOnMap;
         intelMenu.Layout(Size);
         AddChild(intelMenu);
         fleetMenu = new FleetMenu();
@@ -720,6 +721,29 @@ public partial class Atlas : Node2D
     }
 
     void ZoomToGalaxy() { ClearEngineTrail(); zoom = 0.88f; pan = Vector2.Zero; sysPan = Vector2.Zero; cameraLocked = true; RefreshUi(); QueueRedraw(); }
+
+    /// <summary>IntelMenu <c>[Map]</c> focus: close Intel, leave Local Flight
+    /// for the Galactic Map, select the system and centre the camera on it.</summary>
+    void FocusSystemOnMap(int systemId)
+    {
+        if (campaign == null) return;
+        var systems = campaign.World.Economy.Map.Systems;
+        if (systemId < 0 || systemId >= systems.Length) return;
+        if (intelMenu != null) intelMenu.Visible = false;
+        ClearEngineTrail();
+        autoPilot = false;
+        autoDest = null;
+        zoom = 0.88f; // Galactic Map layer (exits Local Flight / InSystemLayer).
+        sysPan = Vector2.Zero;
+        cameraLocked = true;
+        inspectedSystemId = systemId;
+        focusedSystemId = systemId;
+        hoveredSystemId = -1;
+        var s = systems[systemId];
+        pan = -new Vector2((float)s.X, (float)s.Y) * ScaleFactor;
+        RefreshUi();
+        QueueRedraw();
+    }
     void ZoomToShip()
     {
         if (campaign?.World.Economy.Player == null) return;
