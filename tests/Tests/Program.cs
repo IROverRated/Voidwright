@@ -649,6 +649,94 @@ Test("P3 player rejects invalid jumps, undocked trades and unaffordable refits c
     EconomyChecks.Reconcile(w);
 });
 
+Test("MarketIntel upgrades all 4 tiers with standing/credit gating and exact conservation",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction{Id=1,Name="Test Hegemony",Code="CORE"});
+    w.Firms[0].FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Intel",startingCredits:20000);
+    Assert(!PlayerActions.UpgradeMarketIntel(w,999).Ok,"Unknown faction should be rejected");
+    p.FactionStanding[1]=-1;
+    Assert(!PlayerActions.UpgradeMarketIntel(w,1).Ok,"Tier 1 should require standing >= 0");
+    p.FactionStanding[1]=0;
+    var r1=PlayerActions.UpgradeMarketIntel(w,1); Assert(r1.Ok,r1.Message);
+    Assert(p.GetMarketIntelTier(1)==1 && PlayerShip.MarketIntelTierLabel(1)=="In-System");
+    Assert(!PlayerActions.UpgradeMarketIntel(w,1).Ok,"Tier 2 should require standing >= 10");
+    p.FactionStanding[1]=10;
+    Assert(PlayerActions.UpgradeMarketIntel(w,1).Ok);
+    Assert(p.GetMarketIntelTier(1)==2 && PlayerShip.MarketIntelTierLabel(2)=="3 Jumps");
+    p.FactionStanding[1]=25;
+    Assert(PlayerActions.UpgradeMarketIntel(w,1).Ok);
+    Assert(p.GetMarketIntelTier(1)==3 && PlayerShip.MarketIntelTierLabel(3)=="5 Jumps");
+    p.FactionStanding[1]=50;
+    Assert(PlayerActions.UpgradeMarketIntel(w,1).Ok);
+    Assert(p.GetMarketIntelTier(1)==4 && PlayerShip.MarketIntelTierLabel(4)=="Galaxy-Wide");
+    Assert(!PlayerActions.UpgradeMarketIntel(w,1).Ok,"Tier 4 is maximum");
+    Assert(w.Events.Any(e=>e.Kind=="market_intel_upgraded"));
+    EconomyChecks.Reconcile(w);
+});
+
+Test("MarketIntel rejects insufficient credits without changing tier",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction{Id=1,Name="Test Hegemony",Code="CORE"});
+    w.Firms[0].FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Poor",startingCredits:100);
+    Assert(!PlayerActions.UpgradeMarketIntel(w,1).Ok,"Should reject when credits < 500");
+    Assert(p.GetMarketIntelTier(1)==0);
+    EconomyChecks.Reconcile(w);
+});
+
+Test("CanViewStationMarket respects docked, tier 1 in-system and jump ranges",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction{Id=1,Name="Test Hegemony",Code="CORE"});
+    foreach(var f in w.Firms) f.FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Range",startingCredits:20000);
+    // Player starts docked at refinery (station 1, system 1); undock to test tiers.
+    PlayerActions.Undock(w);
+    Assert(!PlayerActions.CanViewStationMarket(w,w.Stations[0]),"Tier 0 should hide remote station");
+    p.FactionMarketIntelTier[1]=1;
+    Assert(PlayerActions.CanViewStationMarket(w,w.Stations[1]),"Tier 1 should show same-system station");
+    Assert(!PlayerActions.CanViewStationMarket(w,w.Stations[0]),"Tier 1 should hide 1-jump station");
+    p.FactionMarketIntelTier[1]=2;
+    Assert(PlayerActions.CanViewStationMarket(w,w.Stations[0]),"Tier 2 should show 1-jump station");
+    Assert(PlayerActions.CanViewStationMarket(w,w.Stations[2]),"Tier 2 should show 1-jump station 2");
+    p.FactionMarketIntelTier[1]=4;
+    Assert(PlayerActions.CanViewStationMarket(w,w.Stations[2]),"Tier 4 should show any station");
+    // Obs mode: no player => always visible.
+    var obs=Scenarios.MinimalCycle(42);
+    Assert(PlayerActions.CanViewStationMarket(obs,obs.Stations[0]),"Obs mode should show all stations");
+});
+
+Test("CanViewStationMarket tier 2/3 reject stations beyond 3/5 jumps",()=>{
+    var systems=Enumerable.Range(0,7).Select(i=>(StarSystem)new StarSystem(i,i*100,0,[new Star("G")],3,50,null,$"Sys{i}")).ToArray();
+    var lanes=Enumerable.Range(0,6).Select(i=>new Lane(i,i+1,"lane")).ToArray();
+    var cfg=new Settings(Seed:42,Systems:7,Spacing:12,Radius:300,Routing:"prim");
+    var map=new Map(Map.CurrentVersion,cfg,systems,lanes,[],[]);
+    var w=new EconomyWorld{ScenarioName="intel-chain",Seed=42,Map=map,LaborPoolCredits=4000,FuelUnitsPerDistance=0.015};
+    w.Factions.Add(new Faction{Id=1,Name="Chain Faction",Code="CORE"});
+    w.Firms.Add(new Firm{Id=0,Name="Chain Firm",Kind="mining",Credits=5000,FactionId=1});
+    w.InitialTotalCredits=9000;
+    w.Stations.Add(new Station{Id=0,Name="Far Station",SystemId=6,OwnerFirmId=0,Role="hub"});
+    var p=PlayerActions.EnablePlayer(w,"Capt. Chain",startingCredits:20000);
+    p.CurrentSystemId=0; p.DockedStationId=null;
+    p.FactionMarketIntelTier[1]=2;
+    Assert(!PlayerActions.CanViewStationMarket(w,w.Stations[0]),"Tier 2 should reject 6-jump station");
+    p.FactionMarketIntelTier[1]=3;
+    Assert(!PlayerActions.CanViewStationMarket(w,w.Stations[0]),"Tier 3 should reject 6-jump station");
+    p.FactionMarketIntelTier[1]=4;
+    Assert(PlayerActions.CanViewStationMarket(w,w.Stations[0]),"Tier 4 should show 6-jump station");
+});
+
+Test("MarketIntel tier survives WorldSave round-trip",()=>{
+    var w=AutonomyEngine.Create(seed:42,hardCap:16,systems:15);
+    var p=PlayerActions.EnablePlayer(w.Economy,"Capt. Save",startingCredits:5000);
+    int fid=w.Economy.Factions[0].Id;
+    var r=PlayerActions.UpgradeMarketIntel(w.Economy,fid); Assert(r.Ok,r.Message);
+    string path=TempFile();
+    try{ WorldSave.Save(w,path); var reloaded=WorldSave.Load(path);
+        Assert(reloaded.Economy.Player!.GetMarketIntelTier(fid)==1,"Intel tier should survive save round-trip");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
+
 // P4 Combat Comparison tests
 Test("P4 convoy ambush deterministic replay and Continuous vs Arena comparison",()=>{
     var c1=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous),900);

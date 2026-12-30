@@ -19,7 +19,7 @@ public sealed partial class DockMenu : PanelContainer
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
 
-    static readonly string[] TabNames = { "Market", "Refit", "Shipyard", "Modules", "Faction Desk" };
+    static readonly string[] TabNames = { "Market", "Refit", "Shipyard", "Modules", "Faction Desk", "Station Info" };
     static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "cruiser_heavy", "destroyer_lancer", "carrier_bastion" };
 
     readonly VBoxContainer _root = new();
@@ -28,7 +28,7 @@ public sealed partial class DockMenu : PanelContainer
     readonly VBoxContainer _body = new();
     readonly Label _title = new();
     readonly Label _status = new();
-    readonly Button[] _tabButtons = new Button[5];
+    readonly Button[] _tabButtons = new Button[6];
 
     EconomyWorld? _world;
     int _activeTab;
@@ -148,7 +148,8 @@ public sealed partial class DockMenu : PanelContainer
             case 1: BuildRefit(_world, station); break;
             case 2: BuildShipyard(_world, station); break;
             case 3: BuildModules(_world, station); break;
-            default: BuildFactionDesk(_world, station); break;
+            case 4: BuildFactionDesk(_world, station); break;
+            default: BuildStationInfo(_world, station); break;
         }
     }
 
@@ -503,6 +504,22 @@ public sealed partial class DockMenu : PanelContainer
             int standing = p.GetStanding(factionId);
             card.AddChild(MakeLabel($"Your standing: {standing:+#;-#;0}", standing >= 0 ? Emerald : Coral, 12));
             card.AddChild(MakeLabel($"Commission requires standing +25. Total stipends received: {p.TotalStipendsReceived:N0} cr.", Muted, 12));
+            int intelTier = p.GetMarketIntelTier(factionId);
+            card.AddChild(MakeLabel($"Market Intel: {PlayerShip.MarketIntelTierLabel(intelTier)}", Cyan, 12));
+            if (intelTier < 4)
+            {
+                var (reqStanding, cost) = PlayerActions.MarketIntelRequirement(intelTier + 1);
+                var upgrade = new Button { Text = $"[Upgrade Market Intel → {PlayerShip.MarketIntelTierLabel(intelTier + 1)} ({cost:N0}cr)]", CustomMinimumSize = new(0, 26) };
+                int fid = factionId;
+                upgrade.Pressed += () =>
+                {
+                    var (ok, msg) = PlayerActions.UpgradeMarketIntel(world, fid);
+                    SetStatus(msg, ok);
+                    Refresh(world);
+                };
+                card.AddChild(upgrade);
+                card.AddChild(MakeLabel($"Requires standing >= {reqStanding} (have {standing}).", Muted, 11));
+            }
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 8);
             if (p.CommissionFactionId == factionId)
@@ -532,5 +549,55 @@ public sealed partial class DockMenu : PanelContainer
         }
         else AddNote("This station has no faction owner; no commission is available here.");
         AddCard(card);
+    }
+
+    void BuildStationInfo(EconomyWorld world, Station station)
+    {
+        var owner = world.GetFirm(station.OwnerFirmId);
+        AddSection("STATION INFO", Cyan);
+        AddNote($"{station.Name} · {station.Role} · Owner: {owner.Name} · System {SystemName(world, station.SystemId)}" + (station.Population > 0 ? $" · Pop: {station.Population:N0}" : "") + (station.RationingActive ? " · RATIONING" : ""));
+        AddSection("STOCK", Cyan);
+        bool anyStock = false;
+        foreach (var c in CommodityCatalog.All)
+        {
+            int cap = station.GetCapacity(c);
+            if (cap <= 0) continue;
+            anyStock = true;
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            _body.AddChild(row);
+            SpriteBank.AddCommodityIcon(row, c, 18);
+            var nameLbl = MakeLabel(c.ToString(), Primary, 12);
+            nameLbl.CustomMinimumSize = new Vector2(90, 0);
+            row.AddChild(nameLbl);
+            var bar = new ProgressBar { MinValue = 0, MaxValue = cap, Value = station.GetStock(c), ShowPercentage = false, CustomMinimumSize = new Vector2(0, 10), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            bar.AddThemeStyleboxOverride("background", UiTheme.MakeBox(new Color(0.03f, 0.05f, 0.09f, 0.9f), UiTheme.BorderSubtle, 1, 3, 0, 0));
+            bar.AddThemeStyleboxOverride("fill", UiTheme.MakeBox(new Color("5de397"), new Color("5de397"), 0, 3, 0, 0));
+            row.AddChild(bar);
+            row.AddChild(MakeLabel($"{station.GetStock(c)}/{cap}", Muted, 12));
+        }
+        if (!anyStock) AddNote("No stock capacities configured.");
+        AddSection("PRODUCTION", Cyan);
+        if (station.Production.Count == 0) AddNote("No production rules.");
+        foreach (var r in station.Production)
+        {
+            string inputs = string.Join(", ", r.Inputs.Select(i => $"{i.Quantity} {i.Commodity}"));
+            string outputs = string.Join(", ", r.Outputs.Select(o => $"{o.Quantity} {o.Commodity}"));
+            AddNote($"{r.Name}: {inputs} -> {outputs} · {r.TicksPerCycle} ticks/cycle · {r.CyclesCompleted} cycles · {r.Status}");
+        }
+        AddSection("DEMANDS", Cyan);
+        if (station.Demands.Count == 0) AddNote("No demands.");
+        foreach (var d in station.Demands)
+            AddNote($"{d.Commodity}: target {d.TargetStock} · consume {d.ConsumePerCycle}/{d.TicksPerCycle} ticks · {d.Status}");
+        AddSection("INSTALLED MODULES", Cyan);
+        if (station.InstalledModules.Count == 0) AddNote("No modules installed.");
+        foreach (var modId in station.InstalledModules)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            _body.AddChild(row);
+            SpriteBank.AddIcon(row, SpriteBank.StationModuleIconName(modId), 18);
+            row.AddChild(MakeLabel(ModuleDisplayName(modId), Primary, 12));
+        }
     }
 }

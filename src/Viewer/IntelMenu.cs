@@ -250,6 +250,7 @@ public sealed partial class IntelMenu : PanelContainer
             {
                 int standing = world.Player.GetStanding(f.Id);
                 card.AddChild(MakeLabel($"Player standing: {standing:+#;-#;0}", standing >= 0 ? Emerald : Coral, 12));
+                card.AddChild(MakeLabel($"Intel: {PlayerShip.MarketIntelTierLabel(world.Player.GetMarketIntelTier(f.Id))}", Cyan, 12));
             }
             AddCard(card);
         }

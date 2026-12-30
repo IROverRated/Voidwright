@@ -65,6 +65,7 @@ public sealed class PlayerShip
     public int TradesCompleted { get; set; }
     public int JumpsCompleted { get; set; }
     public Dictionary<int, int> FactionStanding { get; } = new();
+    public Dictionary<int, int> FactionMarketIntelTier { get; } = new();
     public List<PlayerEscortShip> Escorts { get; } = new();
     public List<string> InstalledHullMods { get; } = new();
     public int CombatXp { get; set; }
@@ -79,6 +80,15 @@ public sealed class PlayerShip
     public List<string> Log { get; } = new();
 
     public int GetStanding(int factionId) => FactionStanding.GetValueOrDefault(factionId);
+    public int GetMarketIntelTier(int factionId) => FactionMarketIntelTier.GetValueOrDefault(factionId, 0);
+    public static string MarketIntelTierLabel(int tier) => tier switch
+    {
+        1 => "In-System",
+        2 => "3 Jumps",
+        3 => "5 Jumps",
+        4 => "Galaxy-Wide",
+        _ => "None"
+    };
     public void AdjustStanding(int factionId, int delta) =>
         FactionStanding[factionId] = Math.Clamp(GetStanding(factionId) + delta, -100, 100);
 
@@ -160,6 +170,60 @@ public static class PlayerActions
         world.Events.Add(new SimEvent(world.Tick, "captain_skill_trained", $"Captain trained {key} to level {current + 1} ({p.UnspentSkillPoints} unspent)."));
         p.AddLog(world.Tick, $"Trained {key} to level {current + 1}.");
         return (true, $"Trained {key} to level {current + 1}.");
+    }
+
+    public static bool CanViewStationMarket(EconomyWorld world, Station station)
+    {
+        if (world.Player == null) return true;
+        if (world.Player.DockedStationId == station.Id) return true;
+        int fid = world.GetFirm(station.OwnerFirmId).FactionId;
+        if (fid <= 0) return false;
+        int tier = world.Player.GetMarketIntelTier(fid);
+        return tier switch
+        {
+            0 => false,
+            1 => station.SystemId == world.Player.CurrentSystemId,
+            4 => true,
+            2 => JumpDistance(world, world.Player.CurrentSystemId, station.SystemId) <= 3,
+            3 => JumpDistance(world, world.Player.CurrentSystemId, station.SystemId) <= 5,
+            _ => false
+        };
+    }
+
+    static int JumpDistance(EconomyWorld world, int fromSys, int toSys)
+    {
+        if (fromSys == toSys) return 0;
+        var path = Pathfinding.ShortestSafePath(world, fromSys, toSys);
+        return path == null ? int.MaxValue : path.Systems.Length - 1;
+    }
+
+    public static (int RequiredStanding, long Cost) MarketIntelRequirement(int nextTier) => nextTier switch
+    {
+        1 => (0, 500),
+        2 => (10, 1200),
+        3 => (25, 2500),
+        4 => (50, 5000),
+        _ => (int.MaxValue, 0)
+    };
+
+    public static (bool Ok, string Message) UpgradeMarketIntel(EconomyWorld world, int factionId)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (!world.Factions.Any(f => f.Id == factionId)) return (false, $"Faction {factionId} does not exist.");
+        int current = p.GetMarketIntelTier(factionId);
+        if (current >= 4) return (false, "Market intel is already Galaxy-Wide.");
+        int nextTier = current + 1;
+        var (requiredStanding, cost) = MarketIntelRequirement(nextTier);
+        int standing = p.GetStanding(factionId);
+        if (standing < requiredStanding)
+            return (false, $"{PlayerShip.MarketIntelTierLabel(nextTier)} requires standing >= {requiredStanding} (have {standing}).");
+        if (!Simulator.TryTransfer(world, p.FirmId, EconomyWorld.LaborPoolAccountId, cost, "market_intel_subscription"))
+            return (false, $"Need {cost:N0} cr for {PlayerShip.MarketIntelTierLabel(nextTier)} market intel.");
+        p.FactionMarketIntelTier[factionId] = nextTier;
+        world.Events.Add(new SimEvent(world.Tick, "market_intel_upgraded", $"{p.ShipName} upgraded market intel for faction {factionId} to tier {nextTier} ({PlayerShip.MarketIntelTierLabel(nextTier)}) for {cost:N0} cr."));
+        p.AddLog(world.Tick, $"Market intel for faction {factionId} upgraded to {PlayerShip.MarketIntelTierLabel(nextTier)} (-{cost:N0} cr).");
+        return (true, $"Market intel upgraded to {PlayerShip.MarketIntelTierLabel(nextTier)} for {cost:N0} cr.");
     }
 
     public static Firm GetPlayerFirm(EconomyWorld world)

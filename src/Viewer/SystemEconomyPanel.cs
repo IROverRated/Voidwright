@@ -41,7 +41,23 @@ public sealed partial class SystemEconomyPanel : VBoxContainer
             AddChild(empty);
             return;
         }
-        foreach (var st in stations) BuildStationCard(econ, st);
+        bool anyHidden = false;
+        foreach (var st in stations)
+        {
+            if (econ.Player != null && !PlayerActions.CanViewStationMarket(econ, st))
+            {
+                BuildCompactStationCard(econ, st);
+                anyHidden = true;
+            }
+            else BuildStationCard(econ, st);
+        }
+        if (anyHidden)
+        {
+            var hint = new Label { Text = "Dock or unlock Faction Market Intel for live stock." };
+            hint.AddThemeColorOverride("font_color", Muted);
+            hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            AddChild(hint);
+        }
     }
 
     void BuildSovereigntyHeader(EconomyWorld econ, int systemId, List<Station> stations)
@@ -89,6 +105,36 @@ public sealed partial class SystemEconomyPanel : VBoxContainer
             pLbl.AddThemeColorOverride("font_color", Muted);
             inner.AddChild(pLbl);
         }
+    }
+
+    void BuildCompactStationCard(EconomyWorld econ, Station st)
+    {
+        int ownerFactionId = st.OwnerFirmId >= 0 && st.OwnerFirmId < econ.Firms.Count ? econ.Firms[st.OwnerFirmId].FactionId : 0;
+        Color accent = FactionColor(econ, ownerFactionId);
+        var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var style = UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderSubtle, borderWidth: 1, radius: 5, padH: 8, padV: 6);
+        style.BorderWidthLeft = 3;
+        style.BorderColor = accent;
+        card.AddThemeStyleboxOverride("panel", style);
+        AddChild(card);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 6);
+        card.AddChild(row);
+        Texture2D? tex = SpriteBank.Get(StationSpriteName(st.Role));
+        if (tex != null)
+        {
+            row.AddChild(new TextureRect { Texture = tex, CustomMinimumSize = new Vector2(20, 20), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
+        }
+        else row.AddChild(new ColorRect { Color = accent, CustomMinimumSize = new Vector2(20, 20), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
+        var nameLbl = new Label { Text = st.Name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        nameLbl.AddThemeFontSizeOverride("font_size", 12);
+        nameLbl.AddThemeColorOverride("font_color", Primary);
+        row.AddChild(nameLbl);
+        row.AddChild(new Label { Text = st.Role });
+        string ownerName = st.OwnerFirmId >= 0 && st.OwnerFirmId < econ.Firms.Count ? econ.Firms[st.OwnerFirmId].Name : "Unknown";
+        var ownerLbl = new Label { Text = ownerName };
+        ownerLbl.AddThemeColorOverride("font_color", Muted);
+        row.AddChild(ownerLbl);
     }
 
     void BuildStationCard(EconomyWorld econ, Station st)

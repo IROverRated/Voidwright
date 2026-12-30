@@ -3028,7 +3028,7 @@ public partial class Atlas : Node2D
         string headerText = playerIsHere
             ? $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (RIGHT-DRAG PAN · F CENTER)"
             : $"REMOTE SYSTEM  /  {sysLabel.ToUpperInvariant()}  (PRESS F TO RETURN TO YOUR SHIP · SCROLL OUT FOR GALAXY)";
-        DrawHudPill(new(LeftWidth + 14, 12), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
+        DrawHudPill(new(LeftWidth + 14, 50), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
         DrawStatusTicker();
         DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
         DrawFlightInstrumentPanel(econ, viewSysId, playerIsHere);
