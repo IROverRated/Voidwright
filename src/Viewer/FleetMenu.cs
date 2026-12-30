@@ -228,7 +228,18 @@ public sealed partial class FleetMenu : PanelContainer
         flagInfo.AddThemeConstantOverride("separation", 2);
         flagInfo.AddChild(MakeLabel($"{p.ShipName} — {p.HullName}", Primary, 13));
         flagInfo.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}   ·   Fuel {p.Fuel}/{p.FuelCapacity}   ·   CR {(int)Math.Round(p.CombatReadiness * 100)}%", Muted, 12));
-        flagInfo.AddChild(MakeLabel($"Installed Hull Mods: {p.InstalledHullMods.Count}/3{(p.InstalledHullMods.Count > 0 ? "  (" + string.Join(", ", p.InstalledHullMods) + ")" : "")}", p.InstalledHullMods.Count >= 3 ? Amber : Muted, 12));
+        flagInfo.AddChild(MakeLabel($"Installed Hull Mods: {p.InstalledHullMods.Count}/3", p.InstalledHullMods.Count >= 3 ? Amber : Muted, 12));
+        if (p.InstalledHullMods.Count > 0)
+        {
+            var modRow = new HBoxContainer();
+            modRow.AddThemeConstantOverride("separation", 6);
+            flagInfo.AddChild(modRow);
+            foreach (var modId in p.InstalledHullMods)
+            {
+                SpriteBank.AddIcon(modRow, SpriteBank.HullModIconName(modId), 18);
+                modRow.AddChild(MakeLabel(HullModCatalog.TryGet(modId)?.Name ?? modId, Muted, 11));
+            }
+        }
         flagHead.AddChild(flagInfo);
         flag.AddChild(flagHead);
         AddCard(flag);
@@ -275,6 +286,7 @@ public sealed partial class FleetMenu : PanelContainer
         card.AddThemeConstantOverride("separation", 3);
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 8);
+        SpriteBank.AddIcon(row, SpriteBank.SkillIconName(skillName), 24);
         row.AddChild(MakeLabel(skillName, Primary, 12));
         row.AddChild(MakeLabel(Pips(level), level >= 3 ? Amber : Cyan, 12));
         var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };

@@ -47,12 +47,32 @@ public static class SpriteBank
         _ => throw new ArgumentOutOfRangeException(nameof(c), c, "Unknown commodity."),
     };
 
-    /// <summary>Adds a <paramref name="size"/>×<paramref name="size"/> commodity
-    /// icon to <paramref name="parent"/> immediately. No-op when the texture
-    /// is unavailable, so callers keep their text fallback.</summary>
-    public static void AddCommodityIcon(Control parent, Commodity c, float size)
+    public static string? SkillIconName(string skill) => skill.ToLowerInvariant() switch
     {
-        var tex = Get(CommodityIconName(c));
+        "gunnery" => "skill_gunnery",
+        "shields" => "skill_shields",
+        "helm" => "skill_helm",
+        _ => null,
+    };
+
+    public static string HullModIconName(string modId) => modId switch
+    {
+        "hardened_shields" => "mod_hardened_shields",
+        "heavy_armor" => "mod_heavy_armor",
+        "flux_distributor" => "mod_flux_distributor",
+        "auxiliary_thrusters" => "mod_auxiliary_thrusters",
+        "expanded_cargo_holds" => "mod_expanded_cargo_holds",
+        _ => $"mod_{modId}",
+    };
+
+    /// <summary>Adds a <paramref name="size"/>×<paramref name="size"/> icon for
+    /// <paramref name="spriteName"/> to <paramref name="parent"/> immediately.
+    /// No-op when the name is null or the texture is unavailable, so callers
+    /// keep their text fallback.</summary>
+    public static void AddIcon(Control parent, string? spriteName, int size)
+    {
+        if (spriteName == null) return;
+        var tex = Get(spriteName);
         if (tex == null) return;
         parent.AddChild(new TextureRect
         {
@@ -63,6 +83,12 @@ public static class SpriteBank
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
         });
     }
+
+    /// <summary>Adds a <paramref name="size"/>×<paramref name="size"/> commodity
+    /// icon to <paramref name="parent"/> immediately. No-op when the texture
+    /// is unavailable, so callers keep their text fallback.</summary>
+    public static void AddCommodityIcon(Control parent, Commodity c, float size) =>
+        AddIcon(parent, CommodityIconName(c), (int)Math.Round(size));
 
     public static string? FactionEmblemName(int factionId) => factionId switch
     {
