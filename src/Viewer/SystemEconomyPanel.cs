@@ -170,6 +170,7 @@ public sealed partial class SystemEconomyPanel : VBoxContainer
             inner.AddChild(row);
             foreach (var moduleId in st.InstalledModules)
             {
+                SpriteBank.AddIcon(row, SpriteBank.StationModuleIconName(moduleId), 16);
                 var badge = new Label { Text = $"[{ModuleBadge(moduleId)}]" };
                 badge.AddThemeFontSizeOverride("font_size", 10);
                 badge.AddThemeColorOverride("font_color", UiTheme.MintAccent);

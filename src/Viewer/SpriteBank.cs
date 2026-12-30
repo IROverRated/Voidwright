@@ -65,6 +65,15 @@ public static class SpriteBank
         _ => $"mod_{modId}",
     };
 
+    public static string StationModuleIconName(string moduleId) => moduleId switch
+    {
+        "storage_bay" => "smod_storage_bay",
+        "production_wing" => "smod_production_wing",
+        "solar_array" => "smod_solar_array",
+        "defense_turret" => "smod_defense_turret",
+        _ => $"smod_{moduleId}",
+    };
+
     /// <summary>Adds a <paramref name="size"/>×<paramref name="size"/> icon for
     /// <paramref name="spriteName"/> to <paramref name="parent"/> immediately.
     /// No-op when the name is null or the texture is unavailable, so callers

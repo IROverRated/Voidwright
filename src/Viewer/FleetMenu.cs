@@ -461,6 +461,7 @@ public sealed partial class FleetMenu : PanelContainer
             card.AddChild(badges);
             foreach (var module in st.InstalledModules)
             {
+                SpriteBank.AddIcon(badges, SpriteBank.StationModuleIconName(module), 16);
                 var badge = MakeLabel(module.ToUpperInvariant().Replace('_', ' '), Colors.White, 11);
                 badge.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Amber.R, Amber.G, Amber.B, 0.35f), Amber, 1, 8, 8, 2));
                 badges.AddChild(badge);

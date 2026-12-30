@@ -413,6 +413,7 @@ public sealed partial class DockMenu : PanelContainer
             card.AddThemeConstantOverride("separation", 3);
             var head = new HBoxContainer();
             head.AddThemeConstantOverride("separation", 6);
+            SpriteBank.AddIcon(head, SpriteBank.StationModuleIconName(mod.Id), 24);
             head.AddChild(MakeLabel(ModuleDisplayName(mod.Id), Primary, 12));
             var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             head.AddChild(spacer);
