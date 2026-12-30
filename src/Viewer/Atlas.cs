@@ -55,6 +55,10 @@ public partial class Atlas : Node2D
     Vector2 shipVel = Vector2.Zero;
     float shipAngle = -MathF.PI / 2f;
     bool shipThrusting;
+    // Rolling world-space exhaust trail (oldest first, capped at 12).
+    // Cleared on system jump / mode switch (see ClearEngineTrail callers).
+    readonly List<Vector2> engineTrail = new();
+    void ClearEngineTrail() => engineTrail.Clear();
     bool jumping;
     // Auto Pilot: destination set by right-clicking a PoI, flown by
     // steering shipAngle/shipVel in the flight block. Player ship only;
@@ -649,6 +653,7 @@ public partial class Atlas : Node2D
 
     void PlaceShipAtCurrentSystem()
     {
+        ClearEngineTrail();
         shipVel = Vector2.Zero;
         shipAngle = -MathF.PI / 2f;
         if (campaign?.World.Economy.Player?.DockedStationId is int sid)
@@ -667,7 +672,7 @@ public partial class Atlas : Node2D
         }
     }
 
-    void ZoomToGalaxy() { zoom = 0.88f; pan = Vector2.Zero; sysPan = Vector2.Zero; cameraLocked = true; RefreshUi(); QueueRedraw(); }
+    void ZoomToGalaxy() { ClearEngineTrail(); zoom = 0.88f; pan = Vector2.Zero; sysPan = Vector2.Zero; cameraLocked = true; RefreshUi(); QueueRedraw(); }
     void ZoomToShip()
     {
         if (campaign?.World.Economy.Player == null) return;
@@ -944,6 +949,7 @@ public partial class Atlas : Node2D
         var econ = campaign!.World.Economy;
         int prevSys = econ.Player!.CurrentSystemId;
         int targetSys = jumpTargetSys;
+        ClearEngineTrail();
         jumping = false;
         jumpTransiting = false;
         jumpTargetSys = -1;
@@ -1135,7 +1141,14 @@ public partial class Atlas : Node2D
             shipVel *= MathF.Pow(0.92f, dt);
             shipPos += shipVel * dt;
             if (shipPos.Length() > SystemRadius + 500f) { shipPos = shipPos.Normalized() * (SystemRadius + 500f); shipVel *= 0.4f; }
+            // Rolling 12-point exhaust trail, oldest first.
+            if (engineTrail.Count == 0 || engineTrail[^1].DistanceTo(shipPos) > 2f)
+            {
+                engineTrail.Add(shipPos);
+                if (engineTrail.Count > 12) engineTrail.RemoveAt(0);
+            }
         }
+        else ClearEngineTrail(); // docked / jumping / galactic layer: mode switch
         UpdateHaulerVisuals((float)delta);
         SyncCelestials();
         QueueRedraw();
@@ -1926,6 +1939,81 @@ public partial class Atlas : Node2D
         DrawString(font, pos + new Vector2(10f, sz.Y + 3f), text, fontSize: fontSize, modulate: textColor);
     }
 
+    // Rotating segmented docking ring; bright emerald-cyan when in range.
+    void DrawDockingRing(Vector2 sp, Color factionColor, bool inRange, double elapsed, int stationId)
+    {
+        Color col = inRange ? new Color("5de8d8") : new Color(factionColor, 0.55f);
+        float rot = (float)elapsed * 0.15f + stationId * 0.7f;
+        DrawArc(sp, 54f, 0, MathF.Tau, 48, new Color(col, inRange ? 0.25f : 0.12f), 1f, true);
+        for (int seg = 0; seg < 3; seg++)
+        {
+            float start = rot + seg * (MathF.Tau / 3f);
+            DrawArc(sp, 54f, start, start + MathF.Tau / 6f, 16, col, inRange ? 2.6f : 1.6f, true);
+        }
+    }
+
+    // Small orbital pips for installed station modules, on the ring perimeter.
+    void DrawModulePips(Vector2 sp, Station st, double elapsed)
+    {
+        var modules = st.InstalledModules.Distinct().ToList();
+        if (modules.Count == 0) return;
+        for (int i = 0; i < modules.Count; i++)
+        {
+            Color pipColor = modules[i] switch
+            {
+                "defense_turret" => new Color("ff8a5c"), // coral-amber
+                "solar_array" => cyan,
+                "storage_bay" => new Color("ffd166"), // gold
+                "production_wing" => emerald,
+                _ => dim,
+            };
+            float ang = (float)elapsed * 0.05f + i * (MathF.Tau / modules.Count) + st.Id * 0.3f;
+            Vector2 pip = sp + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 66f;
+            DrawCircle(pip, 5f, new Color(pipColor, 0.25f));
+            DrawCircle(pip, 3f, pipColor);
+        }
+    }
+
+    // Clamp an off-screen target to the viewport edge and draw a chevron + label.
+    void DrawEdgeWaypoint(Vector2 targetScreen, Color col, string label)
+    {
+        Vector2 rectMin = new(LeftWidth, 0f);
+        Vector2 rectMax = new(Size.X - ActiveRightWidth, Size.Y);
+        const float margin = 36f;
+        if (targetScreen.X > rectMin.X + margin && targetScreen.X < rectMax.X - margin
+            && targetScreen.Y > margin && targetScreen.Y < rectMax.Y - margin) return;
+        Vector2 centre = Center;
+        Vector2 dir = targetScreen - centre;
+        if (dir.LengthSquared() < 1f) return;
+        dir = dir.Normalized();
+        float t = float.PositiveInfinity;
+        if (dir.X > 0.0001f) t = MathF.Min(t, (rectMax.X - margin - centre.X) / dir.X);
+        else if (dir.X < -0.0001f) t = MathF.Min(t, (rectMin.X + margin - centre.X) / dir.X);
+        if (dir.Y > 0.0001f) t = MathF.Min(t, (rectMax.Y - margin - centre.Y) / dir.Y);
+        else if (dir.Y < -0.0001f) t = MathF.Min(t, (margin - centre.Y) / dir.Y);
+        if (!float.IsFinite(t) || t <= 0f) return;
+        Vector2 edge = centre + dir * t - dir * 14f; // inset so chevron+label stay visible
+        Vector2 perp = new(-dir.Y, dir.X);
+        DrawPolygon([edge + dir * 9f, edge - dir * 5f + perp * 6f, edge - dir * 5f - perp * 6f], [new Color(col, 0.9f)]);
+        DrawString(ThemeDB.FallbackFont, edge + perp * 10f + new Vector2(-34f, 4f), label, fontSize: 10, modulate: col);
+    }
+
+    void DrawEdgeWaypoints(EconomyWorld econ, int viewSysId, Vector2 origin)
+    {
+        foreach (var st in econ.Stations.Where(x => x.SystemId == viewSysId))
+        {
+            Vector2 local = LocalStationPos(econ, st);
+            DrawEdgeWaypoint(origin + local * SysScale, cyan, $"{st.Name} · {local.DistanceTo(shipPos):F0}");
+        }
+        foreach (int nb in econ.Map.Lanes.Where(l => l.A == viewSysId || l.B == viewSysId)
+            .Select(l => l.A == viewSysId ? l.B : l.A))
+        {
+            Vector2 local = LocalBeaconPos(econ, viewSysId, nb);
+            string nbName = string.IsNullOrEmpty(econ.Map.Systems[nb].Name) ? $"VW-{nb:D5}" : econ.Map.Systems[nb].Name;
+            DrawEdgeWaypoint(origin + local * SysScale, new Color("b8a8ff"), $"Gate → {nbName} · {local.DistanceTo(shipPos):F0}");
+        }
+    }
+
     void DrawSystemPilotLayer()
     {
         var w = campaign!.World;
@@ -2024,7 +2112,9 @@ public partial class Atlas : Node2D
         {
             Vector2 sp = origin + LocalStationPos(econ, st) * SysScale;
             bool inRange = playerIsHere && !p.DockedStationId.HasValue && LocalStationPos(econ, st).DistanceTo(shipPos) <= DockRadius;
-            DrawArc(sp, 54f, 0, MathF.Tau, 36, inRange ? emerald : new Color(cyan, 0.35f), inRange ? 2.2f : 1.2f, true);
+            int ownerFactionId = st.OwnerFirmId >= 0 && st.OwnerFirmId < econ.Firms.Count ? econ.Firms[st.OwnerFirmId].FactionId : 0;
+            Color ringColor = ownerFactionId > 0 ? FactionColor(econ, ownerFactionId) : new Color("8a9bb0"); // steel-slate if neutral
+            DrawDockingRing(sp, ringColor, inRange, elapsed, st.Id);
             string roleLower = (st.Role ?? string.Empty).ToLowerInvariant();
             string stationSprite = roleLower.Contains("mine") || roleLower.Contains("extract") ? "station_mine"
                 : roleLower.Contains("fuel") ? "station_fuel_depot"
@@ -2038,8 +2128,9 @@ public partial class Atlas : Node2D
                 DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), new Color("1b2f4d"));
                 DrawRect(new Rect2(sp - new Vector2(11, 11), new Vector2(22, 22)), mint, filled: false, width: 2f);
             }
+            DrawModulePips(sp, st, elapsed);
             DrawString(ThemeDB.FallbackFont, sp + new Vector2(-40, -18), st.Name, fontSize: 11, modulate: pale);
-            if (inRange) DrawString(ThemeDB.FallbackFont, sp + new Vector2(-28, 28), "[E] DOCK", fontSize: 11, modulate: emerald);
+            if (inRange) DrawHudPill(sp + new Vector2(-36f, 22f), "[E] DOCK", new Color("5de8d8"), new Color("5de8d8", 0.6f), 11);
         }
 
         // Jump Beacons
@@ -2127,8 +2218,28 @@ public partial class Atlas : Node2D
             }
             Vector2 fwd = new(MathF.Cos(shipAngle), MathF.Sin(shipAngle));
             Vector2 right = new(-fwd.Y, fwd.X);
-            if (shipThrusting)
-                DrawPolygon([spDraw - fwd * 9f + right * 4f, spDraw - fwd * 9f - right * 4f, spDraw - fwd * 22f], [new Color("ffae42", 0.85f)]);
+            if (shipThrusting || autoPilot)
+            {
+                // Tapered exhaust ribbon: oldest (tail) faint/thin -> head bright/thick.
+                if (engineTrail.Count > 1)
+                {
+                    for (int i = 1; i < engineTrail.Count; i++)
+                    {
+                        float t = (float)i / (engineTrail.Count - 1);
+                        DrawLine(origin + engineTrail[i - 1] * SysScale, origin + engineTrail[i] * SysScale,
+                            new Color("4db8ff", 0.12f + 0.5f * t), 1f + 3f * t, true);
+                    }
+                }
+                // Twin thruster plumes behind the Kestrel's rear nozzles.
+                double plumeElapsed = Time.GetTicksMsec() / 1000.0;
+                float flicker = 0.85f + 0.15f * MathF.Sin((float)plumeElapsed * 38f);
+                foreach (float side in new[] { -4.5f, 4.5f })
+                {
+                    Vector2 nozzle = spDraw - fwd * 9f + right * side;
+                    DrawPolygon([nozzle + right * 2.2f, nozzle - right * 2.2f, spDraw - fwd * (22f + 6f * flicker) + right * side], [new Color("4db8ff", 0.75f)]);
+                    DrawPolygon([nozzle + right * 1.1f, nozzle - right * 1.1f, spDraw - fwd * (14f + 4f * flicker) + right * side], [new Color(1f, 1f, 1f, 0.88f)]);
+                }
+            }
             Texture2D? playerTex = SpriteBank.Get("kestrel_freighter");
             if (playerTex != null)
                 SpriteBank.DrawCentered(this, playerTex, spDraw, shipAngle + MathF.PI * 0.5f, 48f);
@@ -2140,6 +2251,8 @@ public partial class Atlas : Node2D
                 DrawCircle(spDraw + fwd * 4f, 2.6f, cyan);
             }
         }
+
+        if (playerIsHere) DrawEdgeWaypoints(econ, viewSysId, origin);
 
         string sysLabel = string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name;
         string headerText = playerIsHere
