@@ -9,6 +9,9 @@ public partial class Atlas
     const int MaxExplosions = 32;
     const int MaxSparks = 200;
     const int MaxMuzzleFlashes = 64;
+    const int MaxFloaters = 48;
+    float shakeIntensity;
+    Vector2 shakeOffset;
     const int TrailPoints = 10;
     CombatWorld? fxWorld;
     ulong fxLastMsec;
@@ -16,15 +19,18 @@ public partial class Atlas
     readonly List<ExplosionFx> fxExplosions = new(MaxExplosions);
     readonly List<SparkFx> fxSparks = new(MaxSparks);
     readonly List<MuzzleFx> fxMuzzles = new(MaxMuzzleFlashes);
+    readonly List<FloaterFx> fxFloaters = new(MaxFloaters);
     readonly Dictionary<int, ShipFxState> fxShips = new();
 
     struct ExplosionFx { public double X, Y, Age, Life, Radius; }
     struct SparkFx { public double X, Y, Vx, Vy, Age, Life; public Color Color; }
     struct MuzzleFx { public double X, Y, Age, Life; }
+    struct FloaterFx { public double X, Y, Age, Life; public string Text; public Color Color; }
     sealed class ShipFxState
     {
         public bool Seen;
         public bool PrevAlive = true;
+        public bool PrevOverloaded, PrevVenting;
         public double PrevFront, PrevRear;
         public float FrontFlash, RearFlash; // seconds remaining
         public int[] PrevCooldowns = [];
@@ -42,8 +48,15 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear();
+        shakeIntensity = 0f; shakeOffset = Vector2.Zero;
         fxRngState = 0x9E3779B97F4A7C15UL;
+    }
+
+    void SpawnFloater(double x, double y, string text, Color color)
+    {
+        if (fxFloaters.Count >= MaxFloaters) fxFloaters.RemoveAt(0);
+        fxFloaters.Add(new FloaterFx { X = x, Y = y, Age = 0, Life = 1.2, Text = text, Color = color });
     }
 
     void SpawnExplosion(double x, double y, double radius)
@@ -76,6 +89,14 @@ public partial class Atlas
     void UpdateCombatFx(CombatWorld w, float dt)
     {
         if (!ReferenceEquals(fxWorld, w)) { fxWorld = w; ResetCombatFx(); }
+        // Damped screen-shake: exponential decay, deterministic jitter.
+        shakeIntensity *= MathF.Exp(-5f * dt);
+        if (shakeIntensity <= 0.1f) { shakeIntensity = 0f; shakeOffset = Vector2.Zero; }
+        else
+        {
+            double t = Time.GetTicksMsec() / 1000.0;
+            shakeOffset = new Vector2((float)Math.Sin(t * 47.0), (float)Math.Cos(t * 53.0)) * shakeIntensity * 0.5f;
+        }
         foreach (var s in w.Ships)
         {
             if (!fxShips.TryGetValue(s.Id, out var st))
@@ -85,7 +106,18 @@ public partial class Atlas
             }
             if (st.Seen)
             {
-                if (st.PrevAlive && !s.Alive && !s.Retreated) SpawnExplosion(s.X, s.Y, s.Hull.Radius);
+                if (st.PrevAlive && !s.Alive && !s.Retreated)
+                {
+                    SpawnExplosion(s.X, s.Y, s.Hull.Radius);
+                    shakeIntensity += (float)Math.Clamp(6.0 + s.Hull.Radius * 0.1, 6.0, 12.0);
+                    SpawnFloater(s.X, s.Y, "DESTROYED", new Color(1f, 0.45f, 0.2f));
+                }
+                if (!st.PrevOverloaded && s.IsOverloaded)
+                {
+                    SpawnFloater(s.X, s.Y, "OVERLOAD!", new Color(1f, 0.35f, 0.1f));
+                    if (s.IsPlayerControlled) shakeIntensity += 10f;
+                }
+                if (!st.PrevVenting && s.Venting) SpawnFloater(s.X, s.Y, "VENTING", cyan);
                 if (s.FrontShield < st.PrevFront - 0.01) st.FrontFlash = 0.2f;
                 if (s.RearShield < st.PrevRear - 0.01) st.RearFlash = 0.2f;
                 for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++)
@@ -93,7 +125,7 @@ public partial class Atlas
                         SpawnMuzzle(s.X + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalX - Math.Sin(s.Angle) * s.Turrets[i].Def.LocalY,
                                     s.Y + Math.Sin(s.Angle) * s.Turrets[i].Def.LocalX + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalY);
             }
-            st.Seen = true; st.PrevAlive = s.Alive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield;
+            st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
             st.FrontFlash = Math.Max(0f, st.FrontFlash - dt); st.RearFlash = Math.Max(0f, st.RearFlash - dt);
             // Engine trail: push while thrusting, drop oldest otherwise.
@@ -107,6 +139,7 @@ public partial class Atlas
         for (int i = fxExplosions.Count - 1; i >= 0; i--) { var e = fxExplosions[i]; e.Age += dt; if (e.Age >= e.Life) fxExplosions.RemoveAt(i); else fxExplosions[i] = e; }
         for (int i = fxSparks.Count - 1; i >= 0; i--) { var p = fxSparks[i]; p.Age += dt; if (p.Age >= p.Life) { fxSparks.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.92; p.Vy *= 0.92; fxSparks[i] = p; }
         for (int i = fxMuzzles.Count - 1; i >= 0; i--) { var m = fxMuzzles[i]; m.Age += dt; if (m.Age >= m.Life) fxMuzzles.RemoveAt(i); else fxMuzzles[i] = m; }
+        for (int i = fxFloaters.Count - 1; i >= 0; i--) { var f = fxFloaters[i]; f.Age += dt; if (f.Age >= f.Life) fxFloaters.RemoveAt(i); else fxFloaters[i] = f; }
     }
 
     void DrawEngineTrail(ShipFxState st, CombatShip s)
@@ -140,10 +173,54 @@ public partial class Atlas
         }
     }
 
+    void DrawFloaters()
+    {
+        if (combatZoom < 0.28f) return; // skip at Fleet zoom
+        var font = ThemeDB.FallbackFont;
+        foreach (var f in fxFloaters)
+        {
+            float t = (float)(f.Age / f.Life);
+            var p = CombatToScreen(f.X, f.Y) + new Vector2(0, -20f - (float)f.Age * 40f);
+            float w = font.GetStringSize(f.Text, HorizontalAlignment.Left, -1, 13).X;
+            DrawString(font, p - new Vector2(w / 2f, 0), f.Text, fontSize: 13, modulate: new Color(f.Color, 1f - t));
+        }
+    }
+
+    void DrawTargetLockReticle(CombatWorld w)
+    {
+        if (combatZoom < 0.28f) return;
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        CombatShip? target = null; double best = double.MaxValue;
+        foreach (var s in w.Ships)
+        {
+            if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
+            double d = Math.Sqrt((s.X - player.X) * (s.X - player.X) + (s.Y - player.Y) * (s.Y - player.Y));
+            if (d < best) { best = d; target = s; }
+        }
+        if (target == null) return;
+        var c = CombatToScreen(target.X, target.Y);
+        float half = Math.Max(18f, (float)target.Hull.Radius * combatZoom + 14f);
+        float rot = (float)(Time.GetTicksMsec() / 1000.0) * 1.5f;
+        var u = new Vector2(MathF.Cos(rot), MathF.Sin(rot));
+        var v = new Vector2(-u.Y, u.X);
+        var col = new Color(1f, 0.45f, 0.45f, 0.95f); // soft coral-red
+        foreach (float sx in new[] { -1f, 1f }) foreach (float sy in new[] { -1f, 1f })
+        {
+            var corner = c + u * (sx * half) + v * (sy * half);
+            DrawLine(corner, corner - u * (sx * 10f), col, 2f, true);
+            DrawLine(corner, corner - v * (sy * 10f), col, 2f, true);
+        }
+        var font = ThemeDB.FallbackFont;
+        string label = $"{best:0}u";
+        float lw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 11).X;
+        DrawString(font, c + new Vector2(-lw / 2f, half + 16f), label, fontSize: 11, modulate: col);
+    }
+
     string CombatViewTier => combatZoom >= 0.70f ? "PILOT" : combatZoom >= 0.28f ? "TACTICAL" : "FLEET";
 
     Vector2 CombatToScreen(double wx, double wy) =>
-        Center + (new Vector2((float)wx, (float)wy) - combatCamPos) * combatZoom;
+        Center + shakeOffset + (new Vector2((float)wx, (float)wy) - combatCamPos) * combatZoom;
 
     void DrawCombat()
     {
@@ -345,7 +422,10 @@ public partial class Atlas
             DrawCircle(CombatToScreen(m.X, m.Y), 5f, new Color(1f, 0.95f, 0.7f, (1f - t) * 0.95f));
         }
 
+        DrawFloaters();
+        DrawTargetLockReticle(w);
         DrawBattleHeader(w);
+        DrawBattleConcludedBanner(w);
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         if (player != null) DrawShipStatusConsole(player);
         DrawRadarMinimap(w);

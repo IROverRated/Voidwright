@@ -126,6 +126,30 @@ public partial class Atlas
         DrawString(font, rect.Position + new Vector2(12f, 32f), line2, fontSize: 11, modulate: dim);
     }
 
+    void DrawBattleConcludedBanner(CombatWorld w)
+    {
+        int friendlyRem = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
+        int hostileRem = w.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
+        if (!CombatEngine.IsBattleOver(w) && friendlyRem > 0 && hostileRem > 0) return;
+        int friendlyLost = w.Ships.Count(s => s.Team == 0) - friendlyRem - w.Ships.Count(s => s.Team == 0 && s.Retreated);
+        int hostileLost = w.Ships.Count(s => s.Team == 1) - hostileRem - w.Ships.Count(s => s.Team == 1 && s.Retreated);
+        bool victory = friendlyRem > 0 && hostileRem == 0;
+        string title = victory ? "VICTORY" : friendlyRem == 0 ? "DEFEAT" : "BATTLE CONCLUDED";
+        Color accent = victory ? emerald : coral;
+        const float panelW = 440f, panelH = 112f;
+        var origin = new Vector2((LeftWidth + (Size.X - ActiveRightWidth)) / 2f - panelW / 2f, Size.Y * 0.28f - panelH / 2f);
+        var rect = new Rect2(origin, new Vector2(panelW, panelH));
+        DrawRect(rect, new Color(0.04f, 0.07f, 0.13f, 0.88f));
+        DrawRect(rect, accent, filled: false, width: 2f);
+        var font = ThemeDB.FallbackFont;
+        float tw = font.GetStringSize(title, HorizontalAlignment.Left, -1, 28).X;
+        DrawString(font, origin + new Vector2((panelW - tw) / 2f, 34f), title, fontSize: 28, modulate: accent);
+        string line1 = $"FRIENDLY  Remaining {friendlyRem}  ·  Lost {friendlyLost}      HOSTILE  Remaining {hostileRem}  ·  Lost {hostileLost}";
+        string line2 = $"Shots Fired {w.ShotsFired}  ·  Missiles Intercepted {w.MissilesIntercepted}  ·  Overloads {w.OverloadsTriggered}  ·  Vents {w.VentsPerformed}";
+        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X) / 2f, 62f), line1, fontSize: 12, modulate: pale);
+        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(line2, HorizontalAlignment.Left, -1, 12).X) / 2f, 88f), line2, fontSize: 12, modulate: dim);
+    }
+
     // Keys 1-5: order all non-player friendly ships (Team 0, !IsPlayerControlled).
     void IssueFleetOrder(FleetOrder order)
     {
