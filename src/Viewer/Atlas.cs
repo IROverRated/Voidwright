@@ -2030,6 +2030,8 @@ public partial class Atlas : Node2D
             }
         }
 
+        DrawFactionRegionWatermarks(econ, minX, maxX, minY, maxY);
+
         if (_showMapTrade)
         {
             // Trade route flow arcs: top 3 cached opportunities only.
@@ -2162,6 +2164,37 @@ public partial class Atlas : Node2D
 
         DrawFactionTerritoryLegend(econ);
         DrawSystemTooltip(econ, w);
+    }
+
+    // Visual Slice 38: subtle faction region watermarks at each faction's
+    // controlled-system centroid. Pure _Draw, zero Control allocations.
+    // Drawn after the territory glow and before the stars so stars and
+    // lanes stay on top; emblem sits above the letter-spaced label.
+    void DrawFactionRegionWatermarks(EconomyWorld econ, float minX, float maxX, float minY, float maxY)
+    {
+        if (econ == null || !_showMapTerritory || econ.Factions.Count == 0 || InSystemLayer || InCombat || _labMode) return;
+        var font = ThemeDB.FallbackFont;
+        foreach (var f in econ.Factions)
+        {
+            double sumX = 0.0, sumY = 0.0;
+            int count = 0;
+            foreach (var sys in econ.Map.Systems)
+            {
+                if (Simulator.GetSystemOwnerFactionId(econ, sys.Id) != f.Id) continue;
+                sumX += sys.X;
+                sumY += sys.Y;
+                count++;
+            }
+            if (count < 2) continue;
+            var centroid = Pos(sumX / count, sumY / count);
+            if (centroid.X < minX || centroid.X > maxX || centroid.Y < minY || centroid.Y > maxY) continue;
+            string? emblemName = SpriteBank.FactionEmblemName(f.Id);
+            if (emblemName != null && SpriteBank.Get(emblemName) is Texture2D emblem)
+                DrawTextureRect(emblem, new Rect2(centroid + new Vector2(-20f, -50f), new Vector2(40f, 40f)), tile: false, modulate: new Color(1f, 1f, 1f, 0.10f));
+            string spaced = SpaceLetters(f.Name.ToUpperInvariant());
+            float textW = font.GetStringSize(spaced, HorizontalAlignment.Left, -1, 18).X;
+            DrawString(font, new Vector2(centroid.X - textW * 0.5f, centroid.Y + 18f), spaced, fontSize: 18, modulate: new Color(FactionColor(econ, f.Id), 0.20f));
+        }
     }
 
     // Visual Slice 34: bottom-left faction territory legend. Pure _Draw,
