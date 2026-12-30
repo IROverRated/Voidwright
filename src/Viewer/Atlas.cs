@@ -2529,16 +2529,35 @@ public partial class Atlas : Node2D
             DrawString(ThemeDB.FallbackFont, dp + new Vector2(-40, -20), autoPilot ? $"AUTO PILOT -> {autoDest.Label}" : $"DEST: {autoDest.Label} (P)" , fontSize: 11, modulate: mint);
         }
 
-        // Real haulers in this system only (Phase 2, presentation only).
+        // Visual Slice 25: real NPC haulers in this system only.
         // Positions come from UpdateHaulerVisuals (local cruise speed,
-        // every frame) — never from tick state.
-        foreach (var h in econ.Haulers.Where(x => haulerVisualPos.ContainsKey(x.Id) && haulerVisualSys.TryGetValue(x.Id, out int vs) && vs == viewSysId))
+        // every frame) — never from tick state. Haulers without a
+        // tracked visual position yet shuttle deterministically between
+        // their contract station and a jump-gate anchor (Time + Id).
+        int haulerDrawn = 0;
+        foreach (var h in econ.Haulers.Where(x => x.CurrentSystemId == viewSysId))
         {
-            if (!haulerVisualPos.TryGetValue(h.Id, out var local)) continue;
+            if (haulerDrawn++ >= 16) break;
+            Vector2 local; Vector2 dir;
+            if (haulerVisualPos.TryGetValue(h.Id, out var tracked) && haulerVisualSys.TryGetValue(h.Id, out int vs) && vs == viewSysId)
+            {
+                local = tracked;
+                dir = haulerVisualDir.TryGetValue(h.Id, out var vdir) && vdir.LengthSquared() > 1e-6f ? vdir : local.Normalized();
+            }
+            else
+            {
+                Vector2 anchorA = HaulerLocalStation(econ, h, viewSysId) is { } hs ? LocalStationPos(econ, hs) : HaulerGateTarget(econ, h, viewSysId);
+                Vector2 anchorB = HaulerGateTarget(econ, h, viewSysId);
+                float phase = (float)((elapsed * 0.045 + h.Id * 0.37) % 2.0);
+                float t = phase < 1.0 ? (float)phase : 2.0f - phase; // ping-pong shuttle
+                local = anchorA.Lerp(anchorB, t);
+                dir = (anchorB - anchorA).Normalized();
+                if (phase >= 1.0) dir = -dir;
+                if (dir.LengthSquared() < 1e-6f) dir = Vector2.Right;
+            }
             Vector2 hp = origin + local * SysScale;
             Color hc = h.OwnerFirmId == p.FirmId ? mint : h.State == HaulerState.Stranded ? coral : h.State == HaulerState.HeadingToDropoff ? emerald : cyan;
-            Vector2 dir = haulerVisualDir.TryGetValue(h.Id, out var vdir) ? vdir : local.Normalized();
-            Texture2D? haulerTex = zoom >= 15f ? SpriteBank.Get("hauler_heavy") : null;
+            Texture2D? haulerTex = SpriteBank.Get("hauler_heavy");
             if (haulerTex != null)
                 SpriteBank.DrawCentered(this, haulerTex, hp, MathF.Atan2(dir.Y, dir.X) + MathF.PI * 0.5f, 36f);
             else
@@ -2546,8 +2565,98 @@ public partial class Atlas : Node2D
                 Vector2[] hull = [hp + dir * 9f, hp - dir * 7f + new Vector2(-dir.Y, dir.X) * 5f, hp - dir * 7f - new Vector2(-dir.Y, dir.X) * 5f];
                 DrawColoredPolygon(hull, hc);
             }
+            // Amber thruster dot behind the stern, flickering with Time.
+            float flicker = 0.7f + 0.3f * MathF.Sin((float)elapsed * 9f + h.Id * 1.7f);
+            DrawCircle(hp - dir * 19f, 2.6f * flicker, new Color(amber, 0.85f));
             DrawArc(hp, 12f, 0, MathF.Tau, 16, new Color(hc, 0.5f), 1.2f, true);
-            if (zoom >= 15f) DrawString(ThemeDB.FallbackFont, hp + new Vector2(10, 4), h.CargoQty > 0 ? $"{h.Name} ({h.CargoQty} {h.CargoKind})" : h.Name, fontSize: 9, modulate: hc);
+            if (zoom >= 15f) DrawString(ThemeDB.FallbackFont, hp + new Vector2(10, 4), h.CargoQty > 0 ? $"{h.Name} ({h.CargoQty} {h.CargoKind})" : h.Name, fontSize: 9, modulate: new Color(hc, 0.75f));
+        }
+
+        // Visual Slice 25: real NPC miners near belt orbital radii,
+        // shuttling toward their target station when hauling ore.
+        OrbitalBody? beltBody = bodies.FirstOrDefault(b => b.Kind == "belt");
+        int minerDrawn = 0;
+        foreach (var miner in econ.Miners.Where(x => x.CurrentSystemId == viewSysId))
+        {
+            if (minerDrawn++ >= 12) break;
+            Vector2 local; Vector2 dir;
+            Station? targetStation = miner.TargetStationId >= 0 ? econ.Stations.FirstOrDefault(s => s.Id == miner.TargetStationId && s.SystemId == viewSysId) : null;
+            if (beltBody != null)
+            {
+                float beltR = MapAu(beltBody.OrbitAu);
+                float beltAng = (float)(sys.Id * 1.7 + beltBody.Index * 2.399963 + elapsed * 0.002 / Math.Pow(Math.Max(0.35, beltBody.OrbitAu), 1.5) + miner.Id * 0.7);
+                Vector2 beltPos = new Vector2(MathF.Cos(beltAng), MathF.Sin(beltAng)) * beltR;
+                if ((miner.State == MinerState.ToStation || miner.State == MinerState.Unloading) && targetStation != null)
+                {
+                    local = beltPos.Lerp(LocalStationPos(econ, targetStation), Math.Clamp((float)miner.LegProgress, 0f, 1f));
+                    dir = (LocalStationPos(econ, targetStation) - beltPos).Normalized();
+                }
+                else
+                {
+                    float wobble = 1f + 0.03f * MathF.Sin((float)elapsed * 0.4f + miner.Id * 2.1f);
+                    local = new Vector2(MathF.Cos(beltAng), MathF.Sin(beltAng)) * beltR * wobble;
+                    dir = new Vector2(-MathF.Sin(beltAng), MathF.Cos(beltAng));
+                }
+            }
+            else if (targetStation != null)
+            {
+                local = LocalStationPos(econ, targetStation);
+                dir = local.Normalized();
+            }
+            else continue;
+            if (dir.LengthSquared() < 1e-6f) dir = Vector2.Right;
+            Vector2 mp = origin + local * SysScale;
+            Texture2D? minerTex = SpriteBank.Get("mining_barge");
+            if (minerTex != null)
+                SpriteBank.DrawCentered(this, minerTex, mp, MathF.Atan2(dir.Y, dir.X) + MathF.PI * 0.5f, 34f);
+            else
+            {
+                Vector2[] hull = [mp + dir * 10f, mp - dir * 8f + new Vector2(-dir.Y, dir.X) * 6f, mp - dir * 8f - new Vector2(-dir.Y, dir.X) * 6f];
+                DrawColoredPolygon(hull, amber);
+            }
+            if (miner.State == MinerState.Loading && beltBody != null)
+            {
+                // Pulsing golden-cyan mining laser from the forward
+                // prongs toward the nearest belt point.
+                float beltAng = (float)(sys.Id * 1.7 + beltBody.Index * 2.399963 + elapsed * 0.002 / Math.Pow(Math.Max(0.35, beltBody.OrbitAu), 1.5) + miner.Id * 0.7 + 0.35f);
+                Vector2 beltTarget = origin + new Vector2(MathF.Cos(beltAng), MathF.Sin(beltAng)) * MapAu(beltBody.OrbitAu) * 0.92f * SysScale;
+                Vector2 perp = new(-dir.Y, dir.X);
+                float pulse = 0.55f + 0.45f * MathF.Sin((float)elapsed * 6f + miner.Id * 1.3f);
+                foreach (float side in new[] { -6f, 6f })
+                {
+                    Vector2 prong = mp + dir * 16f + perp * side;
+                    DrawLine(prong, beltTarget, new Color(1f, 0.85f, 0.35f, 0.35f + 0.4f * pulse), 3f, true);
+                    DrawLine(prong, beltTarget, new Color(0.45f, 0.95f, 1f, 0.45f + 0.45f * pulse), 1.2f, true);
+                }
+                DrawCircle(beltTarget, 3f + 2f * pulse, new Color(1f, 0.85f, 0.35f, 0.8f));
+            }
+            DrawArc(mp, 13f, 0, MathF.Tau, 16, new Color(amber, 0.45f), 1.2f, true);
+            if (zoom >= 15f) DrawString(ThemeDB.FallbackFont, mp + new Vector2(10, 4), miner.Name, fontSize: 9, modulate: new Color(amber, 0.75f));
+        }
+
+        // Visual Slice 25: real faction patrols on wide security orbits.
+        int patrolDrawn = 0;
+        foreach (var patrol in econ.Patrols.Where(x => x.CurrentSystemId == viewSysId))
+        {
+            if (patrolDrawn++ >= 8) break;
+            float orbitR = 3800f + (patrol.Id % 4) * 650f;
+            float pang = (float)(patrol.Id * 2.4 + elapsed * 0.03 * (patrol.FactionId % 2 == 0 ? -1.0 : 1.0));
+            Vector2 local = new Vector2(MathF.Cos(pang), MathF.Sin(pang)) * orbitR;
+            Vector2 dir = new Vector2(-MathF.Sin(pang), MathF.Cos(pang)) * (patrol.FactionId % 2 == 0 ? -1f : 1f);
+            Vector2 fp = origin + local * SysScale;
+            Color fc = patrol.FactionId > 0 ? FactionColor(econ, patrol.FactionId) : cyan;
+            Texture2D? patrolTex = SpriteBank.Get("patrol_frigate");
+            if (patrolTex != null)
+                SpriteBank.DrawCentered(this, patrolTex, fp, MathF.Atan2(dir.Y, dir.X) + MathF.PI * 0.5f, 36f);
+            else
+                DrawCircle(fp, 6f, fc);
+            // Cyan thruster glow behind the stern.
+            float glow = 0.7f + 0.3f * MathF.Sin((float)elapsed * 8f + patrol.Id * 2.3f);
+            DrawCircle(fp - dir * 19f, 4f * glow, new Color(cyan, 0.55f));
+            // Faction IFF bracket.
+            string iff = patrol.FactionId switch { 1 => "CORE", 2 => "RIM", 3 => "GUILD", _ => "" };
+            DrawArc(fp, 22f, 0, MathF.Tau, 24, new Color(fc, 0.65f), 1.4f, true);
+            if (zoom >= 15f && iff.Length > 0) DrawString(ThemeDB.FallbackFont, fp + new Vector2(14, 4), iff, fontSize: 9, modulate: new Color(fc, 0.8f));
         }
 
         // Real delegated fleets in this system only (Phase 2).
