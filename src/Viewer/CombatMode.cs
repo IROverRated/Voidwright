@@ -10,6 +10,7 @@ public partial class Atlas
     const int MaxSparks = 200;
     const int MaxMuzzleFlashes = 64;
     const int MaxFloaters = 48;
+    const int MaxSmoke = 128; // Visual Slice 18: capped hull-damage smoke/ember pool
     float shakeIntensity;
     Vector2 shakeOffset;
     const int TrailPoints = 10;
@@ -20,10 +21,12 @@ public partial class Atlas
     readonly List<SparkFx> fxSparks = new(MaxSparks);
     readonly List<MuzzleFx> fxMuzzles = new(MaxMuzzleFlashes);
     readonly List<FloaterFx> fxFloaters = new(MaxFloaters);
+    readonly List<SmokeFx> fxSmoke = new(MaxSmoke);
     readonly Dictionary<int, ShipFxState> fxShips = new();
 
     struct ExplosionFx { public double X, Y, Age, Life, Radius; }
     struct SparkFx { public double X, Y, Vx, Vy, Age, Life; public Color Color; }
+    struct SmokeFx { public double X, Y, Vx, Vy, Age, Life, Radius; public bool Ember; }
     struct MuzzleFx { public double X, Y, Age, Life; }
     struct FloaterFx { public double X, Y, Age, Life; public string Text; public Color Color; }
     sealed class ShipFxState
@@ -34,6 +37,7 @@ public partial class Atlas
         public double PrevFront, PrevRear;
         public float FrontFlash, RearFlash; // seconds remaining
         public int[] PrevCooldowns = [];
+        public float SmokeTimer; // Visual Slice 18: hull-damage smoke accumulator (seconds)
         public readonly Vector2[] Trail = new Vector2[TrailPoints]; // world coords, oldest at Head
         public int TrailHead, TrailCount;
     }
@@ -48,7 +52,7 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear();
         shakeIntensity = 0f; shakeOffset = Vector2.Zero;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
@@ -76,6 +80,18 @@ public partial class Atlas
                 Color = FxRand() < 0.4 ? new Color(1f, 0.95f, 0.8f) : new Color(1f, 0.55f, 0.2f)
             });
         }
+    }
+
+    // Visual Slice 18: one capped smoke puff or ember from a crippled hull.
+    void SpawnSmoke(double x, double y, double vx, double vy, bool ember)
+    {
+        if (fxSmoke.Count >= MaxSmoke) fxSmoke.RemoveAt(0);
+        fxSmoke.Add(new SmokeFx
+        {
+            X = x, Y = y, Vx = vx, Vy = vy, Age = 0,
+            Life = ember ? 0.5 + FxRand() * 0.4 : 1.2 + FxRand() * 0.8,
+            Radius = ember ? 1.5 : 4.0 + FxRand() * 3.0, Ember = ember
+        });
     }
 
     void SpawnMuzzle(double x, double y)
@@ -128,6 +144,25 @@ public partial class Atlas
             st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
             st.FrontFlash = Math.Max(0f, st.FrontFlash - dt); st.RearFlash = Math.Max(0f, st.RearFlash - dt);
+            // Visual Slice 18: crippled hulls (<50% HP) trail smoke/embers.
+            // Rate rises as hull falls; pool is capped, so this never grows unbounded.
+            if (s.Alive && !s.Retreated && s.Hull.MaxHull > 0 && s.HullHp < s.Hull.MaxHull * 0.50)
+            {
+                double frac = s.HullHp / s.Hull.MaxHull; // 0..0.5
+                st.SmokeTimer += dt;
+                float interval = (float)(0.35 - 0.23 * (0.5 - frac) / 0.5); // 0.35s at 50% -> 0.12s at 0%
+                while (st.SmokeTimer >= interval)
+                {
+                    st.SmokeTimer -= interval;
+                    double a = FxRand() * Math.Tau;
+                    double off = FxRand() * s.Hull.Radius * 0.5;
+                    bool ember = FxRand() < 0.3;
+                    double speed = ember ? 25.0 + FxRand() * 35.0 : 8.0 + FxRand() * 18.0;
+                    SpawnSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
+                        Math.Cos(a) * speed - s.Vx * 0.1, Math.Sin(a) * speed - s.Vy * 0.1, ember);
+                }
+            }
+            else st.SmokeTimer = 0f;
             // Engine trail: push while thrusting, drop oldest otherwise.
             if (s.Thrusting && s.Alive && !s.Retreated)
             {
@@ -139,6 +174,7 @@ public partial class Atlas
         for (int i = fxExplosions.Count - 1; i >= 0; i--) { var e = fxExplosions[i]; e.Age += dt; if (e.Age >= e.Life) fxExplosions.RemoveAt(i); else fxExplosions[i] = e; }
         for (int i = fxSparks.Count - 1; i >= 0; i--) { var p = fxSparks[i]; p.Age += dt; if (p.Age >= p.Life) { fxSparks.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.92; p.Vy *= 0.92; fxSparks[i] = p; }
         for (int i = fxMuzzles.Count - 1; i >= 0; i--) { var m = fxMuzzles[i]; m.Age += dt; if (m.Age >= m.Life) fxMuzzles.RemoveAt(i); else fxMuzzles[i] = m; }
+        for (int i = fxSmoke.Count - 1; i >= 0; i--) { var p = fxSmoke[i]; p.Age += dt; if (p.Age >= p.Life) { fxSmoke.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.98; p.Vy *= 0.98; fxSmoke[i] = p; }
         for (int i = fxFloaters.Count - 1; i >= 0; i--) { var f = fxFloaters[i]; f.Age += dt; if (f.Age >= f.Life) fxFloaters.RemoveAt(i); else fxFloaters[i] = f; }
     }
 
@@ -314,10 +350,16 @@ public partial class Atlas
             }
 
             float halfMax = (float)(s.Hull.MaxShield * 0.5);
+            // Visual Slice 18: hemispheres below 25% of MaxShield flicker fast
+            // (deterministic sine seeded by ship id) so failing shields sputter.
+            double flickT = Time.GetTicksMsec() / 1000.0;
+            float FrontFlicker(double shield) => s.Hull.MaxShield > 0 && shield / s.Hull.MaxShield < 0.25
+                ? 0.45f + 0.55f * (0.5f + 0.5f * MathF.Sin((float)(flickT * 28.0 + s.Id * 2.399)))
+                : 1f;
             if (s.FrontShield > 1f)
-                DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(cyan, 0.15f + 0.65f * (float)(s.FrontShield / halfMax)), 2.0f, true);
+                DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(cyan, (0.15f + 0.65f * (float)(s.FrontShield / halfMax)) * FrontFlicker(s.FrontShield)), 2.0f, true);
             if (s.RearShield > 1f)
-                DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, 0.15f + 0.55f * (float)(s.RearShield / halfMax)), 1.6f, true);
+                DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, (0.15f + 0.55f * (float)(s.RearShield / halfMax)) * FrontFlicker(s.RearShield)), 1.6f, true);
             if (fxShips.TryGetValue(s.Id, out var fxSt))
             {
                 if (fxSt.FrontFlash > 0) DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(0.8f, 0.95f, 1f, fxSt.FrontFlash / 0.2f), 3.5f, true);
@@ -372,11 +414,32 @@ public partial class Atlas
                 DrawPolyline([.. poly, poly[0]], teamCol, 1.6f, true);
             }
 
-            foreach (var t in s.Turrets)
+            // Visual Slice 18: rotating turret barrels (Pilot view only).
+            if (r >= 14f)
             {
-                Vector2 tPos = sp + (fwd * (float)t.Def.LocalX + right * (float)t.Def.LocalY) * combatZoom;
-                Vector2 tDir = new((float)Math.Cos(t.AimAngle), (float)Math.Sin(t.AimAngle));
-                DrawLine(tPos, tPos + tDir * Math.Max(4f, 8f * combatZoom), pale, 1.3f, true);
+                foreach (var t in s.Turrets)
+                {
+                    Vector2 tPos = sp + (fwd * (float)t.Def.LocalX + right * (float)t.Def.LocalY) * combatZoom;
+                    Vector2 tDir = new((float)Math.Cos(t.AimAngle), (float)Math.Sin(t.AimAngle));
+                    // Recoil: max (3px) just after firing (Cooldown == CooldownTicks),
+                    // recovering smoothly to 0 as the cooldown counts down.
+                    float recoilFrac = t.Def.CooldownTicks > 0 ? Math.Clamp((float)t.Cooldown / t.Def.CooldownTicks, 0f, 1f) : 0f;
+                    float recoil = 3f * recoilFrac * recoilFrac; // ease-out recovery
+                    float barrelLen = Math.Max(8f, 14f * combatZoom);
+                    Vector2 basePos = tPos - tDir * recoil;
+                    Vector2 tip = tPos + tDir * Math.Max(2f, barrelLen - recoil);
+                    DrawCircle(tPos, 3.5f, new Color(0.35f, 0.38f, 0.42f)); // gunmetal base
+                    DrawArc(tPos, 3.5f, 0, MathF.Tau, 12, new Color(0.6f, 0.64f, 0.68f), 1f, true);
+                    DrawLine(basePos, tip, pale, 1.6f, true);
+                    Color accent = t.Def.DamageType switch
+                    {
+                        DamageType.Kinetic => new Color(1f, 0.85f, 0.3f),       // gold
+                        DamageType.HighExplosive => new Color(1f, 0.35f, 0.15f), // orange-red
+                        DamageType.Fragmentation => new Color(1f, 0.7f, 0.25f),  // amber
+                        _ => cyan,                                                // Energy
+                    };
+                    DrawCircle(tip, 2f, accent); // 2px tip accent
+                }
             }
 
             float hpFrac = (float)(s.HullHp / s.Hull.MaxHull);
@@ -425,6 +488,14 @@ public partial class Atlas
         {
             float t = (float)(m.Age / m.Life);
             DrawCircle(CombatToScreen(m.X, m.Y), 5f, new Color(1f, 0.95f, 0.7f, (1f - t) * 0.95f));
+        }
+        // Visual Slice 18: hull-damage smoke (expanding, fading) and embers.
+        foreach (var p in fxSmoke)
+        {
+            float t = (float)(p.Age / p.Life);
+            var pp = CombatToScreen(p.X, p.Y);
+            if (p.Ember) DrawCircle(pp, (float)p.Radius, new Color(1f, 0.55f, 0.15f, (1f - t) * 0.95f));
+            else DrawCircle(pp, (float)p.Radius * (1f + t * 2.2f) * combatZoom, new Color(0.12f, 0.12f, 0.14f, (1f - t) * 0.35f));
         }
 
         DrawFloaters();
