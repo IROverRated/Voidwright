@@ -78,6 +78,15 @@ public partial class Atlas : Node2D
     float jumpRemaining; // charge / vulnerable window
     float jumpTransitRemaining; // in-lane traversal after charging
     bool jumpTransiting;
+    // Hyperspace arrival presentation (Visual Slice 21). Set only on a
+    // successful CompleteJump; decayed in _Process, drawn in _Draw.
+    float _warpFlashTimer; // 0.45s cyan-white flash on emergence
+    float _arrivalBannerTimer; // 3.0s system-arrival banner
+    int _arrivalSystemId = -1;
+    string _arrivalTitle = ""; // spaced "ENTERING <SYSTEM NAME>"
+    string _arrivalSubtitle = ""; // faction name or UNCLAIMED FRONTIER
+    string _arrivalEventTag = ""; // active galaxy event tag, or ""
+    string? _arrivalEmblemName; // SpriteBank emblem key, or null
     // Presentation-only hauler positions (world units), integrated at
     // local cruise speed every frame — never derived from tick state.
     readonly Dictionary<int, Vector2> haulerVisualPos = new();
@@ -995,6 +1004,18 @@ public partial class Atlas : Node2D
         campaign.LastStatus = msg;
         if (ok)
         {
+            _warpFlashTimer = 0.45f;
+            _arrivalBannerTimer = 3.0f;
+            _arrivalSystemId = targetSys;
+            var arrivalSys = econ.Map.Systems[targetSys];
+            string arrivalName = string.IsNullOrEmpty(arrivalSys.Name) ? $"VW-{arrivalSys.Id:D5}" : arrivalSys.Name;
+            _arrivalTitle = SpaceLetters($"ENTERING {arrivalName.ToUpperInvariant()}");
+            int ownerId = Simulator.GetSystemOwnerFactionId(econ, targetSys);
+            var ownerFaction = ownerId > 0 ? econ.Factions.FirstOrDefault(f => f.Id == ownerId) : null;
+            _arrivalSubtitle = ownerFaction != null ? ownerFaction.Name.ToUpperInvariant() : "UNCLAIMED FRONTIER";
+            _arrivalEmblemName = ownerFaction != null ? SpriteBank.FactionEmblemName(ownerId) : null;
+            var arrivalEvent = econ.ActiveGalaxyEvents.FirstOrDefault(ev => ev.SystemId == targetSys && ev.IsActiveAt(econ.Tick));
+            _arrivalEventTag = arrivalEvent != null ? $"EVENT: {arrivalEvent.Kind.ToUpperInvariant()}" : "";
             inspectedSystemId = targetSys;
             focusedSystemId = targetSys;
             // Arrive just inside the paired gate, facing the star.
@@ -1031,6 +1052,13 @@ public partial class Atlas : Node2D
             return;
         }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
+
+        if (_warpFlashTimer > 0f || _arrivalBannerTimer > 0f)
+        {
+            _warpFlashTimer = Math.Max(0f, _warpFlashTimer - (float)delta);
+            _arrivalBannerTimer = Math.Max(0f, _arrivalBannerTimer - (float)delta);
+            QueueRedraw();
+        }
 
         if (InCombat)
         {
@@ -1776,16 +1804,78 @@ public partial class Atlas : Node2D
         {
             combatWorld = campaign.ActiveEncounter;
             DrawCombat();
-            return;
         }
-
-        if (InSystemLayer)
+        else if (InSystemLayer)
         {
             DrawSystemPilotLayer();
-            return;
         }
+        else
+        {
+            DrawGalacticLayer();
+        }
+        DrawArrivalOverlay();
+    }
 
-        DrawGalacticLayer();
+    // Inserts a space between every character ("ENTERING" -> "E N T E R I N G").
+    static string SpaceLetters(string text)
+    {
+        var sb = new StringBuilder(text.Length * 2);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (i > 0) sb.Append(' ');
+            sb.Append(text[i]);
+        }
+        return sb.ToString();
+    }
+
+    // Screen-space warp flash + arrival banner. No Controls are created;
+    // all drawing uses cached banner strings and SpriteBank's cache.
+    void DrawArrivalOverlay()
+    {
+        if (_warpFlashTimer > 0f)
+        {
+            float t = Math.Clamp(_warpFlashTimer / 0.45f, 0f, 1f);
+            float intensity = t * t; // quadratic fade
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.75f, 0.97f, 1f, 0.55f * intensity));
+            Vector2 centre = Size * 0.5f;
+            float maxR = Math.Max(Size.X, Size.Y) * 0.75f;
+            DrawCircle(centre, maxR, new Color(0.75f, 0.97f, 1f, 0.22f * intensity));
+            DrawCircle(centre, maxR * 0.55f, new Color(0.85f, 0.99f, 1f, 0.30f * intensity));
+            DrawCircle(centre, maxR * 0.28f, new Color(1f, 1f, 1f, 0.38f * intensity));
+        }
+        if (_arrivalBannerTimer <= 0f || _arrivalSystemId < 0) return;
+        float elapsed = 3.0f - _arrivalBannerTimer;
+        float alpha = Math.Clamp(elapsed / 0.3f, 0f, 1f); // fade-in, first 0.3s
+        if (_arrivalBannerTimer < 0.7f) alpha *= Math.Clamp(_arrivalBannerTimer / 0.7f, 0f, 1f); // fade-out, last 0.7s
+        if (alpha <= 0f) return;
+        var font = ThemeDB.FallbackFont;
+        float y = 115f;
+        float halfW = Math.Min(Size.X * 0.42f, 420f);
+        float cx = Size.X * 0.5f;
+        Color rule = new(cyan, 0.55f * alpha);
+        DrawLine(new Vector2(cx - halfW, y - 14f), new Vector2(cx + halfW, y - 14f), rule, 1f, true);
+        DrawLine(new Vector2(cx - halfW, y + 30f), new Vector2(cx + halfW, y + 30f), rule, 1f, true);
+        float titleW = font.GetStringSize(_arrivalTitle, HorizontalAlignment.Left, -1, 22).X;
+        DrawString(font, new Vector2(cx - titleW * 0.5f, y + 8f), _arrivalTitle, fontSize: 22, modulate: new Color(0.92f, 0.99f, 1f, alpha));
+        // Subtitle row: 20x20 faction emblem + sovereignty name (+ event tag).
+        float subY = y + 26f;
+        float subW = font.GetStringSize(_arrivalSubtitle, HorizontalAlignment.Left, -1, 12).X;
+        float eventW = _arrivalEventTag.Length > 0 ? font.GetStringSize(_arrivalEventTag, HorizontalAlignment.Left, -1, 12).X + 14f : 0f;
+        float rowW = ( _arrivalEmblemName != null ? 28f : 0f) + subW + eventW;
+        float x = cx - rowW * 0.5f;
+        if (_arrivalEmblemName != null)
+        {
+            var emblem = SpriteBank.Get(_arrivalEmblemName);
+            if (emblem != null) DrawTextureRect(emblem, new Rect2(x, subY - 12f, 20f, 20f), tile: false);
+            x += 28f;
+        }
+        DrawString(font, new Vector2(x, subY), _arrivalSubtitle, fontSize: 12, modulate: new Color(pale, alpha));
+        x += subW;
+        if (eventW > 0f)
+        {
+            x += 14f;
+            DrawString(font, new Vector2(x, subY), _arrivalEventTag, fontSize: 12, modulate: new Color("ffd166", alpha));
+        }
     }
 
     void DrawGalacticLayer()
