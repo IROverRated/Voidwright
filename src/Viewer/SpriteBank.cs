@@ -99,6 +99,38 @@ public static class SpriteBank
     public static void AddCommodityIcon(Control parent, Commodity c, float size) =>
         AddIcon(parent, CommodityIconName(c), (int)Math.Round(size));
 
+    public static string? FactionPortraitName(int factionId) => factionId switch
+    {
+        1 => "portrait_core",
+        2 => "portrait_rim",
+        3 => "portrait_guild",
+        _ => null,
+    };
+
+    /// <summary>Adds a framed <paramref name="size"/>×<paramref name="size"/>
+    /// portrait for <paramref name="spriteName"/> to <paramref name="parent"/>
+    /// immediately. No-op when the name is null or the texture is unavailable.</summary>
+    public static void AddFramedPortrait(Control parent, string? spriteName, int size)
+    {
+        if (spriteName == null) return;
+        var tex = Get(spriteName);
+        if (tex == null) return;
+        var frame = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(size + 4, size + 4),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        };
+        frame.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderAccent, 1, 4, 2, 2));
+        frame.AddChild(new TextureRect
+        {
+            Texture = tex,
+            CustomMinimumSize = new Vector2(size, size),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+        });
+        parent.AddChild(frame);
+    }
+
     public static string? FactionEmblemName(int factionId) => factionId switch
     {
         1 => "faction_core",
@@ -114,6 +146,7 @@ public static class SpriteBank
         "raider_corvette" => "raider_corvette",
         "interceptor" => "interceptor",
         "cruiser_heavy" => "cruiser_heavy",
+        "destroyer_lancer" => "destroyer_lancer",
         _ => "patrol_frigate",
     };
 

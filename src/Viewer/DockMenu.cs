@@ -20,7 +20,7 @@ public sealed partial class DockMenu : PanelContainer
     static readonly Color Primary = new("e5efff");
 
     static readonly string[] TabNames = { "Market", "Refit", "Shipyard", "Modules", "Faction Desk" };
-    static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "cruiser_heavy" };
+    static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "cruiser_heavy", "destroyer_lancer" };
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
@@ -495,6 +495,7 @@ public sealed partial class DockMenu : PanelContainer
         var head = new HBoxContainer();
         head.AddThemeConstantOverride("separation", 6);
         AddFactionEmblem(head, factionId);
+        SpriteBank.AddFramedPortrait(head, SpriteBank.FactionPortraitName(factionId), 72);
         head.AddChild(MakeLabel(faction != null ? $"{faction.Name}  [{faction.Code}]" : $"Independent / Firm {owner.Id} ({owner.Name})", Primary, 12));
         card.AddChild(head);
         if (faction != null)

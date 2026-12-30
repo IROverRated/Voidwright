@@ -236,6 +236,7 @@ public sealed partial class IntelMenu : PanelContainer
             var head = new HBoxContainer();
             head.AddThemeConstantOverride("separation", 6);
             AddFactionEmblem(head, f.Id);
+            SpriteBank.AddFramedPortrait(head, SpriteBank.FactionPortraitName(f.Id), 44);
             head.AddChild(new ColorRect { Color = FactionColor(f.Id, f.Code), CustomMinimumSize = new Vector2(10, 10), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
             head.AddChild(MakeLabel($"{f.Name}  [{f.Code}]", Primary, 13));
             if (world.Player != null && world.Player.CommissionFactionId == f.Id)

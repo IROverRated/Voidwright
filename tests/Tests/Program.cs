@@ -897,6 +897,19 @@ Test("Visual Slice 2 HeavyCruiser resolves in HullCatalog and spawns cleanly",()
     Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==480 && ship.Armor==260 && ship.FrontShield+ship.RearShield==320,"HeavyCruiser spawns cleanly");
 });
 
+Test("Visual Slice 45 LancerDestroyer resolves in HullCatalog and spawns cleanly",()=>{
+    var def=HullCatalog.Get("destroyer_lancer");
+    Assert(ReferenceEquals(def,HullCatalog.LancerDestroyer),"HullCatalog resolves destroyer_lancer");
+    Assert(def.Id=="destroyer_lancer" && def.DisplayName=="Lancer Strike Destroyer" && def.Role=="destroyer","LancerDestroyer identity");
+    Assert(def.Radius==22 && def.MaxSpeed==130 && def.Accel==135 && def.TurnRate==1.9,"LancerDestroyer mobility");
+    Assert(def.MaxShield==210 && def.MaxArmor==165 && def.MaxHull==310 && def.MaxFlux==320 && def.FluxDissipation==40 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==5.5,"LancerDestroyer defenses/flux");
+    Assert(def.ShipSystem==ShipSystemKind.BurnDrive,"LancerDestroyer BurnDrive");
+    Assert(def.Hardpoints.Count(h=>h.DamageType==DamageType.Kinetic)==2 && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"LancerDestroyer hardpoints");
+    var w=new CombatWorld{ ScenarioName="lancer-destroyer", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"Lancer",0,"destroyer_lancer",0,0,0,FleetOrder.Hold);
+    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==310 && ship.Armor==165 && ship.FrontShield+ship.RearShield==210,"LancerDestroyer spawns cleanly");
+});
+
 Test("Slice 15 BurnDrive boosts thrust and FortressShield halves hard flux from shield hits",()=>{
     CombatWorld Mk(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,isPlayer:true); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"BurnDrive activates"); CombatEngine.Step(w,new PlayerFlightInput(Thrust:true,Brake:false,TurnLeft:false,TurnRight:false,Fire:false)); return w; }
     var plain=Mk(false); var burned=Mk(true);

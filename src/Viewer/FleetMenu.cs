@@ -271,7 +271,15 @@ public sealed partial class FleetMenu : PanelContainer
         AddSection("CAPTAIN", Cyan);
         var cap = new VBoxContainer();
         cap.AddThemeConstantOverride("separation", 3);
-        cap.AddChild(MakeLabel($"Combat XP: {p.CombatXp}   ·   Unspent skill points: {p.UnspentSkillPoints}   ·   Total earned: {p.TotalSkillPointsEarned}", Primary, 12));
+        var capHead = new HBoxContainer();
+        capHead.AddThemeConstantOverride("separation", 8);
+        SpriteBank.AddFramedPortrait(capHead, "portrait_captain", 76);
+        var capInfo = new VBoxContainer();
+        capInfo.AddThemeConstantOverride("separation", 2);
+        capInfo.AddChild(MakeLabel("Captain", Cyan, 13));
+        capInfo.AddChild(MakeLabel($"Combat XP: {p.CombatXp}   ·   Unspent skill points: {p.UnspentSkillPoints}   ·   Total earned: {p.TotalSkillPointsEarned}", Primary, 12));
+        capHead.AddChild(capInfo);
+        cap.AddChild(capHead);
         AddCard(cap);
 
         AddSection("SKILLS", Violet);

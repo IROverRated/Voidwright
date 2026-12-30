@@ -169,6 +169,33 @@ public static class HullCatalog
         ],
         ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0);
 
+    public static readonly HullDef LancerDestroyer = new(
+        Id: "destroyer_lancer",
+        DisplayName: "Lancer Strike Destroyer",
+        Role: "destroyer",
+        Radius: 22,
+        MaxSpeed: 130,
+        Accel: 135,
+        TurnRate: 1.9,
+        MaxShield: 210,
+        ShieldRechargePerTick: 0.8,
+        MaxArmor: 165,
+        MaxHull: 310,
+        MaxHeat: 120,
+        HeatDissipationPerTick: 1.2,
+        MaxFlux: 320,
+        FluxDissipation: 40,
+        ShieldEfficiency: 0.95,
+        ShieldUpkeep: 5.5,
+        Hardpoints:
+        [
+            new("Port Railgun", 14, -8, 0, 0.45, "ballistic", 34, 540, 720, 16, 12, DamageType.Kinetic),
+            new("Starboard Railgun", 14, 8, 0, 0.45, "ballistic", 34, 540, 720, 16, 12, DamageType.Kinetic),
+            new("HE Missile Launcher", 2, 12, 0, 1.1, "missile", 44, 600, 300, 44, 13, DamageType.HighExplosive),
+            new("Point-Defense Turret", -8, 0, Math.PI, Math.PI, "pd", 13, 250, 920, 6, 3, DamageType.Fragmentation)
+        ],
+        ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0);
+
     public static HullDef Get(string id) => id switch
     {
         "interceptor" => Interceptor,
@@ -176,6 +203,7 @@ public static class HullCatalog
         "kestrel_freighter" => KestrelFreighter,
         "raider_corvette" => RaiderCorvette,
         "cruiser_heavy" => HeavyCruiser,
+        "destroyer_lancer" => LancerDestroyer,
         _ => throw new ArgumentException($"Unknown hull '{id}'.")
     };
 }
