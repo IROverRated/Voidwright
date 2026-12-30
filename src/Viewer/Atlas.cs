@@ -1542,7 +1542,11 @@ public partial class Atlas : Node2D
     void UpdateMapLayerBarVisibility()
     {
         bool anyModal = (intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false);
-        if (mapLayerBar != null) mapLayerBar.Visible = campaign != null && !InCombat && !InSystemLayer && !anyModal;
+        if (mapLayerBar != null)
+        {
+            LayoutMapLayerBar();
+            mapLayerBar.Visible = campaign != null && !InCombat && !InSystemLayer && !anyModal;
+        }
     }
 
     void CloseOtherMenus(PanelContainer? except)
@@ -1687,6 +1691,7 @@ public partial class Atlas : Node2D
         }
         else if (e is InputEventMouseButton b)
         {
+            if ((intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false)) return;
             if (b.Position.X < LeftWidth || b.Position.X > Size.X - ActiveRightWidth) return;
             if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
