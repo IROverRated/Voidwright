@@ -505,6 +505,7 @@ public partial class Atlas
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         if (player != null) DrawShipStatusConsole(player);
         DrawFriendlyFleetRoster(this, w, Size);
+        DrawTargetInfoConsole(this, w, Size);
         DrawRadarMinimap(w);
         DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
             "WASD fly  ·  E/Shift fire  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",

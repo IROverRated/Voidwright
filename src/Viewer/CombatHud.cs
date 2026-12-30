@@ -81,6 +81,90 @@ public partial class Atlas
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
     }
 
+    // Visual Slice 22: top-right target info console for the nearest hostile.
+    void DrawTargetBar(CanvasItem canvas, Vector2 pos, float width, float frac, Color fill, string label, string readout)
+    {
+        var font = ThemeDB.FallbackFont;
+        canvas.DrawString(font, pos, label, fontSize: 10, modulate: dim);
+        float barX = pos.X + 52f;
+        float barW = width - 52f - 58f;
+        Vector2 barPos = new(barX, pos.Y - 3f);
+        canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        if (barW > 0 && frac > 0) canvas.DrawRect(new Rect2(barPos, new Vector2(barW * Math.Clamp(frac, 0f, 1f), 6f)), fill);
+        canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), HudBorder, filled: false, width: 1f);
+        canvas.DrawString(font, new Vector2(barX + barW + 6f, pos.Y), readout, fontSize: 10, modulate: pale);
+    }
+
+    void DrawTargetInfoConsole(CanvasItem canvas, CombatWorld world, Vector2 viewSize)
+    {
+        var player = world.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        CombatShip? target = null;
+        double best = double.MaxValue;
+        foreach (var s in world.Ships)
+        {
+            if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
+            double dx = s.X - player.X, dy = s.Y - player.Y;
+            double d = Math.Sqrt(dx * dx + dy * dy);
+            if (d < best) { best = d; target = s; }
+        }
+        if (target == null) return;
+        const float panelW = 240f, panelH = 126f;
+        var origin = new Vector2(viewSize.X - ActiveRightWidth - panelW - 16f, 16f);
+        var rect = new Rect2(origin, new Vector2(panelW, panelH));
+        canvas.DrawRect(rect, HudPanelBg);
+        canvas.DrawRect(rect, coral, filled: false, width: 1f);
+        var font = ThemeDB.FallbackFont;
+        var thumb = new Rect2(origin + new Vector2(8f, 8f), new Vector2(32f, 32f));
+        canvas.DrawRect(thumb, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        canvas.DrawRect(thumb, coral, filled: false, width: 1f);
+        if (SpriteBank.Get(SpriteBank.HullSpriteName(target.Hull.Id)) is Texture2D tex)
+            SpriteBank.DrawCentered(canvas, tex, thumb.GetCenter(), 0f, 32f);
+        canvas.DrawString(font, origin + new Vector2(48f, 20f), target.Name, fontSize: 12, modulate: pale);
+        canvas.DrawString(font, origin + new Vector2(48f, 34f), target.Hull.DisplayName, fontSize: 10, modulate: dim);
+        string distText = $"{best:0}u";
+        float distW = font.GetStringSize(distText, HorizontalAlignment.Left, -1, 10).X;
+        canvas.DrawString(font, origin + new Vector2(panelW - distW - 8f, 20f), distText, fontSize: 10, modulate: coral);
+        float y = origin.Y + 54f;
+        double shieldFrac = target.Hull.MaxShield > 0 ? Math.Clamp((target.FrontShield + target.RearShield) / target.Hull.MaxShield, 0.0, 1.0) : 0.0;
+        DrawTargetBar(canvas, new Vector2(origin.X + 10f, y), panelW - 20f, (float)shieldFrac, new Color(0.36f, 0.78f, 1f), "SHIELD", $"{target.FrontShield + target.RearShield:0}/{target.Hull.MaxShield:0}");
+        y += 14f;
+        double armorFrac = target.Hull.MaxArmor > 0 ? Math.Clamp(target.Armor / target.Hull.MaxArmor, 0.0, 1.0) : 0.0;
+        DrawTargetBar(canvas, new Vector2(origin.X + 10f, y), panelW - 20f, (float)armorFrac, new Color(1f, 0.78f, 0.25f), "ARMOR", $"{target.Armor:0}/{target.Hull.MaxArmor:0}");
+        y += 14f;
+        double hullFrac = target.Hull.MaxHull > 0 ? Math.Clamp(target.HullHp / target.Hull.MaxHull, 0.0, 1.0) : 0.0;
+        Color hullCol = hullFrac > 0.60 ? emerald : hullFrac >= 0.30 ? amber : coral;
+        DrawTargetBar(canvas, new Vector2(origin.X + 10f, y), panelW - 20f, (float)hullFrac, hullCol, "HULL", $"{target.HullHp:0}/{target.Hull.MaxHull:0}");
+        y += 14f;
+        float barX = origin.X + 62f, barW = panelW - 20f - 52f - 58f;
+        canvas.DrawString(font, new Vector2(origin.X + 10f, y), "FLUX", fontSize: 10, modulate: dim);
+        var barPos = new Vector2(barX, y - 3f);
+        canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        if (target.Hull.MaxFlux > 0)
+        {
+            float hardFrac = (float)Math.Clamp(target.HardFlux / target.Hull.MaxFlux, 0.0, 1.0);
+            float softFrac = (float)Math.Clamp(target.SoftFlux / target.Hull.MaxFlux, 0.0, 1.0);
+            if (hardFrac > 0) canvas.DrawRect(new Rect2(barPos, new Vector2(barW * hardFrac, 6f)), new Color(1f, 0.45f, 0.2f));
+            if (softFrac > 0) canvas.DrawRect(new Rect2(barPos + new Vector2(barW * hardFrac, 0), new Vector2(barW * softFrac, 6f)), cyan);
+        }
+        canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), HudBorder, filled: false, width: 1f);
+        canvas.DrawString(font, new Vector2(barX + barW + 6f, y), $"{target.TotalFlux:0}/{target.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
+        string sysText = target.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE" : target.IsSystemActive ? $"SYS: {target.Hull.ShipSystem}  ACTIVE" : $"SYS: {target.Hull.ShipSystem}";
+        canvas.DrawString(font, origin + new Vector2(10f, origin.Y + panelH - 8f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
+        if (target.IsOverloaded)
+        {
+            string badge = "OVERLOADED";
+            float bw = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 10).X;
+            canvas.DrawString(font, origin + new Vector2(panelW - bw - 10f, origin.Y + panelH - 8f), badge, fontSize: 10, modulate: coral);
+        }
+        else if (target.Venting)
+        {
+            string badge = "VENTING";
+            float bw = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 10).X;
+            canvas.DrawString(font, origin + new Vector2(panelW - bw - 10f, origin.Y + panelH - 8f), badge, fontSize: 10, modulate: cyan);
+        }
+    }
+
     // Visual Slice 19: friendly fleet roster, stacked above the Ship Status Console.
     void DrawFriendlyFleetRoster(CanvasItem canvas, CombatWorld world, Vector2 viewSize)
     {
