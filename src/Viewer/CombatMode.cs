@@ -284,6 +284,47 @@ public partial class Atlas
         string label = $"{best:0}u";
         float lw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 11).X;
         DrawString(font, c + new Vector2(-lw / 2f, half + 16f), label, fontSize: 11, modulate: col);
+
+        // Visual Slice 44: target lead indicator pip. Intercept time from
+        // the player's fastest non-PD turret (fallback 550.0), clamped.
+        double primaryProjSpeed = 0.0; // fastest non-PD speed, else 550.0 fallback
+        foreach (var t in player.Turrets)
+            if (t.Def.WeaponKind != "pd")
+                primaryProjSpeed = Math.Max(primaryProjSpeed, t.Def.ProjectileSpeed);
+        if (primaryProjSpeed <= 0.0) primaryProjSpeed = 550.0;
+        double tLead = Math.Clamp(best / primaryProjSpeed, 0.0, 2.5);
+        double leadX = target.X + target.Vx * tLead;
+        double leadY = target.Y + target.Vy * tLead;
+        var lead = CombatToScreen(leadX, leadY);
+        if (lead.DistanceTo(c) >= 4f)
+        {
+            // Faint dotted lead line: short dashes along target -> lead.
+            var dashCol = new Color(0.55f, 0.85f, 0.95f, 0.35f);
+            float total = lead.DistanceTo(c);
+            for (float d = 0f; d < total; d += 7f)
+                DrawLine(c + (lead - c) * (d / total), c + (lead - c) * (Math.Min(d + 3f, total) / total), dashCol, 1.2f, true);
+            // Crisp hollow cyan-gold diamond pip at the predicted intercept.
+            float hs = 7f;
+            var diamond = new Vector2[] { lead + new Vector2(0, -hs), lead + new Vector2(hs, 0), lead + new Vector2(0, hs), lead + new Vector2(-hs, 0), lead + new Vector2(0, -hs) };
+            DrawPolyline(diamond, new Color(0.36f, 0.78f, 1f, 0.95f), 1.6f, true);
+            float is_ = 3.5f;
+            var inner = new Vector2[] { lead + new Vector2(0, -is_), lead + new Vector2(is_, 0), lead + new Vector2(0, is_), lead + new Vector2(-is_, 0), lead + new Vector2(0, -is_) };
+            DrawPolyline(inner, new Color(1f, 0.8f, 0.3f, 0.95f), 1.2f, true);
+        }
+    }
+
+    // Visual Slice 44: subtle forward bore-sight from the player flagship's
+    // prow (Pilot view only, alpha 0.10, ~120px).
+    void DrawPlayerForwardBoresight(CombatWorld w)
+    {
+        if (combatZoom < 0.70f) return;
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        var sp = CombatToScreen(player.X, player.Y);
+        var fwd = new Vector2((float)Math.Cos(player.Angle), (float)Math.Sin(player.Angle));
+        float r = (float)player.Hull.Radius * combatZoom;
+        var prow = sp + fwd * (r * 1.25f);
+        DrawLine(prow, prow + fwd * 120f, new Color(cyan, 0.10f), 1.2f, true);
     }
 
     string CombatViewTier => combatZoom >= 0.70f ? "PILOT" : combatZoom >= 0.28f ? "TACTICAL" : "FLEET";
@@ -382,6 +423,7 @@ public partial class Atlas
 
         DrawFleetOrderVectors(w);
         DrawPlayerWeaponRangeRings(w);
+        DrawPlayerForwardBoresight(w);
 
         bool fleetSymbols = combatZoom < 0.28f;
         bool tacticalCues = combatZoom < 0.70f;
