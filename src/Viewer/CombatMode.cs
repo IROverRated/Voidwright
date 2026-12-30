@@ -255,6 +255,68 @@ public partial class Atlas
 
     string CombatViewTier => combatZoom >= 0.70f ? "PILOT" : combatZoom >= 0.28f ? "TACTICAL" : "FLEET";
 
+    // Visual Slice 26: live fleet order vectors. Shown in Tactical/Fleet
+    // view (zoom < 0.70) or whenever tactical pause is engaged.
+    void DrawFleetOrderVectors(CombatWorld w)
+    {
+        if (combatZoom >= 0.70f && !_combatPaused) return;
+        foreach (var s in w.Ships)
+        {
+            if (s.Team != 0 || s.IsPlayerControlled || !s.Alive || s.Retreated) continue;
+            var from = CombatToScreen(s.X, s.Y);
+            switch (s.Order)
+            {
+                case FleetOrder.Escort:
+                {
+                    var target = s.EscortTargetId is int id ? w.Ships.FirstOrDefault(t => t.Id == id && t.Alive && !t.Retreated) : null;
+                    if (target == null) break;
+                    var to = CombatToScreen(target.X, target.Y);
+                    DrawLine(from, to, new Color(cyan, 0.55f), 1.4f, true);
+                    DrawCircle(to, 4f, new Color(cyan, 0.7f));
+                    break;
+                }
+                case FleetOrder.Attack:
+                case FleetOrder.Flank:
+                case FleetOrder.Intercept:
+                {
+                    var target = CombatEngine.PickTarget(w, s);
+                    if (target == null) break;
+                    var to = CombatToScreen(target.X, target.Y);
+                    DrawLine(from, to, new Color(coral, 0.45f), 1.4f, true);
+                    DrawCircle(to, 4f, new Color(coral, 0.6f));
+                    break;
+                }
+                case FleetOrder.Retreat:
+                {
+                    double len = Math.Sqrt(s.X * s.X + s.Y * s.Y);
+                    if (len < 1e-6) break;
+                    var to = CombatToScreen(s.X + s.X / len * 200.0, s.Y + s.Y / len * 200.0);
+                    DrawLine(from, to, new Color(amber, 0.6f), 1.4f, true);
+                    DrawCircle(to, 4f, new Color(amber, 0.7f));
+                    break;
+                }
+            }
+        }
+    }
+
+    // Visual Slice 26: Pilot-view weapon range rings around the player ship.
+    void DrawPlayerWeaponRangeRings(CombatWorld w)
+    {
+        if (combatZoom < 0.70f) return;
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null || player.Turrets.Length == 0) return;
+        double maxRange = 0, pdRange = 0;
+        foreach (var t in player.Turrets)
+        {
+            maxRange = Math.Max(maxRange, t.Def.Range);
+            if (t.Def.WeaponKind == "pd" && (pdRange == 0 || t.Def.Range < pdRange)) pdRange = t.Def.Range;
+        }
+        if (pdRange == 0) foreach (var t in player.Turrets) pdRange = pdRange == 0 ? t.Def.Range : Math.Min(pdRange, t.Def.Range);
+        var c = CombatToScreen(player.X, player.Y);
+        if (maxRange > 0) DrawArc(c, (float)maxRange * combatZoom, 0, MathF.Tau, 64, new Color(cyan, 0.10f), 1.2f, true);
+        if (pdRange > 0 && pdRange < maxRange) DrawArc(c, (float)pdRange * combatZoom, 0, MathF.Tau, 48, new Color(amber, 0.10f), 1.2f, true);
+    }
+
     Vector2 CombatToScreen(double wx, double wy) =>
         Center + shakeOffset + (new Vector2((float)wx, (float)wy) - combatCamPos) * combatZoom;
 
@@ -263,7 +325,7 @@ public partial class Atlas
         if (combatWorld == null) return;
         var w = combatWorld;
         ulong now = Time.GetTicksMsec();
-        float fxDt = fxLastMsec == 0 ? 0.016f : Math.Clamp((float)(now - fxLastMsec) / 1000f, 0.001f, 0.1f);
+        float fxDt = _combatPaused ? 0f : fxLastMsec == 0 ? 0.016f : Math.Clamp((float)(now - fxLastMsec) / 1000f, 0.001f, 0.1f);
         fxLastMsec = now;
         UpdateCombatFx(w, fxDt);
 
@@ -284,6 +346,9 @@ public partial class Atlas
 
         DrawArc(CombatToScreen(0, 0), (float)w.BoundaryRadius * combatZoom, 0, MathF.Tau, 72,
             w.Mode == CombatMode.Arena ? new Color(coral, 0.45f) : new Color(cyan, 0.25f), 1.6f, true);
+
+        DrawFleetOrderVectors(w);
+        DrawPlayerWeaponRangeRings(w);
 
         bool fleetSymbols = combatZoom < 0.28f;
         bool tacticalCues = combatZoom < 0.70f;
@@ -501,6 +566,7 @@ public partial class Atlas
         DrawFloaters();
         DrawTargetLockReticle(w);
         DrawBattleHeader(w);
+        DrawTacticalPausePill();
         DrawBattleConcludedBanner(w);
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         if (player != null) DrawShipStatusConsole(player);

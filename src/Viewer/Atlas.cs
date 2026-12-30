@@ -154,6 +154,7 @@ public partial class Atlas : Node2D
     float combatZoom = 0.85f;
     bool combatShieldKeyPrev;
     bool combatSystemKeyPrev;
+    bool _combatPaused; // Visual Slice 26: tactical pause freezes CombatEngine.Step only.
 
     bool InCombat => campaign?.ActiveEncounter != null;
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
@@ -738,6 +739,16 @@ public partial class Atlas : Node2D
         if (playBtn != null) playBtn.Text = simRunning ? "Pause" : "Play";
     }
 
+    // Visual Slice 26: tactical pause freezes only CombatEngine.Step;
+    // camera zoom/pan and [1]-[5] fleet orders keep working while paused.
+    void ToggleCombatPause()
+    {
+        if (!InCombat) return;
+        _combatPaused = !_combatPaused;
+        if (_combatPaused) combatAccum = 0f;
+        QueueRedraw();
+    }
+
     void TriggerBlockade()
     {
         if (campaign == null) return;
@@ -766,6 +777,7 @@ public partial class Atlas : Node2D
         CampaignEngine.StartEncounter(campaign, "Sector raider distress call", raiderCount: 3);
         combatZoom = 0.85f;
         combatFollowPlayer = true;
+        _combatPaused = false;
         RefreshUi();
         QueueRedraw();
     }
@@ -1073,7 +1085,7 @@ public partial class Atlas : Node2D
         if (InCombat)
         {
             var battle = campaign.ActiveEncounter!;
-            if (simRunning)
+            if (simRunning && !_combatPaused)
             {
                 bool shieldKey = Input.IsKeyPressed(Key.X);
                 bool systemKey = Input.IsKeyPressed(Key.F);
@@ -1523,7 +1535,7 @@ public partial class Atlas : Node2D
             }
             if (e is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
                 combatZoom = Math.Clamp(combatZoom * (mb.ButtonIndex == MouseButton.WheelUp ? 1.18f : 1 / 1.18f), 0.14f, 2.5f);
-            else if (e is InputEventKey ck && ck.Pressed && !ck.Echo && ck.Keycode == Key.Space) TogglePause();
+            else if (e is InputEventKey ck && ck.Pressed && !ck.Echo && ck.Keycode == Key.Space) ToggleCombatPause();
             QueueRedraw();
             return;
         }

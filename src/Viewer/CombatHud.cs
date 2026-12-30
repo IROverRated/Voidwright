@@ -294,6 +294,20 @@ public partial class Atlas
         DrawString(font, origin + new Vector2((panelW - font.GetStringSize(line2, HorizontalAlignment.Left, -1, 12).X) / 2f, 88f), line2, fontSize: 12, modulate: dim);
     }
 
+    // Visual Slice 26: amber tactical-pause pill, centred below the battle header.
+    void DrawTacticalPausePill()
+    {
+        if (!_combatPaused) return;
+        const string text = "TACTICAL PAUSE  ·  [SPACE] RESUME";
+        var font = ThemeDB.FallbackFont;
+        float panelW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 13).X + 28f;
+        float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
+        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 56f), new Vector2(panelW, 26f));
+        DrawRect(rect, new Color(amber, 0.22f));
+        DrawRect(rect, amber, filled: false, width: 1.5f);
+        DrawString(font, rect.Position + new Vector2(14f, 17f), text, fontSize: 13, modulate: amber);
+    }
+
     // Keys 1-5: order all non-player friendly ships (Team 0, !IsPlayerControlled).
     void IssueFleetOrder(FleetOrder order)
     {
