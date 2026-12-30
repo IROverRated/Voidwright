@@ -288,6 +288,7 @@ public sealed partial class DockMenu : PanelContainer
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 6);
             _body.AddChild(row);
+            SpriteBank.AddCommodityIcon(row, c, 20);
             row.AddChild(MakeLabel(c.ToString(), Primary, 12));
             row.AddChild(MakeLabel($"Stock {station.GetStock(c)}/{station.GetCapacity(c)}", Muted, 12));
             row.AddChild(MakeLabel($"Buy {PlayerActions.GetStationSellPrice(station, c)} cr", Emerald, 12));

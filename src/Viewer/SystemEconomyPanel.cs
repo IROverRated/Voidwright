@@ -186,6 +186,7 @@ public sealed partial class SystemEconomyPanel : VBoxContainer
 
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 6);
+        SpriteBank.AddCommodityIcon(row, c, 16);
         var nameLbl = new Label { Text = c.ToString(), CustomMinimumSize = new Vector2(84, 0) };
         nameLbl.AddThemeColorOverride("font_color", Primary);
         row.AddChild(nameLbl);

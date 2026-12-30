@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Voidwright.Economy;
 
 // Loads top-down ship/station sprites from res://assets/sprites/.
 // Deliberately bypasses the Godot import pipeline: textures are built
@@ -32,6 +33,35 @@ public static class SpriteBank
         }
         cache[name] = tex;
         return tex;
+    }
+
+    public static string CommodityIconName(Commodity c) => c switch
+    {
+        Commodity.Ore => "icon_ore",
+        Commodity.Metal => "icon_metal",
+        Commodity.Fuel => "icon_fuel",
+        Commodity.RareOre => "icon_rareore",
+        Commodity.Electronics => "icon_electronics",
+        Commodity.HullParts => "icon_hullparts",
+        Commodity.Supplies => "icon_supplies",
+        _ => throw new ArgumentOutOfRangeException(nameof(c), c, "Unknown commodity."),
+    };
+
+    /// <summary>Adds a <paramref name="size"/>×<paramref name="size"/> commodity
+    /// icon to <paramref name="parent"/> immediately. No-op when the texture
+    /// is unavailable, so callers keep their text fallback.</summary>
+    public static void AddCommodityIcon(Control parent, Commodity c, float size)
+    {
+        var tex = Get(CommodityIconName(c));
+        if (tex == null) return;
+        parent.AddChild(new TextureRect
+        {
+            Texture = tex,
+            CustomMinimumSize = new Vector2(size, size),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        });
     }
 
     public static string? FactionEmblemName(int factionId) => factionId switch

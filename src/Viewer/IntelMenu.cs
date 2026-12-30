@@ -286,7 +286,11 @@ public sealed partial class IntelMenu : PanelContainer
         {
             var card = new VBoxContainer();
             card.AddThemeConstantOverride("separation", 2);
-            card.AddChild(MakeLabel($"{o.Commodity}   {StationName(world, o.SourceStationId)} → {StationName(world, o.DestStationId)}", Primary, 12));
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            SpriteBank.AddCommodityIcon(head, o.Commodity, 18);
+            head.AddChild(MakeLabel($"{o.Commodity}   {StationName(world, o.SourceStationId)} → {StationName(world, o.DestStationId)}", Primary, 12));
+            card.AddChild(head);
             card.AddChild(MakeLabel($"Buy {o.BuyPrice} cr/u  →  Sell {o.SellPrice} cr/u   ·   +{o.UnitMargin} cr/u   ·   {o.JumpDistance} jump(s)   ·   qty {o.AvailableQty}", Emerald, 12));
             AddMapButton(card, o.SourceSystemId);
             AddCard(card);
@@ -336,7 +340,11 @@ public sealed partial class IntelMenu : PanelContainer
         {
             var card = new VBoxContainer();
             card.AddThemeConstantOverride("separation", 2);
-            card.AddChild(MakeLabel($"{StationName(world, o.StationId)} — {o.Commodity}", Primary, 12));
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            SpriteBank.AddCommodityIcon(head, o.Commodity, 18);
+            head.AddChild(MakeLabel($"{StationName(world, o.StationId)} — {o.Commodity}", Primary, 12));
+            card.AddChild(head);
             card.AddChild(MakeLabel($"Delivered {o.QuantityDelivered}/{o.QuantityRequested}   ·   {o.UnitPrice} cr/u (×{o.PriceMultiplier:F2})   ·   Expires tick {o.ExpiryTick}", Muted, 12));
             AddCard(card);
         }
