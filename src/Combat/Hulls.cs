@@ -196,6 +196,33 @@ public static class HullCatalog
         ],
         ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0);
 
+    public static readonly HullDef BastionCarrier = new(
+        Id: "carrier_bastion",
+        DisplayName: "Bastion Fleet Carrier",
+        Role: "carrier",
+        Radius: 32,
+        MaxSpeed: 80,
+        Accel: 70,
+        TurnRate: 0.95,
+        MaxShield: 360,
+        ShieldRechargePerTick: 1.2,
+        MaxArmor: 300,
+        MaxHull: 560,
+        MaxHeat: 160,
+        HeatDissipationPerTick: 1.4,
+        MaxFlux: 520,
+        FluxDissipation: 56,
+        ShieldEfficiency: 0.90,
+        ShieldUpkeep: 9.0,
+        Hardpoints:
+        [
+            new("Port Energy Beam", 16, -12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy),
+            new("Starboard Energy Beam", 16, 12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy),
+            new("HE Missile Battery", 4, 18, 0, 1.1, "missile", 54, 640, 300, 48, 14, DamageType.HighExplosive),
+            new("Point-Defense Turret", -12, 0, Math.PI, Math.PI, "pd", 15, 260, 920, 6, 3, DamageType.Fragmentation)
+        ],
+        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0);
+
     public static HullDef Get(string id) => id switch
     {
         "interceptor" => Interceptor,
@@ -204,6 +231,7 @@ public static class HullCatalog
         "raider_corvette" => RaiderCorvette,
         "cruiser_heavy" => HeavyCruiser,
         "destroyer_lancer" => LancerDestroyer,
+        "carrier_bastion" => BastionCarrier,
         _ => throw new ArgumentException($"Unknown hull '{id}'.")
     };
 }

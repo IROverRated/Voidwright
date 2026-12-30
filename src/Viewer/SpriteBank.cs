@@ -147,6 +147,7 @@ public static class SpriteBank
         "interceptor" => "interceptor",
         "cruiser_heavy" => "cruiser_heavy",
         "destroyer_lancer" => "destroyer_lancer",
+        "carrier_bastion" => "carrier_bastion",
         _ => "patrol_frigate",
     };
 

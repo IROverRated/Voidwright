@@ -20,7 +20,7 @@ public sealed partial class DockMenu : PanelContainer
     static readonly Color Primary = new("e5efff");
 
     static readonly string[] TabNames = { "Market", "Refit", "Shipyard", "Modules", "Faction Desk" };
-    static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "cruiser_heavy", "destroyer_lancer" };
+    static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "cruiser_heavy", "destroyer_lancer", "carrier_bastion" };
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
