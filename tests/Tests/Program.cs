@@ -884,6 +884,19 @@ Test("Slice 15 hull systems assigned by class with duration/cooldown/flux cost",
         Assert(h.SystemDurationTicks>=60 && h.SystemDurationTicks<=75 && h.SystemCooldownTicks>=180 && h.SystemCooldownTicks<=240 && h.SystemFluxCost>0,$"{h.Id} system timing/cost");
 });
 
+Test("Visual Slice 2 HeavyCruiser resolves in HullCatalog and spawns cleanly",()=>{
+    var def=HullCatalog.Get("cruiser_heavy");
+    Assert(ReferenceEquals(def,HullCatalog.HeavyCruiser),"HullCatalog resolves cruiser_heavy");
+    Assert(def.Id=="cruiser_heavy" && def.DisplayName=="Vanguard Heavy Cruiser" && def.Role=="cruiser","HeavyCruiser identity");
+    Assert(def.Radius==28 && def.MaxSpeed==95 && def.Accel==85 && def.TurnRate==1.2,"HeavyCruiser mobility");
+    Assert(def.MaxShield==320 && def.MaxArmor==260 && def.MaxHull==480 && def.MaxFlux==480 && def.FluxDissipation==52 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==8.0,"HeavyCruiser defenses/flux");
+    Assert(def.ShipSystem==ShipSystemKind.FortressShield,"HeavyCruiser FortressShield");
+    Assert(def.Hardpoints.Any(h=>h.DamageType==DamageType.Kinetic) && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Energy) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"HeavyCruiser hardpoint damage types");
+    var w=new CombatWorld{ ScenarioName="cruiser-heavy", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"Vanguard",0,"cruiser_heavy",0,0,0,FleetOrder.Hold);
+    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==480 && ship.Armor==260 && ship.FrontShield+ship.RearShield==320,"HeavyCruiser spawns cleanly");
+});
+
 Test("Slice 15 BurnDrive boosts thrust and FortressShield halves hard flux from shield hits",()=>{
     CombatWorld Mk(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,isPlayer:true); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"BurnDrive activates"); CombatEngine.Step(w,new PlayerFlightInput(Thrust:true,Brake:false,TurnLeft:false,TurnRight:false,Fire:false)); return w; }
     var plain=Mk(false); var burned=Mk(true);

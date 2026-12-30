@@ -1843,7 +1843,11 @@ public partial class Atlas : Node2D
             Vector2 sp = origin + LocalStationPos(econ, st) * SysScale;
             bool inRange = playerIsHere && !p.DockedStationId.HasValue && LocalStationPos(econ, st).DistanceTo(shipPos) <= DockRadius;
             DrawArc(sp, 54f, 0, MathF.Tau, 36, inRange ? emerald : new Color(cyan, 0.35f), inRange ? 2.2f : 1.2f, true);
-            string stationSprite = st.Role is "shipyard" or "refinery" or "mine" ? "station_shipyard" : "station_hub";
+            string roleLower = (st.Role ?? string.Empty).ToLowerInvariant();
+            string stationSprite = roleLower.Contains("mine") || roleLower.Contains("extract") ? "station_mine"
+                : roleLower.Contains("fuel") ? "station_fuel_depot"
+                : roleLower.Contains("shipyard") || roleLower.Contains("refin") ? "station_shipyard"
+                : "station_hub";
             Texture2D? stationTex = SpriteBank.Get(stationSprite);
             if (stationTex != null)
                 SpriteBank.DrawCentered(this, stationTex, sp, (float)elapsed * 0.04f, 64f);
@@ -1865,7 +1869,18 @@ public partial class Atlas : Node2D
             bool blocked = Pathfinding.IsLaneDisrupted(econ, viewSysId, nb);
             bool near = playerIsHere && !p.DockedStationId.HasValue && bLocal.DistanceTo(shipPos) <= JumpRadius;
             Color bc = blocked ? coral : near ? mint : cyan;
-            DrawArc(bp, 22f, 0, MathF.Tau, 24, bc, near ? 2.2f : 1.3f, true);
+            Texture2D? gateTex = SpriteBank.Get("jump_gate");
+            if (gateTex != null)
+            {
+                SpriteBank.DrawCentered(this, gateTex, bp, (float)elapsed * 0.15f, 44f);
+                float corePulse = 5f + 1.5f * MathF.Sin((float)elapsed * 3f);
+                DrawCircle(bp, corePulse, new Color(cyan, 0.55f));
+                if (blocked) DrawArc(bp, 22f, 0, MathF.Tau, 24, coral, 2.2f, true);
+            }
+            else
+            {
+                DrawArc(bp, 22f, 0, MathF.Tau, 24, bc, near ? 2.2f : 1.3f, true);
+            }
             string nbName = string.IsNullOrEmpty(econ.Map.Systems[nb].Name) ? $"VW-{nb:D5}" : econ.Map.Systems[nb].Name;
             DrawString(ThemeDB.FallbackFont, bp + new Vector2(-34, -26), $"{nbName} ({PlayerActions.JumpFuelCost(econ, viewSysId, nb)}F)", fontSize: 10, modulate: bc);
             if (near && !blocked) DrawString(ThemeDB.FallbackFont, bp + new Vector2(-26, 34), "[J] JUMP", fontSize: 10, modulate: mint);

@@ -142,12 +142,40 @@ public static class HullCatalog
         ],
         ShipSystem: ShipSystemKind.FlareLauncher, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 10.0);
 
+    public static readonly HullDef HeavyCruiser = new(
+        Id: "cruiser_heavy",
+        DisplayName: "Vanguard Heavy Cruiser",
+        Role: "cruiser",
+        Radius: 28,
+        MaxSpeed: 95,
+        Accel: 85,
+        TurnRate: 1.2,
+        MaxShield: 320,
+        ShieldRechargePerTick: 1.2,
+        MaxArmor: 260,
+        MaxHull: 480,
+        MaxHeat: 160,
+        HeatDissipationPerTick: 1.4,
+        MaxFlux: 480,
+        FluxDissipation: 52,
+        ShieldEfficiency: 0.95,
+        ShieldUpkeep: 8.0,
+        Hardpoints:
+        [
+            new("Forward Railgun", 20, 0, 0, 0.35, "ballistic", 38, 520, 720, 18, 12, DamageType.Kinetic),
+            new("Heavy Missile Launcher", 4, 16, 0, 1.1, "missile", 52, 620, 300, 48, 14, DamageType.HighExplosive),
+            new("Arc Beam", 12, -10, 0, 0.5, "energy", 30, 460, 680, 16, 13, DamageType.Energy),
+            new("Point-Defense Turret", -10, 0, Math.PI, Math.PI, "pd", 14, 260, 920, 6, 3, DamageType.Fragmentation)
+        ],
+        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0);
+
     public static HullDef Get(string id) => id switch
     {
         "interceptor" => Interceptor,
         "patrol_frigate" => PatrolFrigate,
         "kestrel_freighter" => KestrelFreighter,
         "raider_corvette" => RaiderCorvette,
+        "cruiser_heavy" => HeavyCruiser,
         _ => throw new ArgumentException($"Unknown hull '{id}'.")
     };
 }

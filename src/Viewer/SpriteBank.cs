@@ -40,6 +40,7 @@ public static class SpriteBank
         "patrol_frigate" => "patrol_frigate",
         "raider_corvette" => "raider_corvette",
         "interceptor" => "interceptor",
+        "cruiser_heavy" => "cruiser_heavy",
         _ => "patrol_frigate",
     };
 
