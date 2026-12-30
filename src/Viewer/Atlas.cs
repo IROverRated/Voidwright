@@ -1713,6 +1713,14 @@ public partial class Atlas : Node2D
                 laneTraffic[key] = laneTraffic.GetValueOrDefault(key) + 1;
             }
         }
+        // Recent lane transits (last 120 ticks) for shimmering trade corridors.
+        var recentTransits = new Dictionary<(int, int), int>();
+        foreach (var e in econ.LaneTransitLog)
+        {
+            if (e.Tick <= econ.Tick - 120 || e.Tick > econ.Tick) continue;
+            var key = (Math.Min(e.From, e.To), Math.Max(e.From, e.To));
+            recentTransits[key] = recentTransits.GetValueOrDefault(key) + 1;
+        }
         // Lanes, flow pulses & blockades (frustum-culled)
         double galTime = Time.GetTicksMsec() / 1000.0;
         for (int li = 0; li < m.Lanes.Length; li++)
@@ -1740,7 +1748,28 @@ public partial class Atlas : Node2D
                 DrawLine(fpTail, fp, pulseCol, (fromPlayer ? 2.4f : 1.4f) * (1f + trafficBoost * 0.6f), true);
             }
             if (disrupted)
+            {
                 DrawString(ThemeDB.FallbackFont, (pa + pb) * 0.5f + new Vector2(-24, -6), "BLOCKADE", fontSize: 10, modulate: coral);
+                float bt = (float)((galTime * 0.35 + li * 0.29) % 1.0);
+                Vector2 bp = pa.Lerp(pb, bt);
+                Vector2 bpTail = pa.Lerp(pb, Math.Max(0f, bt - 0.07f));
+                float pulseA = 0.55f + 0.35f * MathF.Sin((float)galTime * 5f + li);
+                DrawLine(bpTail, bp, new Color(coral, pulseA * 0.7f), 2.2f, true);
+                DrawCircle(bp, 3.2f, new Color(coral, pulseA));
+                DrawCircle(bp, 1.6f, new Color(1f, 1f, 1f, pulseA));
+            }
+            else if (recentTransits.GetValueOrDefault((Math.Min(l.A, l.B), Math.Max(l.A, l.B))) > 0)
+            {
+                int recent = recentTransits[(Math.Min(l.A, l.B), Math.Max(l.A, l.B))];
+                float load = Math.Min(1f, recent / 8f);
+                float bt = (float)((galTime * (0.10f + load * 0.22f) + li * 0.41) % 1.0);
+                Vector2 bp = pa.Lerp(pb, bt);
+                Vector2 bpTail = pa.Lerp(pb, Math.Max(0f, bt - 0.05f - load * 0.05f));
+                Color beadCol = new Color("ffd166");
+                DrawLine(bpTail, bp, new Color(beadCol, 0.35f + load * 0.4f), 1.6f + load * 1.2f, true);
+                DrawCircle(bp, 2.2f + load * 1.6f, new Color(beadCol, 0.55f + load * 0.4f));
+                DrawCircle(bp, 1.1f, new Color(1f, 1f, 1f, 0.85f));
+            }
         }
 
         // Territory glow: soft low-alpha radial halo behind each
@@ -1873,6 +1902,91 @@ public partial class Atlas : Node2D
             mint, UiTheme.BorderSubtle, 11);
         if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
             DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
+
+        DrawSystemTooltip(econ, w);
+    }
+
+    void DrawSystemTooltip(EconomyWorld econ, AutonomyWorld w)
+    {
+        if (hoveredSystemId < 0 || hoveredSystemId >= econ.Map.Systems.Length) return;
+        if (NewUniverseOpen || poiMenu?.Visible == true || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true) return;
+        var sys = econ.Map.Systems[hoveredSystemId];
+        var font = ThemeDB.FallbackFont;
+        string displayName = string.IsNullOrEmpty(sys.Name) ? "VW-" + sys.Id.ToString("D5") : sys.Name;
+        string spectral = sys.Stars.Length > 0 ? sys.Stars[0].Type : "?";
+        int ownerId = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
+        var faction = ownerId > 0 ? econ.Factions.FirstOrDefault(f => f.Id == ownerId) : null;
+        Color accent = faction != null ? FactionColor(econ, ownerId) : dim;
+        string? emblemName = faction != null ? SpriteBank.FactionEmblemName(ownerId) : null;
+        Texture2D? emblem = emblemName != null ? SpriteBank.Get(emblemName) : null;
+        var rows = new List<(string Text, Color Color, int Size)>();
+        string header = displayName + " - " + spectral;
+        rows.Add((header, pale, 13));
+        string factionLine = faction != null ? faction.Name : "Unclaimed Frontier";
+        rows.Add((factionLine, faction != null ? accent : dim, 11));
+        var stations = econ.Stations.Where(st => st.SystemId == sys.Id).OrderBy(st => st.Id).ToList();
+        foreach (var st in stations.Take(3))
+        {
+            string stationLine = st.Name + " (" + st.Role + ")";
+            rows.Add((stationLine, dim, 11));
+        }
+        if (stations.Count > 3)
+        {
+            string moreLine = "+" + (stations.Count - 3) + " more";
+            rows.Add((moreLine, dim, 11));
+        }
+        long population = stations.Sum(st => (long)st.Population);
+        if (population > 0)
+        {
+            string popLine = "Population: " + population.ToString("N0");
+            rows.Add((popLine, dim, 11));
+        }
+        int patrolCount = econ.Patrols.Count(pt => pt.CurrentSystemId == sys.Id);
+        if (patrolCount > 0)
+        {
+            string patrolLine = "PATROLLED (" + patrolCount + ")";
+            rows.Add((patrolLine, cyan, 11));
+        }
+        if (stations.Any(st => st.RationingActive)) rows.Add(("RATIONING", amber, 11));
+        foreach (var ev in econ.ActiveGalaxyEvents.Where(ev => ev.SystemId == sys.Id && ev.IsActiveAt(w.Tick)))
+        {
+            string eventLine = "EVENT: " + ev.Kind;
+            rows.Add((eventLine, ev.Kind == "pirate_surge" ? coral : new Color("ffd166"), 11));
+        }
+        float pad = 10f, headerGap = 4f;
+        float textW = 0f;
+        foreach (var (text, _, size) in rows)
+            textW = Math.Max(textW, font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X);
+        float cardW = textW + pad * 2f + (emblem != null ? 20f : 0f);
+        float cardH = pad * 2f + rows.Sum(r => font.GetStringSize(r.Text, HorizontalAlignment.Left, -1, r.Size).Y + 3f) + headerGap;
+        Vector2 mouse = GetViewport().GetMousePosition();
+        Vector2 origin = mouse + new Vector2(16f, 16f);
+        if (origin.X + cardW > Size.X - 12f) origin.X = mouse.X - 16f - cardW;
+        if (origin.Y + cardH > Size.Y - 12f) origin.Y = mouse.Y - 16f - cardH;
+        origin.X = Math.Clamp(origin.X, 12f, Math.Max(12f, Size.X - 12f - cardW));
+        origin.Y = Math.Clamp(origin.Y, 12f, Math.Max(12f, Size.Y - 12f - cardH));
+        var rect = new Rect2(origin, new Vector2(cardW, cardH));
+        DrawRect(rect, new Color(0.039f, 0.067f, 0.122f, 0.88f));
+        DrawRect(rect, new Color(accent, 0.65f), filled: false, width: 1f);
+        float y = origin.Y + pad;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var (text, color, size) = rows[i];
+            float lineH = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).Y;
+            float tx = origin.X + pad;
+            if (i == 0 && emblem != null)
+            {
+                DrawTextureRect(emblem, new Rect2(origin.X + pad, y - 1f, 16f, 16f), tile: false);
+                tx += 20f;
+            }
+            else if (i == 0 && faction != null)
+            {
+                DrawCircle(new Vector2(origin.X + pad + 5f, y + lineH * 0.5f), 4f, accent);
+                tx += 14f;
+            }
+            DrawString(font, new Vector2(tx, y + lineH), text, fontSize: size, modulate: color);
+            y += lineH + 3f + (i == 0 ? headerGap : 0f);
+        }
     }
 
     void RefreshTradeArcsCache(EconomyWorld econ)
