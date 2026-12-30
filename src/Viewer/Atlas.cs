@@ -1825,7 +1825,7 @@ public partial class Atlas : Node2D
             if (marketBox != null)
             {
                 var refBtn = new Button { Text = $"Refuel ({p.Fuel}/{p.FuelCapacity})", CustomMinimumSize = new(0, 22) };
-                refBtn.Pressed += () => { var (_, m) = PlayerActions.Refuel(econ, 0); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                refBtn.Pressed += () => { var (_, m) = PlayerActions.Refuel(econ, 0); PersistenceChecks.Validate(w); if (campaign != null) campaign.LastStatus = m; RefreshUi(); };
                 marketBox.AddChild(refBtn);
 
                 foreach (var c in CommodityCatalog.All)
@@ -1838,14 +1838,14 @@ public partial class Atlas : Node2D
                     {
                         var cc = c;
                         var b = new Button { Text = $"B5 ({PlayerActions.GetStationSellPrice(st, c)})", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
-                        b.Pressed += () => { var (_, m) = PlayerActions.BuyCommodity(econ, cc, 5); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                        b.Pressed += () => { var (_, m) = PlayerActions.BuyCommodity(econ, cc, 5); PersistenceChecks.Validate(w); if (campaign != null) campaign.LastStatus = m; RefreshUi(); };
                         row.AddChild(b);
                     }
                     if (onBoard > 0 && st.AvailableSpace(c) > 0)
                     {
                         var cc = c;
                         var s = new Button { Text = $"Sell {onBoard} ({PlayerActions.GetStationBuyPrice(st, c)})", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22) };
-                        s.Pressed += () => { var (_, m) = PlayerActions.SellCommodity(econ, cc, onBoard); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                        s.Pressed += () => { var (_, m) = PlayerActions.SellCommodity(econ, cc, onBoard); PersistenceChecks.Validate(w); if (campaign != null) campaign.LastStatus = m; RefreshUi(); };
                         row.AddChild(s);
                     }
                 }
@@ -1856,7 +1856,7 @@ public partial class Atlas : Node2D
                 {
                     var jc = j;
                     var jb = new Button { Text = $"{(j.IsUrgentShortage ? "! " : "")}{j.Quantity} {j.Commodity} -> {j.DestStationName} (+{j.BonusCredits}cr)", Disabled = p.ActiveJob != null, CustomMinimumSize = new(0, 22) };
-                    jb.Pressed += () => { var (_, m) = PlayerActions.AcceptJob(econ, jc); campaign.LastStatus = m; RefreshUi(); };
+                    jb.Pressed += () => { var (_, m) = PlayerActions.AcceptJob(econ, jc); if (campaign != null) campaign.LastStatus = m; RefreshUi(); };
                     jobsBox.AddChild(jb);
                 }
             }
@@ -1867,7 +1867,7 @@ public partial class Atlas : Node2D
                     var upg = PlayerActions.GetNextRefit(p, slot);
                     string sc = slot;
                     var rb = new Button { Text = upg != null ? $"{upg.Name} ({upg.Cost}cr)" : $"{slot.ToUpperInvariant()}: MAX", Disabled = upg == null, CustomMinimumSize = new(0, 22) };
-                    rb.Pressed += () => { var (_, m) = PlayerActions.BuyRefit(econ, sc); PersistenceChecks.Validate(w); campaign.LastStatus = m; RefreshUi(); };
+                    rb.Pressed += () => { var (_, m) = PlayerActions.BuyRefit(econ, sc); PersistenceChecks.Validate(w); if (campaign != null) campaign.LastStatus = m; RefreshUi(); };
                     refitBox.AddChild(rb);
                 }
             }
@@ -1877,7 +1877,7 @@ public partial class Atlas : Node2D
             int sid = inspectedSystemId >= 0 && inspectedSystemId < econ.Map.Systems.Length ? inspectedSystemId : p.CurrentSystemId;
             var sys = econ.Map.Systems[sid];
             diagram?.SetSystem(sys);
-            int age = CampaignEngine.IntelAge(campaign, sid);
+            int age = campaign != null ? CampaignEngine.IntelAge(campaign, sid) : 0;
             string intelTxt = age < 0 ? "UNEXPLORED" : age == 0 ? "LIVE INTEL" : $"STALE ({age}t)";
             sysHeader.Text = $"{(string.IsNullOrEmpty(sys.Name) ? $"VW-{sys.Id:D5}" : sys.Name)} · {intelTxt}";
             var sb = new StringBuilder();
