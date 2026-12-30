@@ -910,6 +910,7 @@ public partial class Atlas : Node2D
         if (p.DockedStationId.HasValue)
         {
             PlayerActions.Undock(econ);
+            if (dockMenu != null) dockMenu.Visible = false;
             shipPos += new Vector2(200, 0);
             shipVel = new Vector2(28, 0);
             if (!InSystemLayer) ZoomToShip();
@@ -926,11 +927,18 @@ public partial class Atlas : Node2D
             QueueRedraw();
             return;
         }
-        var (_, msg) = PlayerActions.Dock(econ, near.Id);
+        var (ok, msg) = PlayerActions.Dock(econ, near.Id);
         shipVel = Vector2.Zero;
         shipPos = LocalStationPos(econ, near);
         campaign.LastStatus = msg;
         CampaignEngine.RefreshLocalIntel(campaign);
+        if (ok && dockMenu != null)
+        {
+            CloseOtherMenus(dockMenu);
+            dockMenu.SelectTab(0);
+            dockMenu.Visible = true;
+            dockMenu.Refresh(econ);
+        }
         RefreshUi();
         QueueRedraw();
     }

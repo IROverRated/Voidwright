@@ -3,7 +3,7 @@ using Voidwright.Combat;
 using Voidwright.Economy;
 
 /// <summary>
-/// Tabbed Station Services overlay: Refit, Shipyard, Modules, Faction Desk.
+/// Tabbed Station Services overlay: Market, Refit, Shipyard, Modules, Faction Desk.
 /// Styled with <see cref="UiTheme"/> like <see cref="IntelMenu"/>. All dynamic
 /// controls are created fresh inside <see cref="Rebuild"/> and freed on the
 /// next rebuild; only persistent chrome is held as fields.
@@ -19,7 +19,7 @@ public sealed partial class DockMenu : PanelContainer
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
 
-    static readonly string[] TabNames = { "Refit", "Shipyard", "Modules", "Faction Desk" };
+    static readonly string[] TabNames = { "Market", "Refit", "Shipyard", "Modules", "Faction Desk" };
     static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "cruiser_heavy" };
 
     readonly VBoxContainer _root = new();
@@ -28,7 +28,7 @@ public sealed partial class DockMenu : PanelContainer
     readonly VBoxContainer _body = new();
     readonly Label _title = new();
     readonly Label _status = new();
-    readonly Button[] _tabButtons = new Button[4];
+    readonly Button[] _tabButtons = new Button[5];
 
     EconomyWorld? _world;
     int _activeTab;
@@ -143,9 +143,10 @@ public sealed partial class DockMenu : PanelContainer
         }
         switch (_activeTab)
         {
-            case 0: BuildRefit(_world, station); break;
-            case 1: BuildShipyard(_world, station); break;
-            case 2: BuildModules(_world, station); break;
+            case 0: BuildMarket(_world, station); break;
+            case 1: BuildRefit(_world, station); break;
+            case 2: BuildShipyard(_world, station); break;
+            case 3: BuildModules(_world, station); break;
             default: BuildFactionDesk(_world, station); break;
         }
     }
@@ -221,6 +222,106 @@ public sealed partial class DockMenu : PanelContainer
 
     static string CostText(int metal, int hullParts, int electronics, long credits) =>
         $"{metal} Metal · {hullParts} HullParts · {electronics} Electronics · {credits:N0} cr";
+
+    // ---- Tab 0: Market & Refuel ----
+
+    static string StationSpriteName(string role)
+    {
+        string r = role.ToLowerInvariant();
+        return r.Contains("mine") || r.Contains("extract") ? "station_mine"
+            : r.Contains("fuel") ? "station_fuel_depot"
+            : r.Contains("shipyard") || r.Contains("refin") ? "station_shipyard"
+            : "station_hub";
+    }
+
+    void BuildMarket(EconomyWorld world, Station station)
+    {
+        var p = world.Player!;
+        var top = new HBoxContainer();
+        top.AddThemeConstantOverride("separation", 8);
+        _body.AddChild(top);
+        var tex = SpriteBank.Get(StationSpriteName(station.Role));
+        if (tex != null)
+        {
+            top.AddChild(new TextureRect
+            {
+                Texture = tex,
+                CustomMinimumSize = new Vector2(32, 32),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            });
+        }
+        else top.AddChild(MakeLabel("[station]", Muted, 11));
+        var info = new VBoxContainer();
+        info.AddThemeConstantOverride("separation", 2);
+        top.AddChild(info);
+        info.AddChild(MakeLabel(station.Name, Primary, 13));
+        info.AddChild(MakeLabel(station.Role, Muted, 11));
+        var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        top.AddChild(spacer);
+        top.AddChild(MakeLabel($"{world.GetFirm(p.FirmId).Credits:N0} cr", new Color("ffd75e"), 13));
+        top.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}", Muted, 12));
+        top.AddChild(MakeLabel($"Fuel {p.Fuel}/{p.FuelCapacity}", Muted, 12));
+        var refuel = new Button { Text = "[Refuel +10]", CustomMinimumSize = new(0, 26) };
+        refuel.Pressed += () =>
+        {
+            var (ok, msg) = PlayerActions.Refuel(world, 10);
+            SetStatus(msg, ok);
+            Refresh(world);
+        };
+        top.AddChild(refuel);
+        var undock = new Button { Text = "[Undock]", CustomMinimumSize = new(0, 26) };
+        undock.Pressed += () =>
+        {
+            PlayerActions.Undock(world);
+            Visible = false;
+        };
+        top.AddChild(undock);
+
+        AddSection("MARKET", Cyan);
+        bool any = false;
+        foreach (var c in CommodityCatalog.All)
+        {
+            if (station.GetCapacity(c) <= 0 && !station.Quotes.Any(q => q.Commodity == c)) continue;
+            any = true;
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            _body.AddChild(row);
+            row.AddChild(MakeLabel(c.ToString(), Primary, 12));
+            row.AddChild(MakeLabel($"Stock {station.GetStock(c)}/{station.GetCapacity(c)}", Muted, 12));
+            row.AddChild(MakeLabel($"Buy {PlayerActions.GetStationSellPrice(station, c)} cr", Emerald, 12));
+            row.AddChild(MakeLabel($"Sell {PlayerActions.GetStationBuyPrice(station, c)} cr", Amber, 12));
+            row.AddChild(MakeLabel($"Held {p.GetCargo(c)}", Muted, 12));
+            var rowSpacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            row.AddChild(rowSpacer);
+            foreach (int qty in new[] { 1, 5 })
+            {
+                var buy = new Button { Text = $"[Buy {qty}]", CustomMinimumSize = new(0, 26) };
+                Commodity cc = c; int q = qty;
+                buy.Pressed += () =>
+                {
+                    var (ok, msg) = PlayerActions.BuyCommodity(world, cc, q);
+                    SetStatus(msg, ok);
+                    Refresh(world);
+                };
+                row.AddChild(buy);
+            }
+            foreach (int qty in new[] { 1, 5 })
+            {
+                var sell = new Button { Text = $"[Sell {qty}]", CustomMinimumSize = new(0, 26) };
+                Commodity cc = c; int q = qty;
+                sell.Pressed += () =>
+                {
+                    var (ok, msg) = PlayerActions.SellCommodity(world, cc, q);
+                    SetStatus(msg, ok);
+                    Refresh(world);
+                };
+                row.AddChild(sell);
+            }
+        }
+        if (!any) AddNote("No commodities are traded at this station.");
+    }
 
     // ---- Tab 1: Refit ----
 
