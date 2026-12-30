@@ -121,6 +121,19 @@ void fragment() {
     float stream = smoothstep(0.38, 0.86, fbm(vec2(uv.x * 1.1 + t * 2.4, uv.y * 5.5)));
     vec3 slipstream = mix(vec3(0.22, 0.72, 0.96), lane_tint, 0.35) * lane_band * stream * 0.32;
 
+    // Crisp thin core filament + soft outer energy glow, with a gentle
+    // directional shimmer travelling along the lane (right-to-left).
+    // No early return: all terms are smooth masks scaled by warp_env.
+    float shimmer_phase = uv.x * 14.0 - t * 7.5 + fbm(vec2(uv.x * 2.2 + t * 0.6, uv.y * 3.0)) * 2.2;
+    float shimmer = 0.72 + 0.28 * sin(shimmer_phase);
+    float pulse = 0.85 + 0.15 * sin(uv.x * 5.0 - t * 3.2);
+    float core_filament = exp(-uv.y * uv.y / 0.00045) * shimmer * pulse * warp_env;
+    float outer_glow = exp(-uv.y * uv.y / 0.012) * (0.55 + 0.45 * shimmer) * warp_env;
+    float edge_filament = exp(-pow(uv.y - 0.055, 2.0) / 0.0009) * 0.18 * shimmer * warp_env
+                        + exp(-pow(uv.y + 0.055, 2.0) / 0.0009) * 0.18 * shimmer * warp_env;
+    vec3 lane_col = mix(origin_color, dest_color, smoothstep(0.15, 0.85, progress));
+    vec3 filament = lane_col * (core_filament * 0.85 + outer_glow * 0.22 + edge_filament);
+
     // Distant deep-field stars + 3-layer crisp FTL starlight streaks
     vec3 stars = vec3(0.0);
     stars += bg_star_layer(uv, 26.0, t * 0.65, 3.0) * 0.55;
@@ -129,7 +142,7 @@ void fragment() {
     stars += warp_star_layer(uv, 2.4, 12.0, t * 9.5,  stretch * 0.92, 0.018, 37.0) * 0.85;
     stars += warp_star_layer(uv, 1.5,  8.0, t * 16.5, stretch * 1.08, 0.015, 73.0) * 1.05;
 
-    vec3 col = bg + nebula + slipstream + stars;
+    vec3 col = bg + nebula + slipstream + filament + stars;
 
     // Smooth entry/exit fade
     float alpha = smoothstep(0.0, 0.10, progress) * (1.0 - smoothstep(0.90, 1.0, progress) * 0.35);

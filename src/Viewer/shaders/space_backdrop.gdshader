@@ -69,6 +69,14 @@ vec3 star_layer(vec2 uv, float density, float size_scale, float time, float laye
     return col * (core + halo) * twinkle * brightness;
 }
 
+// Elongated, gently warped cosmic dust band. Stretched coordinates make
+// broad, diagonal filaments rather than round clouds; brightness is kept
+// low so foreground stars, lanes and faction halos stay legible.
+float dust_band(vec2 p, float stretch, float warp_amt, float seed) {
+    vec2 q = vec2(p.x * stretch + p.y * 0.35, p.y * 0.22 - p.x * 0.10 + seed);
+    return smoothstep(0.38, 0.78, fbm(q * 1.4 + vec2(warp_amt, -warp_amt * 0.6)));
+}
+
 void fragment() {
     vec2 res = 1.0 / SCREEN_PIXEL_SIZE;
     vec2 uv = (FRAGCOORD.xy - 0.5 * res) / min(res.x, res.y);
@@ -101,20 +109,35 @@ void fragment() {
     // Carve dark molecular dust silhouettes across the nebula for realistic depth
     nebula *= mix(1.0, 0.22, dust_lanes * 0.85);
 
+    // Layered subtle cosmic dust bands: deep navy-indigo, muted teal,
+    // and a faint warm galactic-core amber haze (galactic view only).
+    float band_indigo = dust_band(neb_uv, 0.85, w1 * 1.2, 3.1);
+    float band_teal = dust_band(neb_uv * 1.35 + vec2(11.3, 5.7), 1.15, w2 * 1.1, 9.4);
+    float band_amber = dust_band(neb_uv * 0.7 + vec2(-6.2, 2.8), 0.65, w1 * 0.8, 17.9);
+    float core_haze = exp(-radial * radial * 1.35) * (1.0 - mode_system);
+    bg += vec3(0.10, 0.13, 0.30) * band_indigo * 0.16;
+    bg += vec3(0.10, 0.28, 0.30) * band_teal * 0.13;
+    bg += vec3(0.38, 0.24, 0.12) * band_amber * core_haze * 0.10;
+    bg += vec3(0.36, 0.22, 0.11) * core_haze * 0.045;
+
     // Subtle galactic core glow in galactic view
     float gal_core = exp(-radial * radial * 2.1) * (1.0 - mode_system) * 0.12;
     bg += nebula + col_deep * gal_core;
 
     // 4-layer parallax deep-field starfield (micro dust stars + far + mid + near)
     float t = TIME;
+    vec2 p_speck = uv + camera_offset * (parallax_scale * 0.12);
     vec2 p_micro = uv + camera_offset * (parallax_scale * 0.22);
     vec2 p_far   = uv + camera_offset * (parallax_scale * 0.45);
     vec2 p_mid   = uv + camera_offset * (parallax_scale * 1.00);
     vec2 p_near  = uv + camera_offset * (parallax_scale * 1.85);
 
     vec3 stars = vec3(0.0);
-    stars += star_layer(p_micro, 34.0, 0.55, t,  5.0 + seed_offset, 0.62) * 0.38;
-    stars += star_layer(p_far,   19.0, 0.72, t, 11.0 + seed_offset, 0.70) * 0.58;
+    // Crisp multi-scale specks: a very fine, dim layer above the micro
+    // layer, then far / mid / near — restrained so foreground stays legible.
+    stars += star_layer(p_speck, 52.0, 0.42, t, 101.0 + seed_offset, 0.55) * 0.28;
+    stars += star_layer(p_micro, 34.0, 0.55, t,  5.0 + seed_offset, 0.62) * 0.34;
+    stars += star_layer(p_far,   19.0, 0.72, t, 11.0 + seed_offset, 0.70) * 0.55;
     stars += star_layer(p_mid,   11.5, 0.90, t, 37.0 + seed_offset, 0.74) * 0.82;
     stars += star_layer(p_near,   6.5, 1.12, t, 73.0 + seed_offset, 0.78) * (0.45 + 0.55 * mode_system);
 
