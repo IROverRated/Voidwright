@@ -115,6 +115,9 @@ public partial class Atlas : Node2D
     FleetMenu? fleetMenu;
     DockMenu? dockMenu;
     PanelContainer? commandBar;
+    PanelContainer? mapLayerBar;
+    Button? mapTerritoryBtn, mapTradeBtn, mapPatrolsBtn, mapEventsBtn;
+    bool _showMapTerritory = true, _showMapTrade = true, _showMapPatrols = true, _showMapEvents = true;
     HudOverlay? hudOverlay;
     Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdStationBtn;
     LineEdit? nuSeedEdit;
@@ -369,6 +372,7 @@ public partial class Atlas : Node2D
         cmdRow.AddChild(cmdStationBtn);
         AddChild(commandBar);
         LayoutCommandBar();
+        BuildMapLayerBar();
         hudOverlay = new HudOverlay();
         AddChild(hudOverlay);
         hudOverlay.Layout(Size);
@@ -519,6 +523,8 @@ public partial class Atlas : Node2D
         fleetMenu?.Layout(Size);
         dockMenu?.Layout(Size);
         LayoutCommandBar();
+        LayoutMapLayerBar();
+        UpdateMapLayerBarVisibility();
         hudOverlay?.Layout(Size);
         if (newUniverseCard != null) newUniverseCard.Position = (Size - newUniverseCard.Size) * 0.5f;
         SaveWindowState();
@@ -1314,6 +1320,65 @@ public partial class Atlas : Node2D
         commandBar.Position = new((Size.X - 520f) / 2f, Size.Y - 46f);
     }
 
+    void BuildMapLayerBar()
+    {
+        mapLayerBar = new PanelContainer { Visible = false };
+        mapLayerBar.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.PanelBg, UiTheme.BorderSubtle, 1, 6, 8, 6));
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 6);
+        mapLayerBar.AddChild(row);
+        mapTerritoryBtn = MakeMapLayerButton(row, "Territory", _showMapTerritory, v => _showMapTerritory = v);
+        mapTradeBtn = MakeMapLayerButton(row, "Trade", _showMapTrade, v => _showMapTrade = v);
+        mapPatrolsBtn = MakeMapLayerButton(row, "Patrols", _showMapPatrols, v => _showMapPatrols = v);
+        mapEventsBtn = MakeMapLayerButton(row, "Events", _showMapEvents, v => _showMapEvents = v);
+        AddChild(mapLayerBar);
+        LayoutMapLayerBar();
+        RefreshMapLayerButtonStyles();
+    }
+
+    Button MakeMapLayerButton(HBoxContainer parent, string text, bool initial, Action<bool> setFlag)
+    {
+        var btn = new Button { Text = text, ToggleMode = true, ButtonPressed = initial, CustomMinimumSize = new(0, 26), FocusMode = Control.FocusModeEnum.None };
+        btn.Toggled += pressed => { setFlag(pressed); RefreshMapLayerButtonStyles(); QueueRedraw(); };
+        parent.AddChild(btn);
+        return btn;
+    }
+
+    void RefreshMapLayerButtonStyles()
+    {
+        StyleMapLayerButton(mapTerritoryBtn, _showMapTerritory);
+        StyleMapLayerButton(mapTradeBtn, _showMapTrade);
+        StyleMapLayerButton(mapPatrolsBtn, _showMapPatrols);
+        StyleMapLayerButton(mapEventsBtn, _showMapEvents);
+    }
+
+    static void StyleMapLayerButton(Button? btn, bool on)
+    {
+        if (btn == null) return;
+        btn.AddThemeStyleboxOverride("normal", on
+            ? UiTheme.MakeBox(new Color(0.10f, 0.22f, 0.30f, 0.98f), UiTheme.MintAccent, 1, 4, 10, 4)
+            : UiTheme.MakeBox(new Color(0.05f, 0.09f, 0.15f, 0.85f), UiTheme.BorderSubtle, 1, 4, 10, 4));
+        btn.AddThemeStyleboxOverride("hover", UiTheme.MakeBox(new Color(0.12f, 0.24f, 0.36f, 0.98f), UiTheme.BorderAccent, 1, 4, 10, 4));
+        btn.AddThemeStyleboxOverride("pressed", UiTheme.MakeBox(new Color(0.10f, 0.22f, 0.30f, 0.98f), UiTheme.MintAccent, 1, 4, 10, 4));
+        btn.AddThemeStyleboxOverride("focus", UiTheme.MakeBox(new Color(0.12f, 0.24f, 0.36f, 0.98f), UiTheme.BorderAccent, 1, 4, 10, 4));
+        btn.AddThemeColorOverride("font_color", on ? UiTheme.MintAccent : UiTheme.TextMuted);
+        btn.AddThemeColorOverride("font_hover_color", UiTheme.TextPrimary);
+        btn.AddThemeColorOverride("font_pressed_color", UiTheme.MintAccent);
+    }
+
+    void LayoutMapLayerBar()
+    {
+        if (mapLayerBar == null) return;
+        const float w = 372f, h = 38f;
+        mapLayerBar.Size = new(w, h);
+        mapLayerBar.Position = new(Size.X - ActiveRightWidth - 16f - w, Size.Y - 16f - h);
+    }
+
+    void UpdateMapLayerBarVisibility()
+    {
+        if (mapLayerBar != null) mapLayerBar.Visible = campaign != null && !InCombat && !InSystemLayer;
+    }
+
     void CloseOtherMenus(PanelContainer? except)
     {
         if (intelMenu != null && intelMenu != except) intelMenu.Visible = false;
@@ -1539,6 +1604,7 @@ public partial class Atlas : Node2D
             bool anyModal = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true;
             hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal);
         }
+        UpdateMapLayerBarVisibility();
         if (campaign?.World.Economy.Player == null) return;
         var w = campaign.World;
         var econ = w.Economy;
@@ -1764,7 +1830,7 @@ public partial class Atlas : Node2D
                 DrawCircle(bp, 3.2f, new Color(coral, pulseA));
                 DrawCircle(bp, 1.6f, new Color(1f, 1f, 1f, pulseA));
             }
-            else if (recentTransits.GetValueOrDefault((Math.Min(l.A, l.B), Math.Max(l.A, l.B))) > 0)
+            else if (_showMapTrade && recentTransits.GetValueOrDefault((Math.Min(l.A, l.B), Math.Max(l.A, l.B))) > 0)
             {
                 int recent = recentTransits[(Math.Min(l.A, l.B), Math.Max(l.A, l.B))];
                 float load = Math.Min(1f, recent / 8f);
@@ -1778,28 +1844,34 @@ public partial class Atlas : Node2D
             }
         }
 
-        // Territory glow: soft low-alpha radial halo behind each
-        // sovereign system, drawn before the stars so it sits behind them.
-        foreach (var sys in m.Systems)
+        if (_showMapTerritory)
         {
-            int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
-            if (fid <= 0) continue;
-            var sp = Pos(sys);
-            if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
-            Color fc = FactionColor(econ, fid);
-            DrawCircle(sp, 24f, new Color(fc, 0.08f));
-            DrawCircle(sp, 15f, new Color(fc, 0.11f));
+            // Territory glow: soft low-alpha radial halo behind each
+            // sovereign system, drawn before the stars so it sits behind them.
+            foreach (var sys in m.Systems)
+            {
+                int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
+                if (fid <= 0) continue;
+                var sp = Pos(sys);
+                if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
+                Color fc = FactionColor(econ, fid);
+                DrawCircle(sp, 24f, new Color(fc, 0.08f));
+                DrawCircle(sp, 15f, new Color(fc, 0.11f));
+            }
         }
 
-        // Trade route flow arcs: top 3 cached opportunities only.
-        if (w.Tick - _tradeArcsLastTick >= 20) RefreshTradeArcsCache(econ);
-        for (int ai = 0; ai < _tradeArcsCache.Count && ai < 3; ai++)
+        if (_showMapTrade)
         {
-            var opp = _tradeArcsCache[ai];
-            if (opp.SourceSystemId < 0 || opp.SourceSystemId >= m.Systems.Length ||
-                opp.DestSystemId < 0 || opp.DestSystemId >= m.Systems.Length ||
-                opp.SourceSystemId == opp.DestSystemId) continue;
-            DrawTradeArc(Pos(m.Systems[opp.SourceSystemId]), Pos(m.Systems[opp.DestSystemId]), galTime, ai);
+            // Trade route flow arcs: top 3 cached opportunities only.
+            if (w.Tick - _tradeArcsLastTick >= 20) RefreshTradeArcsCache(econ);
+            for (int ai = 0; ai < _tradeArcsCache.Count && ai < 3; ai++)
+            {
+                var opp = _tradeArcsCache[ai];
+                if (opp.SourceSystemId < 0 || opp.SourceSystemId >= m.Systems.Length ||
+                    opp.DestSystemId < 0 || opp.DestSystemId >= m.Systems.Length ||
+                    opp.SourceSystemId == opp.DestSystemId) continue;
+                DrawTradeArc(Pos(m.Systems[opp.SourceSystemId]), Pos(m.Systems[opp.DestSystemId]), galTime, ai);
+            }
         }
 
         // Stars & Zoom-Filtered Fog-of-War Intel
@@ -1833,6 +1905,8 @@ public partial class Atlas : Node2D
             }
         }
 
+        if (_showMapEvents)
+        {
         // Galaxy event badges: pulsing outer ring + compact tag per active event.
         foreach (var ev in econ.ActiveGalaxyEvents)
         {
@@ -1852,6 +1926,7 @@ public partial class Atlas : Node2D
             DrawArc(esp, badgePulse, 0, MathF.Tau, 32, badgeColor, 2f, true);
             DrawString(ThemeDB.FallbackFont, esp + new Vector2(-16, -20), badgeTag, fontSize: 9, modulate: badgeColor);
         }
+        }
 
         // Stations & pulsing shortage alerts
         foreach (var st in econ.Stations)
@@ -1868,17 +1943,22 @@ public partial class Atlas : Node2D
             }
         }
 
-        // Faction territory rings: one ring per system, colored by the
-        // sovereign faction (Slice 18 sovereignty scoring).
-        foreach (var sys in m.Systems)
+        if (_showMapTerritory)
         {
-            int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
-            if (fid <= 0) continue;
-            var sp = Pos(sys);
-            if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
-            DrawArc(sp, 13f, 0, MathF.Tau, 28, new Color(FactionColor(econ, fid), 0.55f), 1.5f, true);
+            // Faction territory rings: one ring per system, colored by the
+            // sovereign faction (Slice 18 sovereignty scoring).
+            foreach (var sys in m.Systems)
+            {
+                int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
+                if (fid <= 0) continue;
+                var sp = Pos(sys);
+                if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
+                DrawArc(sp, 13f, 0, MathF.Tau, 28, new Color(FactionColor(econ, fid), 0.55f), 1.5f, true);
+            }
         }
 
+        if (_showMapPatrols)
+        {
         // Patrol markers: diamond chevrons interpolated along the
         // current -> target lane by LegProgress.
         foreach (var patrol in econ.Patrols)
@@ -1891,6 +1971,7 @@ public partial class Atlas : Node2D
             Color pc = patrol.FactionId > 0 ? FactionColor(econ, patrol.FactionId) : mint;
             DrawColoredPolygon([pp2 + new Vector2(0, -6), pp2 + new Vector2(5, 0), pp2 + new Vector2(0, 6), pp2 + new Vector2(-5, 0)], new Color(pc, 0.9f));
             DrawPolyline([pp2 + new Vector2(0, -6), pp2 + new Vector2(5, 0), pp2 + new Vector2(0, 6), pp2 + new Vector2(-5, 0), pp2 + new Vector2(0, -6)], pale, 1f, true);
+        }
         }
 
         // Flows only: no individual ships are ever drawn at galactic
