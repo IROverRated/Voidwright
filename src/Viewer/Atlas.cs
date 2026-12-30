@@ -2805,6 +2805,61 @@ public partial class Atlas : Node2D
         if (!string.IsNullOrWhiteSpace(campaign.LastStatus))
             DrawHudPill(new(LeftWidth + 14, Size.Y - 34), campaign.LastStatus, amber, new Color(amber, 0.35f), 11);
         DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
+        DrawFlightInstrumentPanel(econ, viewSysId, playerIsHere);
+    }
+
+    // Visual Slice 33: bottom-left flight instrument strip for Local Flight.
+    // Pure _Draw calls only; no Control allocations. Hidden when any modal
+    // menu is open, in combat, in lab mode, or viewing a remote system.
+    void DrawFlightInstrumentPanel(EconomyWorld econ, int viewSysId, bool playerIsHere)
+    {
+        if (_labMode || InCombat || !playerIsHere) return;
+        if (NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true
+            || dockMenu?.Visible == true || pauseMenu?.Visible == true || titleScreen?.Visible == true) return;
+        var p = econ.Player;
+        if (p == null) return;
+        const float panelW = 224f, panelH = 110f;
+        var origin = new Vector2(16f, Size.Y - 126f);
+        var rect = new Rect2(origin, new Vector2(panelW, panelH));
+        DrawRect(rect, HudPanelBg);
+        DrawRect(rect, HudBorder, filled: false, width: 1f);
+        var font = ThemeDB.FallbackFont;
+        var thumb = new Rect2(origin + new Vector2(8f, 8f), new Vector2(26f, 26f));
+        DrawRect(thumb, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+        DrawRect(thumb, HudBorder, filled: false, width: 1f);
+        if (SpriteBank.Get("kestrel_freighter") is Texture2D tex)
+            SpriteBank.DrawCentered(this, tex, thumb.GetCenter(), 0f, 26f);
+        DrawString(font, origin + new Vector2(40f, 18f), p.ShipName, fontSize: 12, modulate: pale);
+        int headingDeg = (int)Math.Round(((shipAngle * 180.0 / Math.PI) % 360.0 + 360.0) % 360.0);
+        string headingText = $"{headingDeg:000}°";
+        float headingW = font.GetStringSize(headingText, HorizontalAlignment.Left, -1, 10).X;
+        DrawString(font, origin + new Vector2(panelW - headingW - 8f, 18f), headingText, fontSize: 10, modulate: cyan);
+        float maxSpeed = LocalCruiseBase * (float)(p.CruiseSpeed / 55.0);
+        float speedFrac = maxSpeed > 0 ? Math.Clamp(shipVel.Length() / maxSpeed, 0f, 1f) : 0f;
+        DrawHudBar(new Vector2(origin.X + 10f, origin.Y + 44f), panelW - 20f, speedFrac, cyan, "SPD", $"{shipVel.Length():0}/{maxSpeed:0}");
+        bool lowFuel = p.Fuel < 15;
+        Color fuelFill = lowFuel
+            ? new Color(amber, 0.55f + 0.45f * MathF.Sin((float)(Time.GetTicksMsec() / 1000.0) * 6f))
+            : new Color(0.36f, 0.78f, 1f);
+        float fuelFrac = p.FuelCapacity > 0 ? Math.Clamp((float)p.Fuel / p.FuelCapacity, 0f, 1f) : 0f;
+        DrawHudBar(new Vector2(origin.X + 10f, origin.Y + 62f), panelW - 20f, fuelFrac, fuelFill, "FUEL", $"{p.Fuel}/{p.FuelCapacity}");
+        float cargoFrac = p.CargoCapacity > 0 ? Math.Clamp((float)p.CargoUsed / p.CargoCapacity, 0f, 1f) : 0f;
+        DrawHudBar(new Vector2(origin.X + 10f, origin.Y + 80f), panelW - 20f, cargoFrac, new Color(0.72f, 0.85f, 0.35f), "CARGO", $"{p.CargoUsed}/{p.CargoCapacity}");
+        bool nearGate = !p.DockedStationId.HasValue && econ.Map.Lanes
+            .Where(l => l.A == viewSysId || l.B == viewSysId)
+            .Select(l => l.A == viewSysId ? l.B : l.A)
+            .Any(nb => !Pathfinding.IsLaneDisrupted(econ, viewSysId, nb) && LocalBeaconPos(econ, viewSysId, nb).DistanceTo(shipPos) <= JumpRadius);
+        string pillText;
+        Color pillCol;
+        if (p.DockedStationId.HasValue) { pillText = "DOCKED"; pillCol = emerald; }
+        else if (nearGate) { pillText = "JUMP READY [J]"; pillCol = cyan; }
+        else if (autoPilot) { pillText = "AUTOPILOT"; pillCol = amber; }
+        else { pillText = "CRUISE"; pillCol = dim; }
+        var pillRect = new Rect2(origin + new Vector2(8f, 92f), new Vector2(panelW - 16f, 16f));
+        DrawRect(pillRect, new Color(pillCol, 0.18f));
+        DrawRect(pillRect, pillCol, filled: false, width: 1f);
+        float pillTextW = font.GetStringSize(pillText, HorizontalAlignment.Left, -1, 10).X;
+        DrawString(font, pillRect.Position + new Vector2((pillRect.Size.X - pillTextW) / 2f, 12f), pillText, fontSize: 10, modulate: pillCol);
     }
 
     // Visual Slice 28: 150x150 dark-glass tactical system radar, bottom-right
