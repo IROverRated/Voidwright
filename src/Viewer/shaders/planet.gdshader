@@ -17,6 +17,13 @@ uniform vec2 light_dir3 = vec2(0.0);
 uniform vec3 light_color3 = vec3(1.0, 0.95, 0.88);
 uniform float light_weight3 = 0.0;
 uniform float seed = 1.0;
+// Gas-giant rings (set only for ringed gas giants; see CelestialRenderer).
+uniform float ring_enabled = 0.0;
+uniform float ring_tilt = 0.0;
+uniform float ring_squash = 0.3;
+uniform vec3 ring_color = vec3(0.85, 0.74, 0.55);
+// <1 when the quad is enlarged to fit rings, so the disc keeps its pixel size.
+uniform float disc_scale = 1.0;
 
 float hash21(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -54,7 +61,7 @@ void fragment() {
         discard;
     }
 
-    float body_r = 0.82;
+    float body_r = 0.82 * disc_scale;
     vec2 ldir = normalize(light_dir);
     float t = TIME * 0.06;
     // Dominant light (for halo/spec direction); diffuse sums all lights.
@@ -82,11 +89,37 @@ void fragment() {
         atmo_strength = 0.35;
     }
 
+    // Tilted elliptical ring bands, in units of body_r. Front half (rp.y > 0)
+    // is drawn over the disc; the back half is occluded by the disc.
+    float ring_a = 0.0;
+    bool ring_front = false;
+    if (ring_enabled > 0.5) {
+        float ca = cos(-ring_tilt); float sa = sin(-ring_tilt);
+        vec2 rp = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+        vec2 rq = vec2(rp.x, rp.y / max(0.18, ring_squash));
+        float er = length(rq) / body_r;
+        float b1 = smoothstep(1.12, 1.18, er) * (1.0 - smoothstep(1.30, 1.36, er));
+        float b2 = smoothstep(1.42, 1.48, er) * (1.0 - smoothstep(1.62, 1.68, er));
+        float b3 = smoothstep(1.74, 1.80, er) * (1.0 - smoothstep(1.94, 2.00, er));
+        ring_a = max(b1, max(b2 * 0.85, b3 * 0.7));
+        ring_a *= 0.75 + 0.25 * noise(vec2(atan(rq.y, rq.x) * 3.0, er * 8.0));
+        ring_front = rp.y > 0.0;
+    }
+
     if (r > body_r) {
         float halo = exp(-max(0.0, r - body_r) * 14.0) * atmo_strength;
+        // Broad second layer for temperate / gas / ice atmospheres only.
+        if (planet_kind == 2 || planet_kind == 3 || planet_kind == 4) {
+            halo += exp(-max(0.0, r - body_r) * 5.0) * atmo_strength * 0.45;
+        }
         float sun_side = clamp(dot(normalize(uv), dom_dir) * 0.5 + 0.55, 0.15, 1.0);
         float alpha = halo * sun_side * smoothstep(1.0, body_r + 0.02, r);
-        COLOR = vec4(atmo_col * light_color, alpha);
+        vec3 col = atmo_col * light_color;
+        if (ring_a > 0.001) {
+            col = mix(col, ring_color * light_color, ring_a * 0.55);
+            alpha = max(alpha, ring_a * 0.55 * smoothstep(1.0, 0.98, r));
+        }
+        COLOR = vec4(col, alpha);
     } else {
         vec2 sp = uv / body_r;
         float z = sqrt(max(0.0, 1.0 - dot(sp, sp)));
@@ -158,6 +191,14 @@ void fragment() {
         // factor (0.25 + 0.75 * diffuse), strength via atmo_strength.
         float fresnel = pow(1.0 - z, 3.0) * atmo_strength * (0.25 + 0.75 * diffuse);
         vec3 col = albedo * (ambient + diffuse_col) + emissive + vec3(spec) + atmo_col * fresnel * 0.7;
+        // Night-side crescent: darken the hemisphere facing away from the
+        // dominant star (light3 direction) and add a faint cool fill.
+        float night = smoothstep(0.1, -0.4, dot(normal, light3));
+        col *= mix(1.0, 0.62, night);
+        col += vec3(0.015, 0.02, 0.035) * night;
+        if (ring_front && ring_a > 0.001) {
+            col = mix(col, ring_color * light_color * (0.35 + 0.65 * diffuse), ring_a * 0.6);
+        }
         float edge = smoothstep(body_r, body_r - 0.025, r);
         COLOR = vec4(col, edge);
     }

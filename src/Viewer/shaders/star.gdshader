@@ -69,8 +69,13 @@ void fragment() {
         // Main-sequence / giant / white dwarf star
         float body_r = 0.44;
         float corona_noise = fbm(vec2(cos(angle) * 2.5, sin(angle) * 2.5) + vec2(t * 0.6, -t * 0.4) + seed);
-        float corona = exp(-max(0.0, r - body_r * 0.85) * 4.8) * (0.72 + 0.38 * corona_noise);
-        float outer_glow = exp(-r * 2.7) * 0.32;
+        // Three-layer corona: tight inner, mid, and broad outer glow.
+        float corona_inner = exp(-max(0.0, r - body_r * 0.85) * 6.5) * (0.85 + 0.35 * corona_noise);
+        float corona_mid = exp(-max(0.0, r - body_r) * 3.2) * (0.55 + 0.35 * corona_noise);
+        float corona_outer = exp(-r * 2.2) * 0.28;
+        // 7 slowly-rotating flare spikes, tinted by spectral (star_color).
+        float flare_rot = t * 0.35 + seed * 1.7;
+        float flare = pow(abs(cos((angle - flare_rot) * 3.5)), 24.0) * exp(-max(0.0, r - body_r) * 3.2) * 0.55;
 
         if (r <= body_r) {
             // Spherical projection for surface granulation
@@ -82,11 +87,11 @@ void fragment() {
             vec3 hot_core = mix(star_color, vec3(1.0, 0.99, 0.95), 0.65 * limb);
             vec3 surf = mix(star_color * 0.68, hot_core * 1.22, gran * 0.55 + limb * 0.45);
             float edge = smoothstep(body_r, body_r - 0.02, r);
-            vec3 col = mix(star_color * (corona + outer_glow), surf, edge);
+            vec3 col = mix(star_color * (corona_inner + corona_mid + corona_outer + flare), surf, edge);
             COLOR = vec4(col, 1.0);
         } else {
-            vec3 col = star_color * (corona * 1.15 + outer_glow);
-            float alpha = clamp(corona + outer_glow, 0.0, 1.0) * smoothstep(1.0, 0.72, r);
+            vec3 col = star_color * (corona_inner * 1.15 + corona_mid + corona_outer + flare * 1.2);
+            float alpha = clamp(corona_inner + corona_mid + corona_outer + flare, 0.0, 1.0) * smoothstep(1.0, 0.72, r);
             COLOR = vec4(col, alpha);
         }
     }

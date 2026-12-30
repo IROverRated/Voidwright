@@ -242,7 +242,12 @@ public sealed partial class CelestialRenderer : Node2D
             Vector2 bp = origin + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * r * sysScale;
 
             float br = b.Kind == "gas" ? 95f : b.Kind == "temperate" ? 64f : 48f;
-            float quadRadius = Math.Max(5f, br * 1.24f * sysScale);
+            // Deterministic ring decision: stable hash of system id + body
+            // index (no name on OrbitalBody), ~50% of gas giants ringed.
+            uint ringHash = unchecked((uint)(sys.Id * 73856093) ^ (uint)(b.Index * 19349663) ^ 0x9E3779B9u);
+            ringHash ^= ringHash >> 13; ringHash *= 1274126177u; ringHash ^= ringHash >> 16;
+            bool ringed = b.Kind == "gas" && (ringHash & 1u) == 0u;
+            float quadRadius = Math.Max(5f, (ringed ? br * 2.05f : br * 1.24f) * sysScale);
 
             rect.Visible = true;
             rect.Position = bp - new Vector2(quadRadius, quadRadius);
@@ -284,6 +289,17 @@ public sealed partial class CelestialRenderer : Node2D
 
             mat.SetShaderParameter("planet_kind", kindId);
             mat.SetShaderParameter("seed", (float)(sys.Id * 0.73 + b.Index * 1.91));
+            // Rings: enlarged quad keeps disc pixel size via disc_scale.
+            mat.SetShaderParameter("ring_enabled", ringed ? 1f : 0f);
+            mat.SetShaderParameter("disc_scale", ringed ? 1.24f / 2.05f : 1f);
+            if (ringed) {
+                float tilt = (((ringHash >> 4) & 0xFFu) / 255f - 0.5f) * 1.2f;
+                float squash = 0.22f + (((ringHash >> 12) & 0xFFu) / 255f) * 0.16f;
+                float warm = ((ringHash >> 20) & 0xFFu) / 255f;
+                mat.SetShaderParameter("ring_tilt", tilt);
+                mat.SetShaderParameter("ring_squash", squash);
+                mat.SetShaderParameter("ring_color", new Vector3(Mathf.Lerp(0.82f, 0.95f, warm), Mathf.Lerp(0.72f, 0.85f, warm), Mathf.Lerp(0.55f, 0.65f, warm)));
+            }
         }
 
         for (int i = pIdx; i < planetPool.Count; i++)
