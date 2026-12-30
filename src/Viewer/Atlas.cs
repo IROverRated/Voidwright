@@ -1513,7 +1513,8 @@ public partial class Atlas : Node2D
 
     void UpdateMapLayerBarVisibility()
     {
-        if (mapLayerBar != null) mapLayerBar.Visible = campaign != null && !InCombat && !InSystemLayer;
+        bool anyModal = (intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false);
+        if (mapLayerBar != null) mapLayerBar.Visible = campaign != null && !InCombat && !InSystemLayer && !anyModal;
     }
 
     void CloseOtherMenus(PanelContainer? except)
