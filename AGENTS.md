@@ -25,7 +25,7 @@
 
 - For C# changes run `.\voidwright.cmd test`. Cover regressions in the dependency-free executable under `tests/Tests/`.
 - For generation changes run both `.\voidwright.cmd validate --shape spiral --systems 100 --seeds 1000` and `.\voidwright.cmd validate --shape ellipse --systems 100 --seeds 1000`. Report failing settings and seed. Check CLI changes with valid and invalid commands and inspect their output and exit codes.
-- For viewer or shared generator changes run `.\voidwright.cmd smoke` and confirm the `Atlas OK` line. For visual changes inspect `.\voidwright.cmd viewer` interactively or disclose that visual checks remain outstanding.
+- For viewer or shared generator changes run `.\voidwright.cmd smoke` and confirm the `Atlas OK` line. For viewer UI, HUD, or visual changes, capture real rendered screenshots with `.\voidwright.cmd capture <scratch-path.png> [title|campaign|combat|intel|fleet|dock]` and visually inspect the PNGs with `read_file` to verify alignment and zero overlaps (headless `.\voidwright.cmd smoke` only checks compilation and leaks, not visual layout).
 - For performance claims compare `.\voidwright.cmd benchmark --module galaxy --systems 1000 --seed 42 --runs 25` before and after on the same host. Report median, p95 and allocations. Distinguish generation time from validation, rendering and startup.
 - For documentation or skill changes verify references, commands and frontmatter. Keep both GDD formats aligned when changing design content. Inspect the final diff and run `git diff --check` and `git diff --cached --check` where applicable.
 
