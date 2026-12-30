@@ -102,8 +102,10 @@ public partial class Atlas : Node2D
     VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
     Button? playBtn, dockBtn, fightBtn, devToggleBtn;
     IntelMenu? intelMenu;
+    FleetMenu? fleetMenu;
+    DockMenu? dockMenu;
     PanelContainer? commandBar;
-    Button? cmdIntelBtn, cmdMapBtn;
+    Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdStationBtn;
     LineEdit? nuSeedEdit;
     OptionButton? nuSizeOpt, nuShapeOpt, nuPresetOpt;
     bool NewUniverseOpen => newUniverseBackdrop != null && newUniverseBackdrop.Visible;
@@ -324,10 +326,16 @@ public partial class Atlas : Node2D
 
         BuildNewUniverseModal(theme);
 
-        // Bottom-center Command Bar + tabbed Galaxy Intel overlay.
+        // Bottom-center Command Bar + tabbed overlays.
         intelMenu = new IntelMenu();
         intelMenu.Layout(Size);
         AddChild(intelMenu);
+        fleetMenu = new FleetMenu();
+        fleetMenu.Layout(Size);
+        AddChild(fleetMenu);
+        dockMenu = new DockMenu();
+        dockMenu.Layout(Size);
+        AddChild(dockMenu);
         commandBar = new PanelContainer { Visible = false };
         commandBar.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.PanelBg, UiTheme.BorderAccent, 1, 6, 10, 6));
         var cmdRow = new HBoxContainer();
@@ -339,6 +347,12 @@ public partial class Atlas : Node2D
         cmdMapBtn = new Button { Text = "[M] Map/Flight", CustomMinimumSize = new(0, 26) };
         cmdMapBtn.Pressed += ToggleMapFlight;
         cmdRow.AddChild(cmdMapBtn);
+        cmdFleetBtn = new Button { Text = "[L] Fleet", CustomMinimumSize = new(0, 26) };
+        cmdFleetBtn.Pressed += ToggleFleetMenu;
+        cmdRow.AddChild(cmdFleetBtn);
+        cmdStationBtn = new Button { Text = "[D] Station", CustomMinimumSize = new(0, 26) };
+        cmdStationBtn.Pressed += ToggleDockMenu;
+        cmdRow.AddChild(cmdStationBtn);
         AddChild(commandBar);
         LayoutCommandBar();
 
@@ -485,6 +499,8 @@ public partial class Atlas : Node2D
         if (rightScroll != null) rightScroll.Size = new(RightWidth - 20, Math.Max(100, Size.Y - 20));
         if (newUniverseBackdrop != null) newUniverseBackdrop.Size = Size;
         intelMenu?.Layout(Size);
+        fleetMenu?.Layout(Size);
+        dockMenu?.Layout(Size);
         LayoutCommandBar();
         if (newUniverseCard != null) newUniverseCard.Position = (Size - newUniverseCard.Size) * 0.5f;
         SaveWindowState();
@@ -1267,15 +1283,42 @@ public partial class Atlas : Node2D
     void LayoutCommandBar()
     {
         if (commandBar == null) return;
-        commandBar.Size = new(280, 38);
-        commandBar.Position = new((Size.X - 280f) / 2f, Size.Y - 46f);
+        commandBar.Size = new(520, 38);
+        commandBar.Position = new((Size.X - 520f) / 2f, Size.Y - 46f);
+    }
+
+    void CloseOtherMenus(PanelContainer? except)
+    {
+        if (intelMenu != null && intelMenu != except) intelMenu.Visible = false;
+        if (fleetMenu != null && fleetMenu != except) fleetMenu.Visible = false;
+        if (dockMenu != null && dockMenu != except) dockMenu.Visible = false;
     }
 
     void ToggleIntelMenu()
     {
         if (intelMenu == null || campaign?.World.Economy.Player == null) return;
-        intelMenu.Visible = !intelMenu.Visible;
-        if (intelMenu.Visible) intelMenu.Refresh(campaign.World.Economy);
+        bool show = !intelMenu.Visible;
+        CloseOtherMenus(intelMenu);
+        intelMenu.Visible = show;
+        if (show) intelMenu.Refresh(campaign.World.Economy);
+    }
+
+    void ToggleFleetMenu()
+    {
+        if (fleetMenu == null || campaign?.World.Economy.Player == null) return;
+        bool show = !fleetMenu.Visible;
+        CloseOtherMenus(fleetMenu);
+        fleetMenu.Visible = show;
+        if (show) fleetMenu.Refresh(campaign.World.Economy);
+    }
+
+    void ToggleDockMenu()
+    {
+        if (dockMenu == null || campaign?.World.Economy.Player?.DockedStationId == null) return;
+        bool show = !dockMenu.Visible;
+        CloseOtherMenus(dockMenu);
+        dockMenu.Visible = show;
+        if (show) dockMenu.Refresh(campaign.World.Economy);
     }
 
     void ToggleMapFlight()
@@ -1289,15 +1332,18 @@ public partial class Atlas : Node2D
 
         if (e is InputEventKey hk && hk.Pressed && !hk.Echo)
         {
-            if (hk.Keycode == Key.Escape && intelMenu != null && intelMenu.Visible)
+            if (hk.Keycode == Key.Escape && (intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true))
             {
-                intelMenu.Visible = false;
+                if (intelMenu != null) intelMenu.Visible = false;
+                if (fleetMenu != null) fleetMenu.Visible = false;
+                if (dockMenu != null) dockMenu.Visible = false;
                 return;
             }
-            if (hk.Keycode == Key.I && GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit)
+            if (GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit)
             {
-                ToggleIntelMenu();
-                return;
+                if (hk.Keycode == Key.I) { ToggleIntelMenu(); return; }
+                if (hk.Keycode == Key.L) { ToggleFleetMenu(); return; }
+                if (hk.Keycode == Key.D && campaign.World.Economy.Player?.DockedStationId.HasValue == true) { ToggleDockMenu(); return; }
             }
         }
 
@@ -1486,7 +1532,11 @@ public partial class Atlas : Node2D
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
         if (commandBar != null) commandBar.Visible = true;
+        if (cmdFleetBtn != null) cmdFleetBtn.Visible = !InCombat;
+        if (cmdStationBtn != null) cmdStationBtn.Visible = p.DockedStationId.HasValue;
         intelMenu?.Refresh(econ);
+        fleetMenu?.Refresh(econ);
+        dockMenu?.Refresh(econ);
 
         if (showDocked)
         {
