@@ -296,6 +296,42 @@ public sealed partial class IntelMenu : PanelContainer
             AddCard(card);
         }
 
+        AddSection("COMMODITY PRICE TRENDS", Amber);
+        foreach (var commodity in CommodityCatalog.All)
+        {
+            var series = new List<double>();
+            foreach (var snapshot in world.PriceHistory)
+                if (snapshot.MeanBuyPrices.TryGetValue(commodity.ToString(), out double price))
+                    series.Add(price);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            SpriteBank.AddCommodityIcon(row, commodity, 18);
+            var nameLabel = MakeLabel(commodity.ToString(), Primary, 12);
+            nameLabel.CustomMinimumSize = new Vector2(110, 0);
+            row.AddChild(nameLabel);
+            var sparkline = new PriceSparkline();
+            sparkline.SetSeries(series.ToArray());
+            row.AddChild(sparkline);
+            if (series.Count == 0)
+            {
+                row.AddChild(MakeLabel("— cr", Muted, 12));
+                row.AddChild(MakeLabel("0%", Muted, 12));
+            }
+            else
+            {
+                double latest = series[^1];
+                row.AddChild(MakeLabel($"{latest:0.0} cr", Primary, 12));
+                double pct = series.Count >= 2 && series[0] != 0
+                    ? (latest - series[0]) / series[0] * 100.0 : 0.0;
+                int rounded = (int)Math.Round(pct);
+                string badge = rounded > 0 ? $"+{rounded}%" : $"{rounded}%";
+                Color badgeColor = latest > series[0] * 1.03 ? Amber
+                    : latest < series[0] * 0.97 ? Emerald : Muted;
+                row.AddChild(MakeLabel(badge, badgeColor, 12));
+            }
+            _body.AddChild(row);
+        }
+
         AddSection("LATEST MEAN BUY PRICES", Cyan);
         if (world.PriceHistory.Count == 0) AddNote("No price history yet.");
         else
