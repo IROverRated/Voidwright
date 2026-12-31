@@ -3,10 +3,10 @@ using Voidwright.Combat;
 using Voidwright.Economy;
 
 /// <summary>
-/// Tabbed Station Services overlay: Market, Refit, Shipyard, Modules, Faction Desk.
-/// Styled with <see cref="UiTheme"/> like <see cref="IntelMenu"/>. All dynamic
-/// controls are created fresh inside <see cref="Rebuild"/> and freed on the
-/// next rebuild; only persistent chrome is held as fields.
+/// Tabbed Station Services overlay: Overview, Market, Refit, Shipyard,
+/// Modules, Faction Desk, Station Info. Styled with <see cref="UiTheme"/>.
+/// Dynamic controls are created fresh inside <see cref="Rebuild"/> and freed
+/// on the next rebuild; only persistent chrome is held as fields.
 /// <see cref="Refresh"/> is a no-op while hidden.
 /// </summary>
 public sealed partial class DockMenu : PanelContainer
@@ -18,9 +18,10 @@ public sealed partial class DockMenu : PanelContainer
     static readonly Color Cyan = new("5cc8ff");
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
+    static readonly Color Gold = new("ffd166");
 
-    static readonly string[] TabNames = { "Market", "Refit", "Shipyard", "Modules", "Faction Desk", "Station Info" };
-    static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "cruiser_heavy", "destroyer_lancer", "carrier_bastion" };
+    static readonly string[] TabNames = { "Overview", "Market", "Refit", "Shipyard", "Modules", "Faction Desk", "Station Info" };
+    static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "destroyer_lancer", "cruiser_heavy", "carrier_bastion" };
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
@@ -28,7 +29,7 @@ public sealed partial class DockMenu : PanelContainer
     readonly VBoxContainer _body = new();
     readonly Label _title = new();
     readonly Label _status = new();
-    readonly Button[] _tabButtons = new Button[6];
+    readonly Button[] _tabButtons = new Button[7];
 
     EconomyWorld? _world;
     int _activeTab;
@@ -83,8 +84,8 @@ public sealed partial class DockMenu : PanelContainer
 
     public void Layout(Vector2 viewportSize)
     {
-        float w = Math.Min(880f, Math.Max(320f, viewportSize.X - 40f));
-        float h = Math.Min(580f, Math.Max(240f, viewportSize.Y - 90f));
+        float w = Math.Min(960f, Math.Max(360f, viewportSize.X - 40f));
+        float h = Math.Min(600f, Math.Max(260f, viewportSize.Y - 90f));
         Size = new Vector2(w, h);
         Position = new Vector2((viewportSize.X - w) / 2f, Math.Max(8f, (viewportSize.Y - h) / 2f - 20f));
     }
@@ -144,16 +145,17 @@ public sealed partial class DockMenu : PanelContainer
         BuildPortBanner(_world, station);
         switch (_activeTab)
         {
-            case 0: BuildMarket(_world, station); break;
-            case 1: BuildRefit(_world, station); break;
-            case 2: BuildShipyard(_world, station); break;
-            case 3: BuildModules(_world, station); break;
-            case 4: BuildFactionDesk(_world, station); break;
+            case 0: BuildOverview(_world, station); break;
+            case 1: BuildMarket(_world, station); break;
+            case 2: BuildRefit(_world, station); break;
+            case 3: BuildShipyard(_world, station); break;
+            case 4: BuildModules(_world, station); break;
+            case 5: BuildFactionDesk(_world, station); break;
             default: BuildStationInfo(_world, station); break;
         }
     }
 
-    // ---- shared helpers (mirror IntelMenu) ----
+    // ---- shared helpers ----
 
     Label MakeLabel(string text, Color color, int size = 12, bool autowrap = false)
     {
@@ -162,6 +164,26 @@ public sealed partial class DockMenu : PanelContainer
         lbl.AddThemeColorOverride("font_color", color);
         if (autowrap) lbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         return lbl;
+    }
+
+    Label MakePill(string text, Color color, int size = 11)
+    {
+        var pill = MakeLabel(text, Colors.White, size);
+        pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(color.R, color.G, color.B, 0.35f), color, 1, 8, 8, 2));
+        pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        return pill;
+    }
+
+    ProgressBar MakeBar(double value, double max, Color color, int height = 10)
+    {
+        var bar = new ProgressBar
+        {
+            MinValue = 0, MaxValue = Math.Max(1.0, max), Value = Math.Clamp(value, 0, Math.Max(1.0, max)),
+            ShowPercentage = false, CustomMinimumSize = new Vector2(0, height)
+        };
+        bar.AddThemeStyleboxOverride("background", UiTheme.MakeBox(new Color(0.05f, 0.09f, 0.15f, 0.9f), UiTheme.BorderSubtle, 1, 3, 0, 0));
+        bar.AddThemeStyleboxOverride("fill", UiTheme.MakeBox(new Color(color.R, color.G, color.B, 0.85f), Colors.Transparent, 0, 3, 0, 0));
+        return bar;
     }
 
     void AddSection(string title, Color color)
@@ -175,6 +197,17 @@ public sealed partial class DockMenu : PanelContainer
 
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
+    static PanelContainer MakeCard(Control content, Color? border = null)
+    {
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, border ?? UiTheme.BorderSubtle, 1, 5, 10, 8));
+        card.AddChild(content);
+        return card;
+    }
+
+    void AddCard(Control content, Color? border = null) => _body.AddChild(MakeCard(content, border));
+    static void AddCardTo(Control parent, Control content, Color? border = null) => parent.AddChild(MakeCard(content, border));
+
     static void AddFactionEmblem(Control parent, int factionId, int size = 28)
     {
         string? name = SpriteBank.FactionEmblemName(factionId);
@@ -183,54 +216,121 @@ public sealed partial class DockMenu : PanelContainer
         if (tex == null) return;
         parent.AddChild(new TextureRect
         {
-            Texture = tex,
-            CustomMinimumSize = new Vector2(size, size),
+            Texture = tex, CustomMinimumSize = new Vector2(size, size),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
         });
     }
 
-    void AddCard(Control content)
-    {
-        var card = new PanelContainer();
-        card.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderSubtle, 1, 5, 10, 8));
-        card.AddChild(content);
-        _body.AddChild(card);
-    }
-
-    void AddSpritePreview(Control parent, string spriteName)
+    void AddSpritePreview(Control parent, string spriteName, int size = 64)
     {
         var tex = SpriteBank.Get(spriteName);
         if (tex != null)
-        {
             parent.AddChild(new TextureRect
             {
-                Texture = tex,
-                CustomMinimumSize = new Vector2(64, 64),
+                Texture = tex, CustomMinimumSize = new Vector2(size, size),
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                 SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
             });
-        }
         else parent.AddChild(MakeLabel($"[{spriteName}]", Muted, 11));
     }
 
-    static string HullDisplayName(string hullId)
+    /// <summary>Framed sprite preview (PanelContainer + CenterContainer).</summary>
+    void AddFramedSprite(Control parent, string spriteName, int size)
     {
-        try { return HullCatalog.Get(hullId).DisplayName; }
-        catch { return hullId; }
+        var frame = new PanelContainer();
+        frame.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(0.04f, 0.07f, 0.12f, 0.95f), UiTheme.BorderAccent, 1, 6, 10, 10));
+        frame.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        var center = new CenterContainer();
+        frame.AddChild(center);
+        AddSpritePreview(center, spriteName, size);
+        parent.AddChild(frame);
     }
 
-    static string CostText(int metal, int hullParts, int electronics, long credits) =>
-        $"{metal} Metal · {hullParts} HullParts · {electronics} Electronics · {credits:N0} cr";
+    static string StationSpriteName(string role)
+    {
+        string r = role.ToLowerInvariant();
+        return r.Contains("mine") || r.Contains("extract") ? "station_mine"
+            : r.Contains("fuel") ? "station_fuel_depot"
+            : r.Contains("shipyard") || r.Contains("refin") ? "station_shipyard"
+            : "station_hub";
+    }
 
     static string SystemName(EconomyWorld world, int systemId) =>
         systemId >= 0 && systemId < world.Map.Systems.Length
             ? (string.IsNullOrEmpty(world.Map.Systems[systemId].Name) ? $"VW-{systemId:D5}" : world.Map.Systems[systemId].Name)
             : $"System {systemId}";
 
-    /// <summary>Unified dark-glass port header shown at the top of every tab.</summary>
+    static string CostText(int metal, int hullParts, int electronics, long credits) =>
+        $"{metal} Metal · {hullParts} HullParts · {electronics} Electronics · {credits:N0} cr";
+
+    static HullDef FlagshipHull()
+    {
+        try { return HullCatalog.Get("kestrel_freighter"); }
+        catch { return HullCatalog.KestrelFreighter; }
+    }
+
+    static string ArchetypeBadge(WeaponArchetype a) => a switch
+    {
+        WeaponArchetype.Railgun => "RAIL", WeaponArchetype.BeamLance => "BEAM",
+        WeaponArchetype.MissileSalvo => "MSL", WeaponArchetype.Autocannon => "AUTO",
+        WeaponArchetype.PulseLaser => "PLS", WeaponArchetype.PointDefense => "PD",
+        WeaponArchetype.FlakCannon => "FLK", WeaponArchetype.PlasmaCannon => "PLS", _ => "AUTO"
+    };
+
+    /// <summary>Color-coded material/credit availability check. Shows raw
+    /// station stock via <see cref="Station.GetStock"/> (the stock the
+    /// purchase actions draw from), not reservation-adjusted availability.</summary>
+    HBoxContainer CostCheckLabel(EconomyWorld world, Station station, int metal, int hullParts, int electronics, long credits)
+    {
+        var p = world.Player!;
+        long playerCredits = world.GetFirm(p.FirmId).Credits;
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        AddCostToken(row, $"{metal} Metal (have {station.GetStock(Commodity.Metal)})", station.GetStock(Commodity.Metal) >= metal);
+        AddCostToken(row, $"{hullParts} HullParts (have {station.GetStock(Commodity.HullParts)})", station.GetStock(Commodity.HullParts) >= hullParts);
+        AddCostToken(row, $"{electronics} Electronics (have {station.GetStock(Commodity.Electronics)})", station.GetStock(Commodity.Electronics) >= electronics);
+        AddCostToken(row, $"{credits:N0} cr (have {playerCredits:N0})", playerCredits >= credits);
+        return row;
+    }
+
+    void AddCostToken(HBoxContainer parent, string text, bool ok)
+    {
+        var lbl = MakeLabel(text, ok ? Emerald : Coral, 11);
+        lbl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        parent.AddChild(lbl);
+    }
+
+    static bool CanAfford(EconomyWorld world, Station station, int metal, int hullParts, int electronics, long credits)
+    {
+        var p = world.Player!;
+        return station.GetStock(Commodity.Metal) >= metal
+            && station.GetStock(Commodity.HullParts) >= hullParts
+            && station.GetStock(Commodity.Electronics) >= electronics
+            && world.GetFirm(p.FirmId).Credits >= credits;
+    }
+
+    /// <summary>Adds [Refuel +10] / [Refuel Full] buttons with cost preview and disabled state.</summary>
+    void AddRefuelButtons(Control parent, EconomyWorld world, Station station)
+    {
+        var p = world.Player!;
+        int missing = p.FuelCapacity - p.Fuel;
+        int fuelAvail = station.AvailableToSell(Commodity.Fuel);
+        int price = PlayerActions.GetStationSellPrice(station, Commodity.Fuel);
+        var plus10 = new Button { Text = "[Refuel +10]", CustomMinimumSize = new(0, 26), Disabled = missing <= 0 || fuelAvail <= 0 };
+        plus10.Pressed += () => { var (ok, msg) = PlayerActions.Refuel(world, 10); SetStatus(msg, ok); Refresh(world); };
+        parent.AddChild(plus10);
+        string fullText = missing <= 0 ? "[Refuel Full] — Full" : fuelAvail <= 0 ? "[Refuel Full] — No Fuel" : $"[Refuel Full] ({missing} · {missing * price:N0} cr)";
+        var full = new Button { Text = fullText, CustomMinimumSize = new(0, 26), Disabled = missing <= 0 || fuelAvail <= 0 };
+        int qty = missing;
+        full.Pressed += () => { var (ok, msg) = PlayerActions.Refuel(world, qty); SetStatus(msg, ok); Refresh(world); };
+        parent.AddChild(full);
+    }
+
+    // ---- Port Banner ----
+
     void BuildPortBanner(EconomyWorld world, Station station)
     {
         var p = world.Player!;
@@ -243,16 +343,13 @@ public sealed partial class DockMenu : PanelContainer
         card.AddChild(row);
         var tex = SpriteBank.Get(StationSpriteName(station.Role));
         if (tex != null)
-        {
             row.AddChild(new TextureRect
             {
-                Texture = tex,
-                CustomMinimumSize = new Vector2(44, 44),
+                Texture = tex, CustomMinimumSize = new Vector2(44, 44),
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                 SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
             });
-        }
         else row.AddChild(MakeLabel("[station]", Muted, 11));
         AddFactionEmblem(row, owner.FactionId, 24);
         var center = new VBoxContainer();
@@ -261,8 +358,7 @@ public sealed partial class DockMenu : PanelContainer
         row.AddChild(center);
         center.AddChild(MakeLabel(station.Name, Colors.White, 15));
         center.AddChild(MakeLabel($"{station.Role} · {owner.Name} · {SystemName(world, station.SystemId)}", Muted, 11));
-        if (station.Population > 0)
-            center.AddChild(MakeLabel($"Population: {station.Population:N0}", Muted, 11));
+        if (station.Population > 0) center.AddChild(MakeLabel($"Population: {station.Population:N0}", Muted, 11));
         if (station.RationingActive)
         {
             var badge = MakeLabel("RATIONING", Colors.White, 11);
@@ -270,208 +366,366 @@ public sealed partial class DockMenu : PanelContainer
             center.AddChild(badge);
         }
         var right = new VBoxContainer();
-        right.AddThemeConstantOverride("separation", 2);
+        right.AddThemeConstantOverride("separation", 3);
+        right.CustomMinimumSize = new Vector2(190, 0);
         row.AddChild(right);
         right.AddChild(MakeLabel($"{world.GetFirm(p.FirmId).Credits:N0} cr", new Color("ffd75e"), 13));
-        right.AddChild(MakeLabel($"Fuel {p.Fuel}/{p.FuelCapacity}", Muted, 12));
-        right.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}", Muted, 12));
+        var fuelBar = MakeBar(p.Fuel, Math.Max(1, p.FuelCapacity), Amber, 8);
+        fuelBar.CustomMinimumSize = new Vector2(170, 8);
+        right.AddChild(fuelBar);
+        right.AddChild(MakeLabel($"Fuel {p.Fuel}/{p.FuelCapacity}", Muted, 11));
+        var cargoBar = MakeBar(p.CargoUsed, Math.Max(1, p.CargoCapacity), Cyan, 8);
+        cargoBar.CustomMinimumSize = new Vector2(170, 8);
+        right.AddChild(cargoBar);
+        right.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}", Muted, 11));
         var undock = new Button { Text = "[Undock]", CustomMinimumSize = new(0, 26) };
-        undock.Pressed += () =>
-        {
-            PlayerActions.Undock(world);
-            Visible = false;
-        };
+        undock.Pressed += () => { PlayerActions.Undock(world); Visible = false; };
         right.AddChild(undock);
     }
 
-    // ---- Tab 0: Market & Refuel ----
+    // ---- Tab 0: Overview ----
 
-    static string StationSpriteName(string role)
+    void BuildOverview(EconomyWorld world, Station station)
     {
-        string r = role.ToLowerInvariant();
-        return r.Contains("mine") || r.Contains("extract") ? "station_mine"
-            : r.Contains("fuel") ? "station_fuel_depot"
-            : r.Contains("shipyard") || r.Contains("refin") ? "station_shipyard"
-            : "station_hub";
+        var p = world.Player!;
+        var columns = new HBoxContainer();
+        columns.AddThemeConstantOverride("separation", 12);
+        _body.AddChild(columns);
+        var left = new VBoxContainer();
+        left.AddThemeConstantOverride("separation", 6);
+        left.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        left.SizeFlagsStretchRatio = 1f;
+        columns.AddChild(left);
+        var right = new VBoxContainer();
+        right.AddThemeConstantOverride("separation", 6);
+        right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        right.SizeFlagsStretchRatio = 1f;
+        columns.AddChild(right);
+
+        // Left: Docking & Maintenance
+        var maint = new VBoxContainer();
+        maint.AddThemeConstantOverride("separation", 4);
+        maint.AddChild(MakeLabel("DOCKING & MAINTENANCE", Cyan, 12));
+        maint.AddChild(MakeLabel($"Fuel {p.Fuel}/{p.FuelCapacity}", Primary, 12));
+        var fuelBar = MakeBar(p.Fuel, Math.Max(1, p.FuelCapacity), Amber, 12);
+        fuelBar.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        maint.AddChild(fuelBar);
+        var refuelRow = new HBoxContainer();
+        refuelRow.AddThemeConstantOverride("separation", 8);
+        maint.AddChild(refuelRow);
+        AddRefuelButtons(refuelRow, world, station);
+        var hull = FlagshipHull();
+        double armor = p.InstalledHullMods.Contains("heavy_armor") ? hull.MaxArmor * 1.35 : hull.MaxArmor;
+        maint.AddChild(MakeLabel($"Flagship: {p.ShipName} ({p.HullName})", Primary, 12, autowrap: true));
+        maint.AddChild(MakeLabel($"Readiness: {p.CombatReadiness * 100:0}% CR · Shield {hull.MaxShield:0} · Armor {armor:0} · Hull {hull.MaxHull:0}", Muted, 12, autowrap: true));
+        maint.AddChild(MakeLabel($"Escorts: {p.Escorts.Count} · Cargo Hold: {p.CargoUsed}/{p.CargoCapacity} · Hull Mods: {p.InstalledHullMods.Count}/3", Muted, 12, autowrap: true));
+        AddCardTo(left, maint);
+
+        // Left: Quick-Jump Grid
+        var jumpCard = new VBoxContainer();
+        jumpCard.AddThemeConstantOverride("separation", 4);
+        jumpCard.AddChild(MakeLabel("STATION SERVICES", Cyan, 12));
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 8);
+        grid.AddThemeConstantOverride("v_separation", 8);
+        jumpCard.AddChild(grid);
+        int commodityCount = CommodityCatalog.All.Count(c => station.GetCapacity(c) > 0 || station.Quotes.Any(q => q.Commodity == c));
+        var owner = world.GetFirm(station.OwnerFirmId);
+        int standing = owner.FactionId > 0 ? p.GetStanding(owner.FactionId) : 0;
+        AddJumpButton(grid, "Market", $"· {commodityCount} commodities", 1);
+        AddJumpButton(grid, "Refit", $"· {p.InstalledHullMods.Count}/3 hull mods", 2);
+        AddJumpButton(grid, "Shipyard", $"· {EscortHulls.Length} hulls", 3);
+        AddJumpButton(grid, "Faction Desk", owner.FactionId > 0 ? $"· Standing {standing:+#;-#;0}" : "· No faction", 5);
+        AddCardTo(left, jumpCard);
+
+        // Right: Contracts & Opportunities
+        var contracts = new VBoxContainer();
+        contracts.AddThemeConstantOverride("separation", 4);
+        contracts.AddChild(MakeLabel("STATION CONTRACTS & OPPORTUNITIES", Amber, 12));
+        if (p.ActiveJob is PlayerJob active)
+        {
+            contracts.AddChild(MakeLabel($"ACTIVE: {active.Delivered}/{active.Quantity} {active.Commodity} → {active.DestStationName} (+{active.BonusCredits} cr)", Amber, 12, autowrap: true));
+            contracts.AddChild(MakeLabel($"Deadline tick {active.DeadlineTick}", Muted, 11));
+        }
+        var local = PlayerActions.GetAvailableJobs(world)
+            .Where(j => j.DestStationId == station.Id || j.IsUrgentShortage)
+            .Take(3).ToList();
+        if (local.Count == 0 && p.ActiveJob == null)
+            contracts.AddChild(MakeLabel("No local contracts available. Trade or check shortage demands below.", Muted, 12, autowrap: true));
+        foreach (var job in local)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            var desc = MakeLabel($"{(job.IsUrgentShortage ? "[URGENT] " : "")}{job.Quantity} {job.Commodity} → {job.DestStationName} (+{job.BonusCredits} cr)", Primary, 12, autowrap: true);
+            desc.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            row.AddChild(desc);
+            var accept = new Button { Text = "[Accept]", CustomMinimumSize = new Vector2(78, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, Disabled = p.ActiveJob != null };
+            var captured = job;
+            accept.Pressed += () => { var (ok, msg) = PlayerActions.AcceptJob(world, captured); SetStatus(msg, ok); Refresh(world); };
+            row.AddChild(accept);
+            contracts.AddChild(row);
+        }
+        var shortages = station.Demands.Where(d => d.Status.StartsWith("Shortage", StringComparison.Ordinal)).Take(2).ToList();
+        foreach (var d in shortages)
+            contracts.AddChild(MakeLabel($"Shortage: {d.Commodity} (target {d.TargetStock}, stock {station.GetStock(d.Commodity)})", Coral, 11, autowrap: true));
+        AddCardTo(right, contracts);
+
+        // Right: Operations Summary
+        var ops = new VBoxContainer();
+        ops.AddThemeConstantOverride("separation", 3);
+        ops.AddChild(MakeLabel("STATION OPERATIONS", Cyan, 12));
+        var faction = world.Factions.FirstOrDefault(f => f.Id == owner.FactionId);
+        ops.AddChild(MakeLabel($"Owner Firm: {owner.Name}", Primary, 12));
+        ops.AddChild(MakeLabel($"Faction: {faction?.Name ?? "Independent"}", Muted, 12));
+        ops.AddChild(MakeLabel($"Population: {station.Population:N0}", Muted, 12));
+        if (station.RationingActive) ops.AddChild(MakeLabel("RATIONING ACTIVE", Amber, 12));
+        ops.AddChild(MakeLabel($"Production lines: {station.Production.Count}", Muted, 12));
+        ops.AddChild(MakeLabel($"Installed Modules: {station.InstalledModules.Count}", Muted, 12));
+        AddCardTo(right, ops);
     }
+
+    void AddJumpButton(GridContainer grid, string title, string badge, int tab)
+    {
+        var btn = new Button { Text = $"{title}\n{badge}", CustomMinimumSize = new Vector2(0, 44), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        btn.Pressed += () => SelectTab(tab);
+        grid.AddChild(btn);
+    }
+
+    // ---- Tab 1: Market ----
 
     void BuildMarket(EconomyWorld world, Station station)
     {
         var p = world.Player!;
-        var refuelRow = new HBoxContainer();
-        refuelRow.AddThemeConstantOverride("separation", 8);
-        _body.AddChild(refuelRow);
-        var refuel = new Button { Text = "[Refuel +10]", CustomMinimumSize = new(0, 26) };
-        refuel.Pressed += () =>
-        {
-            var (ok, msg) = PlayerActions.Refuel(world, 10);
-            SetStatus(msg, ok);
-            Refresh(world);
-        };
-        refuelRow.AddChild(refuel);
+        var top = new HBoxContainer();
+        top.AddThemeConstantOverride("separation", 8);
+        _body.AddChild(top);
+        top.AddChild(MakeLabel($"Fuel {p.Fuel}/{p.FuelCapacity}", Amber, 12));
+        var fuelBar = MakeBar(p.Fuel, Math.Max(1, p.FuelCapacity), Amber, 8);
+        fuelBar.CustomMinimumSize = new Vector2(90, 8);
+        top.AddChild(fuelBar);
+        AddRefuelButtons(top, world, station);
+        top.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}", Cyan, 12));
+        var cargoBar = MakeBar(p.CargoUsed, Math.Max(1, p.CargoCapacity), Cyan, 8);
+        cargoBar.CustomMinimumSize = new Vector2(90, 8);
+        top.AddChild(cargoBar);
+        var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        top.AddChild(spacer);
+        top.AddChild(MakeLabel($"{world.GetFirm(p.FirmId).Credits:N0} cr", Gold, 13));
 
-        AddSection("MARKET", Cyan);
+        // Aligned header
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(header);
+        AddHeaderCell(header, "COMMODITY", 128);
+        AddHeaderCell(header, "STOCK", 115);
+        AddHeaderCell(header, "TREND", 74);
+        AddHeaderCell(header, "BUY", 64);
+        AddHeaderCell(header, "SELL", 64);
+        AddHeaderCell(header, "HELD", 48);
+        var tradeHead = MakeLabel("TRADE", Cyan, 11);
+        tradeHead.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        header.AddChild(tradeHead);
+
         bool any = false;
         foreach (var c in CommodityCatalog.All)
         {
             if (station.GetCapacity(c) <= 0 && !station.Quotes.Any(q => q.Commodity == c)) continue;
             any = true;
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 6);
-            _body.AddChild(row);
-            SpriteBank.AddCommodityIcon(row, c, 20);
-            row.AddChild(MakeLabel(c.ToString(), Primary, 12));
-            row.AddChild(MakeLabel($"Stock {station.GetStock(c)}/{station.GetCapacity(c)}", Muted, 12));
-            row.AddChild(MakeLabel($"Buy {PlayerActions.GetStationSellPrice(station, c)} cr", Emerald, 12));
-            row.AddChild(MakeLabel($"Sell {PlayerActions.GetStationBuyPrice(station, c)} cr", Amber, 12));
-            row.AddChild(MakeLabel($"Held {p.GetCargo(c)}", Muted, 12));
-            var rowSpacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            row.AddChild(rowSpacer);
-            foreach (int qty in new[] { 1, 5 })
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 6);
+            AddCard(card);
+            // Commodity (128)
+            var commCell = new HBoxContainer();
+            commCell.AddThemeConstantOverride("separation", 4);
+            commCell.CustomMinimumSize = new Vector2(128, 0);
+            SpriteBank.AddCommodityIcon(commCell, c, 20);
+            commCell.AddChild(MakeLabel(c.ToString(), Primary, 12));
+            card.AddChild(commCell);
+            // Stock (115)
+            var stockCell = new HBoxContainer();
+            stockCell.AddThemeConstantOverride("separation", 4);
+            stockCell.CustomMinimumSize = new Vector2(115, 0);
+            var bar = MakeBar(station.GetStock(c), Math.Max(1, station.GetCapacity(c)), Emerald, 8);
+            bar.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            stockCell.AddChild(bar);
+            stockCell.AddChild(MakeLabel($"{station.GetStock(c)}/{station.GetCapacity(c)}", Muted, 11));
+            card.AddChild(stockCell);
+            // Trend (74)
+            var series = new List<double>();
+            foreach (var snapshot in world.PriceHistory)
+                if (snapshot.MeanBuyPrices.TryGetValue(c.ToString(), out double price)) series.Add(price);
+            if (series.Count >= 2)
             {
-                var buy = new Button { Text = $"[Buy {qty}]", CustomMinimumSize = new(0, 26) };
-                Commodity cc = c; int q = qty;
-                buy.Pressed += () =>
-                {
-                    var (ok, msg) = PlayerActions.BuyCommodity(world, cc, q);
-                    SetStatus(msg, ok);
-                    Refresh(world);
-                };
-                row.AddChild(buy);
+                var spark = new PriceSparkline();
+                spark.CustomMinimumSize = new Vector2(74, 22);
+                spark.SetSeries(series.ToArray());
+                card.AddChild(spark);
             }
-            foreach (int qty in new[] { 1, 5 })
+            else
             {
-                var sell = new Button { Text = $"[Sell {qty}]", CustomMinimumSize = new(0, 26) };
-                Commodity cc = c; int q = qty;
-                sell.Pressed += () =>
-                {
-                    var (ok, msg) = PlayerActions.SellCommodity(world, cc, q);
-                    SetStatus(msg, ok);
-                    Refresh(world);
-                };
-                row.AddChild(sell);
+                var flat = MakeLabel("—", Muted, 12);
+                flat.CustomMinimumSize = new Vector2(74, 0);
+                card.AddChild(flat);
             }
+            // Prices
+            var buyLbl = MakeLabel($"{PlayerActions.GetStationSellPrice(station, c)}", Emerald, 12);
+            buyLbl.CustomMinimumSize = new Vector2(64, 0);
+            card.AddChild(buyLbl);
+            var sellLbl = MakeLabel($"{PlayerActions.GetStationBuyPrice(station, c)}", Amber, 12);
+            sellLbl.CustomMinimumSize = new Vector2(64, 0);
+            card.AddChild(sellLbl);
+            // Held
+            int held = p.GetCargo(c);
+            var heldLbl = MakeLabel($"{held}", held > 0 ? Cyan : Muted, 12);
+            heldLbl.CustomMinimumSize = new Vector2(48, 0);
+            card.AddChild(heldLbl);
+            // Trade buttons (ExpandFill)
+            var trade = new HBoxContainer();
+            trade.AddThemeConstantOverride("separation", 4);
+            trade.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            card.AddChild(trade);
+            int unitPrice = PlayerActions.GetStationSellPrice(station, c);
+            int maxBuy = unitPrice > 0 ? (int)Math.Min(station.AvailableToSell(c), Math.Min(p.CargoFree, world.GetFirm(p.FirmId).Credits / unitPrice)) : 0;
+            AddTradeButton(trade, world, c, 1, true, false);
+            AddTradeButton(trade, world, c, 5, true, false);
+            var maxBtn = new Button { Text = "[Max]", CustomMinimumSize = new Vector2(52, 26), Disabled = maxBuy <= 0 };
+            int mb = maxBuy; Commodity mc = c;
+            maxBtn.Pressed += () => { var (ok, msg) = PlayerActions.BuyCommodity(world, mc, mb); SetStatus(msg, ok); Refresh(world); };
+            trade.AddChild(maxBtn);
+            AddTradeButton(trade, world, c, 1, false, false);
+            AddTradeButton(trade, world, c, 5, false, false);
+            var allBtn = new Button { Text = "[All]", CustomMinimumSize = new Vector2(52, 26), Disabled = held <= 0 };
+            int ha = held; Commodity ac = c;
+            allBtn.Pressed += () => { var (ok, msg) = PlayerActions.SellCommodity(world, ac, ha); SetStatus(msg, ok); Refresh(world); };
+            trade.AddChild(allBtn);
         }
         if (!any) AddNote("No commodities are traded at this station.");
     }
 
-    // ---- Tab 1: Refit ----
+    void AddHeaderCell(HBoxContainer parent, string text, float width)
+    {
+        var lbl = MakeLabel(text, Cyan, 11);
+        lbl.CustomMinimumSize = new Vector2(width, 0);
+        parent.AddChild(lbl);
+    }
+
+    void AddTradeButton(HBoxContainer parent, EconomyWorld world, Commodity c, int qty, bool buy, bool _)
+    {
+        var btn = new Button { Text = buy ? $"[+{qty}]" : $"[-{qty}]", CustomMinimumSize = new Vector2(44, 26) };
+        Commodity cc = c; int q = qty;
+        btn.Pressed += () =>
+        {
+            var (ok, msg) = buy ? PlayerActions.BuyCommodity(world, cc, q) : PlayerActions.SellCommodity(world, cc, q);
+            SetStatus(msg, ok);
+            Refresh(world);
+        };
+        parent.AddChild(btn);
+    }
+
+    // ---- Tab 2: Refit ----
 
     void BuildRefit(EconomyWorld world, Station station)
     {
         var p = world.Player!;
-        AddSection("HULL MODS", Cyan);
+        var columns = new HBoxContainer();
+        columns.AddThemeConstantOverride("separation", 12);
+        _body.AddChild(columns);
+        var left = new VBoxContainer();
+        left.AddThemeConstantOverride("separation", 6);
+        left.CustomMinimumSize = new Vector2(270, 0);
+        columns.AddChild(left);
+        var right = new VBoxContainer();
+        right.AddThemeConstantOverride("separation", 6);
+        right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        columns.AddChild(right);
+
+        var hull = FlagshipHull();
+        var flagship = new VBoxContainer();
+        flagship.AddThemeConstantOverride("separation", 4);
+        AddFramedSprite(flagship, SpriteBank.HullSpriteName(hull.Id), 96);
+        flagship.AddChild(MakeLabel(p.ShipName, Primary, 13));
+        flagship.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
+        flagship.AddChild(MakeLabel($"Hull Mod Slots: {p.InstalledHullMods.Count}/3", Cyan, 12));
+        bool hasArmor = p.InstalledHullMods.Contains("heavy_armor");
+        bool hasFlux = p.InstalledHullMods.Contains("flux_distributor");
+        bool hasThrusters = p.InstalledHullMods.Contains("auxiliary_thrusters");
+        flagship.AddChild(MakeLabel($"Shield: {hull.MaxShield:0}", Muted, 12));
+        flagship.AddChild(MakeLabel($"Armor: {(hasArmor ? hull.MaxArmor * 1.35 : hull.MaxArmor):0}" + (hasArmor ? " (+35%)" : ""), hasArmor ? Emerald : Muted, 12));
+        flagship.AddChild(MakeLabel($"Hull: {hull.MaxHull:0}", Muted, 12));
+        flagship.AddChild(MakeLabel($"Flux Cap/Diss: {hull.MaxFlux:0} / {(hasFlux ? hull.FluxDissipation * 1.2 : hull.FluxDissipation):0}" + (hasFlux ? " (+20%)" : ""), hasFlux ? Emerald : Muted, 12));
+        flagship.AddChild(MakeLabel($"Speed/Turn: {(hasThrusters ? hull.MaxSpeed * 1.2 : hull.MaxSpeed):0} / {(hasThrusters ? hull.TurnRate * 1.2 : hull.TurnRate):0.0}" + (hasThrusters ? " (+20%)" : ""), hasThrusters ? Emerald : Muted, 12));
+        AddCardTo(left, flagship);
+
         foreach (var mod in HullModCatalog.All)
         {
-            var card = new VBoxContainer();
-            card.AddThemeConstantOverride("separation", 3);
-            var head = new HBoxContainer();
-            head.AddThemeConstantOverride("separation", 6);
-            SpriteBank.AddIcon(head, SpriteBank.HullModIconName(mod.Id), 24);
-            head.AddChild(MakeLabel(mod.Name, Primary, 12));
-            var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            head.AddChild(spacer);
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 8);
+            SpriteBank.AddIcon(card, SpriteBank.HullModIconName(mod.Id), 24);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 2);
+            info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            info.AddChild(MakeLabel(mod.Name, Primary, 12));
+            info.AddChild(MakeLabel(mod.Summary, Muted, 12, autowrap: true));
+            info.AddChild(CostCheckLabel(world, station, mod.MetalCost, mod.HullPartsCost, mod.ElectronicsCost, mod.CreditCost));
+            card.AddChild(info);
             if (p.InstalledHullMods.Contains(mod.Id))
             {
-                var pill = MakeLabel("INSTALLED", Colors.White, 11);
-                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Emerald.R, Emerald.G, Emerald.B, 0.35f), Emerald, 1, 8, 8, 2));
-                head.AddChild(pill);
+                var pill = MakePill("INSTALLED", Emerald);
+                pill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+                card.AddChild(pill);
             }
             else
             {
-                var install = new Button { Text = "[Install]", CustomMinimumSize = new(0, 26) };
+                var install = new Button { Text = "[Install]", CustomMinimumSize = new Vector2(84, 28), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, Disabled = p.InstalledHullMods.Count >= 3 };
                 string modId = mod.Id;
-                install.Pressed += () =>
-                {
-                    var (ok, msg) = PlayerActions.InstallHullMod(world, modId);
-                    SetStatus(msg, ok);
-                    Refresh(world);
-                };
-                head.AddChild(install);
+                install.Pressed += () => { var (ok, msg) = PlayerActions.InstallHullMod(world, modId); SetStatus(msg, ok); Refresh(world); };
+                card.AddChild(install);
             }
-            card.AddChild(head);
-            card.AddChild(MakeLabel(mod.Summary, Muted, 12, autowrap: true));
-            card.AddChild(MakeLabel(CostText(mod.MetalCost, mod.HullPartsCost, mod.ElectronicsCost, mod.CreditCost), Muted, 12));
-            AddCard(card);
+            AddCardTo(right, card);
         }
-        AddNote($"Hull mod slots: {p.InstalledHullMods.Count}/3. Costs are drawn from {station.Name} stock.");
     }
 
-    // ---- Tab 2: Shipyard ----
+    // ---- Tab 3: Shipyard ----
 
     void BuildShipyard(EconomyWorld world, Station station)
     {
         AddSection("ESCORT HULLS", Cyan);
         foreach (var hullId in EscortHulls)
         {
-            var card = new VBoxContainer();
-            card.AddThemeConstantOverride("separation", 3);
+            HullDef hull;
+            try { hull = HullCatalog.Get(hullId); } catch { continue; }
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 10);
+            AddFramedSprite(card, SpriteBank.HullSpriteName(hullId), 64);
+            var center = new VBoxContainer();
+            center.AddThemeConstantOverride("separation", 3);
+            center.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             var head = new HBoxContainer();
-            head.AddThemeConstantOverride("separation", 8);
-            AddSpritePreview(head, SpriteBank.HullSpriteName(hullId));
-            var info = new VBoxContainer();
-            info.AddThemeConstantOverride("separation", 2);
-            info.AddChild(MakeLabel(HullDisplayName(hullId), Primary, 12));
-            info.AddChild(MakeLabel(CostText(4, 3, 2, 600), Muted, 12));
-            var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            head.AddChild(spacer);
-            var buy = new Button { Text = "[Buy Escort]", CustomMinimumSize = new(0, 26) };
+            head.AddThemeConstantOverride("separation", 6);
+            head.AddChild(MakeLabel(hull.DisplayName, Primary, 13));
+            var rolePill = MakePill(hull.Role.ToUpperInvariant(), Cyan);
+            rolePill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+            head.AddChild(rolePill);
+            var sysPill = MakePill($"SYS: {hull.ShipSystem}", Violet);
+            sysPill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+            head.AddChild(sysPill);
+            center.AddChild(head);
+            center.AddChild(MakeLabel($"SHD {hull.MaxShield:0} · ARM {hull.MaxArmor:0} · HULL {hull.MaxHull:0} · SPD {hull.MaxSpeed:0} · FLUX {hull.MaxFlux:0}", Muted, 12));
+            string weapons = "Weapons: " + string.Join(" · ", hull.Hardpoints.Select(hp => $"{hp.Name} ({ArchetypeBadge(hp.Archetype)})"));
+            center.AddChild(MakeLabel(weapons, Muted, 12, autowrap: true));
+            center.AddChild(CostCheckLabel(world, station, 4, 3, 2, 600));
+            card.AddChild(center);
+            var commission = new Button { Text = "[Commission]", CustomMinimumSize = new Vector2(118, 32), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, Disabled = !CanAfford(world, station, 4, 3, 2, 600) };
+            UiTheme.StyleAccentButton(commission, Cyan);
             string id = hullId;
-            buy.Pressed += () =>
-            {
-                var (ok, msg) = PlayerActions.BuyEscortShip(world, id);
-                SetStatus(msg, ok);
-                Refresh(world);
-            };
-            head.AddChild(buy);
-            head.AddChild(info);
-            card.AddChild(head);
+            commission.Pressed += () => { var (ok, msg) = PlayerActions.BuyEscortShip(world, id); SetStatus(msg, ok); Refresh(world); };
+            card.AddChild(commission);
             AddCard(card);
         }
         AddNote($"Escort cost is fixed: 600 cr plus 4 Metal, 3 HullParts and 2 Electronics from {station.Name}.");
     }
 
-    // ---- Tab 3: Modules ----
-
-    void BuildModules(EconomyWorld world, Station station)
-    {
-        var p = world.Player!;
-        bool owns = p.FirmId == station.OwnerFirmId;
-        AddSection("STATION MODULES", Cyan);
-        foreach (var mod in StationModules.All)
-        {
-            var card = new VBoxContainer();
-            card.AddThemeConstantOverride("separation", 3);
-            var head = new HBoxContainer();
-            head.AddThemeConstantOverride("separation", 6);
-            SpriteBank.AddIcon(head, SpriteBank.StationModuleIconName(mod.Id), 24);
-            head.AddChild(MakeLabel(ModuleDisplayName(mod.Id), Primary, 12));
-            var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            head.AddChild(spacer);
-            if (station.InstalledModules.Contains(mod.Id))
-            {
-                var pill = MakeLabel("INSTALLED", Colors.White, 11);
-                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Emerald.R, Emerald.G, Emerald.B, 0.35f), Emerald, 1, 8, 8, 2));
-                head.AddChild(pill);
-            }
-            else
-            {
-                var build = new Button { Text = "[Build]", CustomMinimumSize = new(0, 26), Disabled = !owns };
-                string modId = mod.Id;
-                build.Pressed += () =>
-                {
-                    bool ok = Simulator.TryInstallStationModule(world, station, modId);
-                    SetStatus(ok ? $"Built {ModuleDisplayName(modId)} at {station.Name}." : $"Cannot build {ModuleDisplayName(modId)}: insufficient owner funds or materials.", ok);
-                    Refresh(world);
-                };
-                head.AddChild(build);
-            }
-            card.AddChild(head);
-            card.AddChild(MakeLabel(CostText(mod.MetalCost, mod.HullPartsCost, mod.ElectronicsCost, mod.CreditCost), Muted, 12));
-            AddCard(card);
-        }
-        if (!owns) AddNote("You do not own this station, so module construction is disabled.");
-    }
+    // ---- Tab 4: Modules ----
 
     static string ModuleDisplayName(string id) => id switch
     {
@@ -482,7 +736,56 @@ public sealed partial class DockMenu : PanelContainer
         _ => id
     };
 
-    // ---- Tab 4: Faction Desk ----
+    static string ModuleDescription(string id) => id switch
+    {
+        "storage_bay" => "Expands station stock capacity for all commodities.",
+        "production_wing" => "Boosts production output and cycle efficiency.",
+        "solar_array" => "Cuts fuel and energy overhead for station operations.",
+        "defense_turret" => "Strengthens station security against hostile incursions.",
+        _ => ""
+    };
+
+    void BuildModules(EconomyWorld world, Station station)
+    {
+        var p = world.Player!;
+        bool owns = p.FirmId == station.OwnerFirmId;
+        AddSection("STATION MODULES", Cyan);
+        foreach (var mod in StationModules.All)
+        {
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 8);
+            SpriteBank.AddIcon(card, SpriteBank.StationModuleIconName(mod.Id), 24);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 2);
+            info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            info.AddChild(MakeLabel(ModuleDisplayName(mod.Id), Primary, 12));
+            info.AddChild(MakeLabel(ModuleDescription(mod.Id), Muted, 12, autowrap: true));
+            info.AddChild(CostCheckLabel(world, station, mod.MetalCost, mod.HullPartsCost, mod.ElectronicsCost, mod.CreditCost));
+            card.AddChild(info);
+            if (station.InstalledModules.Contains(mod.Id))
+            {
+                var pill = MakePill("INSTALLED", Emerald);
+                pill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+                card.AddChild(pill);
+            }
+            else
+            {
+                var build = new Button { Text = "[Build]", CustomMinimumSize = new Vector2(84, 28), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, Disabled = !owns };
+                string modId = mod.Id;
+                build.Pressed += () =>
+                {
+                    bool ok = Simulator.TryInstallStationModule(world, station, modId);
+                    SetStatus(ok ? $"Built {ModuleDisplayName(modId)} at {station.Name}." : $"Cannot build {ModuleDisplayName(modId)}: insufficient owner funds or materials.", ok);
+                    Refresh(world);
+                };
+                card.AddChild(build);
+            }
+            AddCard(card);
+        }
+        if (!owns) AddNote("You do not own this station, so module construction is disabled.");
+    }
+
+    // ---- Tab 5: Faction Desk ----
 
     void BuildFactionDesk(EconomyWorld world, Station station)
     {
@@ -492,71 +795,97 @@ public sealed partial class DockMenu : PanelContainer
         var faction = world.Factions.FirstOrDefault(f => f.Id == factionId);
         AddSection("OWNING FACTION", Cyan);
         var card = new VBoxContainer();
-        card.AddThemeConstantOverride("separation", 3);
+        card.AddThemeConstantOverride("separation", 4);
         var head = new HBoxContainer();
-        head.AddThemeConstantOverride("separation", 6);
-        AddFactionEmblem(head, factionId);
+        head.AddThemeConstantOverride("separation", 8);
+        AddFactionEmblem(head, factionId, 32);
         SpriteBank.AddFramedPortrait(head, SpriteBank.FactionPortraitName(factionId), 72);
-        head.AddChild(MakeLabel(faction != null ? $"{faction.Name}  [{faction.Code}]" : $"Independent / Firm {owner.Id} ({owner.Name})", Primary, 12));
+        head.AddChild(MakeLabel(faction != null ? $"{faction.Name}  [{faction.Code}]" : $"Independent / Firm {owner.Id} ({owner.Name})", Primary, 13));
         card.AddChild(head);
-        if (faction != null)
+        if (faction == null)
         {
-            int standing = p.GetStanding(factionId);
-            card.AddChild(MakeLabel($"Your standing: {standing:+#;-#;0}", standing >= 0 ? Emerald : Coral, 12));
-            card.AddChild(MakeLabel($"Commission requires standing +25. Total stipends received: {p.TotalStipendsReceived:N0} cr.", Muted, 12));
-            int intelTier = p.GetMarketIntelTier(factionId);
-            card.AddChild(MakeLabel($"Market Intel: {PlayerShip.MarketIntelTierLabel(intelTier)}", Cyan, 12));
-            if (intelTier < 4)
+            card.AddChild(MakeLabel("This station has no faction owner; no commission is available here.", Muted, 12, autowrap: true));
+            AddCard(card);
+            return;
+        }
+        int standing = p.GetStanding(factionId);
+        var standingBar = new ProgressBar { MinValue = -100, MaxValue = 100, Value = standing, ShowPercentage = false, CustomMinimumSize = new Vector2(0, 12) };
+        standingBar.AddThemeStyleboxOverride("background", UiTheme.MakeBox(new Color(0.05f, 0.09f, 0.15f, 0.9f), UiTheme.BorderSubtle, 1, 3, 0, 0));
+        standingBar.AddThemeStyleboxOverride("fill", UiTheme.MakeBox(new Color(standing >= 0 ? Emerald : Coral), Colors.Transparent, 0, 3, 0, 0));
+        card.AddChild(standingBar);
+        card.AddChild(MakeLabel($"Standing: {standing:+#;-#;0}  (-100..+100)", standing >= 0 ? Emerald : Coral, 12));
+        card.AddChild(MakeLabel($"Commission requires standing +25. Total stipends received: {p.TotalStipendsReceived:N0} cr.", Muted, 12));
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        if (p.CommissionFactionId == factionId)
+        {
+            var resign = new Button { Text = "[Resign Commission]", CustomMinimumSize = new(0, 26) };
+            resign.Pressed += () => { var (ok, msg) = PlayerActions.ResignCommission(world); SetStatus(msg, ok); Refresh(world); };
+            row.AddChild(resign);
+        }
+        else
+        {
+            var accept = new Button { Text = "[Accept Commission]", CustomMinimumSize = new(0, 26) };
+            int fid = factionId;
+            accept.Pressed += () => { var (ok, msg) = PlayerActions.AcceptCommission(world, fid); SetStatus(msg, ok); Refresh(world); };
+            row.AddChild(accept);
+        }
+        card.AddChild(row);
+        AddCard(card);
+
+        // 4-tier Market Intel ladder
+        AddSection("MARKET INTEL", Violet);
+        int currentTier = p.GetMarketIntelTier(factionId);
+        for (int tier = 1; tier <= 4; tier++)
+        {
+            var (reqStanding, cost) = PlayerActions.MarketIntelRequirement(tier);
+            var rowCard = new HBoxContainer();
+            rowCard.AddThemeConstantOverride("separation", 8);
+            rowCard.AddChild(MakeLabel($"Tier {tier}", Primary, 12));
+            rowCard.AddChild(MakeLabel(PlayerShip.MarketIntelTierLabel(tier), Muted, 12));
+            var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            rowCard.AddChild(spacer);
+            if (tier <= currentTier)
             {
-                var (reqStanding, cost) = PlayerActions.MarketIntelRequirement(intelTier + 1);
-                var upgrade = new Button { Text = $"[Upgrade Market Intel → {PlayerShip.MarketIntelTierLabel(intelTier + 1)} ({cost:N0}cr)]", CustomMinimumSize = new(0, 26) };
-                int fid = factionId;
-                upgrade.Pressed += () =>
-                {
-                    var (ok, msg) = PlayerActions.UpgradeMarketIntel(world, fid);
-                    SetStatus(msg, ok);
-                    Refresh(world);
-                };
-                card.AddChild(upgrade);
-                card.AddChild(MakeLabel($"Requires standing >= {reqStanding} (have {standing}).", Muted, 11));
+                rowCard.AddChild(MakePill("UNLOCKED", Emerald));
             }
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 8);
-            if (p.CommissionFactionId == factionId)
+            else if (tier == currentTier + 1)
             {
-                var resign = new Button { Text = "[Resign Commission]", CustomMinimumSize = new(0, 26) };
-                resign.Pressed += () =>
-                {
-                    var (ok, msg) = PlayerActions.ResignCommission(world);
-                    SetStatus(msg, ok);
-                    Refresh(world);
-                };
-                row.AddChild(resign);
+                bool canUpgrade = standing >= reqStanding && world.GetFirm(p.FirmId).Credits >= cost;
+                rowCard.AddChild(MakePill($"NEXT · {reqStanding}+ · {cost:N0} cr", Cyan));
+                var upgrade = new Button { Text = "[Upgrade]", CustomMinimumSize = new Vector2(84, 28), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, Disabled = !canUpgrade };
+                int fid = factionId;
+                upgrade.Pressed += () => { var (ok, msg) = PlayerActions.UpgradeMarketIntel(world, fid); SetStatus(msg, ok); Refresh(world); };
+                rowCard.AddChild(upgrade);
             }
             else
             {
-                var accept = new Button { Text = "[Accept Commission]", CustomMinimumSize = new(0, 26) };
-                int fid = factionId;
-                accept.Pressed += () =>
-                {
-                    var (ok, msg) = PlayerActions.AcceptCommission(world, fid);
-                    SetStatus(msg, ok);
-                    Refresh(world);
-                };
-                row.AddChild(accept);
+                rowCard.AddChild(MakePill($"LOCKED · {reqStanding}+ · {cost:N0} cr", Muted));
             }
-            card.AddChild(row);
+            AddCard(rowCard);
         }
-        else AddNote("This station has no faction owner; no commission is available here.");
-        AddCard(card);
     }
+
+    // ---- Tab 6: Station Info ----
 
     void BuildStationInfo(EconomyWorld world, Station station)
     {
         var owner = world.GetFirm(station.OwnerFirmId);
-        AddSection("STATION INFO", Cyan);
-        AddNote($"{station.Name} · {station.Role} · Owner: {owner.Name} · System {SystemName(world, station.SystemId)}" + (station.Population > 0 ? $" · Pop: {station.Population:N0}" : "") + (station.RationingActive ? " · RATIONING" : ""));
-        AddSection("STOCK", Cyan);
+        var columns = new HBoxContainer();
+        columns.AddThemeConstantOverride("separation", 12);
+        _body.AddChild(columns);
+        var left = new VBoxContainer();
+        left.AddThemeConstantOverride("separation", 6);
+        left.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        columns.AddChild(left);
+        var right = new VBoxContainer();
+        right.AddThemeConstantOverride("separation", 6);
+        right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        columns.AddChild(right);
+
+        var stockCard = new VBoxContainer();
+        stockCard.AddThemeConstantOverride("separation", 4);
+        stockCard.AddChild(MakeLabel("STOCK", Cyan, 12));
         bool anyStock = false;
         foreach (var c in CommodityCatalog.All)
         {
@@ -565,39 +894,53 @@ public sealed partial class DockMenu : PanelContainer
             anyStock = true;
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 6);
-            _body.AddChild(row);
             SpriteBank.AddCommodityIcon(row, c, 18);
             var nameLbl = MakeLabel(c.ToString(), Primary, 12);
             nameLbl.CustomMinimumSize = new Vector2(90, 0);
             row.AddChild(nameLbl);
-            var bar = new ProgressBar { MinValue = 0, MaxValue = cap, Value = station.GetStock(c), ShowPercentage = false, CustomMinimumSize = new Vector2(0, 10), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
-            bar.AddThemeStyleboxOverride("background", UiTheme.MakeBox(new Color(0.03f, 0.05f, 0.09f, 0.9f), UiTheme.BorderSubtle, 1, 3, 0, 0));
-            bar.AddThemeStyleboxOverride("fill", UiTheme.MakeBox(new Color("5de397"), new Color("5de397"), 0, 3, 0, 0));
+            var bar = MakeBar(station.GetStock(c), cap, Emerald, 10);
+            bar.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             row.AddChild(bar);
             row.AddChild(MakeLabel($"{station.GetStock(c)}/{cap}", Muted, 12));
+            stockCard.AddChild(row);
         }
-        if (!anyStock) AddNote("No stock capacities configured.");
-        AddSection("PRODUCTION", Cyan);
-        if (station.Production.Count == 0) AddNote("No production rules.");
-        foreach (var r in station.Production)
-        {
-            string inputs = string.Join(", ", r.Inputs.Select(i => $"{i.Quantity} {i.Commodity}"));
-            string outputs = string.Join(", ", r.Outputs.Select(o => $"{o.Quantity} {o.Commodity}"));
-            AddNote($"{r.Name}: {inputs} -> {outputs} · {r.TicksPerCycle} ticks/cycle · {r.CyclesCompleted} cycles · {r.Status}");
-        }
-        AddSection("DEMANDS", Cyan);
-        if (station.Demands.Count == 0) AddNote("No demands.");
-        foreach (var d in station.Demands)
-            AddNote($"{d.Commodity}: target {d.TargetStock} · consume {d.ConsumePerCycle}/{d.TicksPerCycle} ticks · {d.Status}");
-        AddSection("INSTALLED MODULES", Cyan);
-        if (station.InstalledModules.Count == 0) AddNote("No modules installed.");
+        if (!anyStock) stockCard.AddChild(MakeLabel("No stock capacities configured.", Muted, 12));
+        AddCardTo(left, stockCard);
+
+        var modCard = new VBoxContainer();
+        modCard.AddThemeConstantOverride("separation", 4);
+        modCard.AddChild(MakeLabel("INSTALLED MODULES", Cyan, 12));
+        if (station.InstalledModules.Count == 0) modCard.AddChild(MakeLabel("No modules installed.", Muted, 12));
         foreach (var modId in station.InstalledModules)
         {
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 6);
-            _body.AddChild(row);
             SpriteBank.AddIcon(row, SpriteBank.StationModuleIconName(modId), 18);
             row.AddChild(MakeLabel(ModuleDisplayName(modId), Primary, 12));
+            modCard.AddChild(row);
         }
+        AddCardTo(left, modCard);
+
+        var prodCard = new VBoxContainer();
+        prodCard.AddThemeConstantOverride("separation", 4);
+        prodCard.AddChild(MakeLabel("PRODUCTION CHAINS", Cyan, 12));
+        if (station.Production.Count == 0) prodCard.AddChild(MakeLabel("No production rules.", Muted, 12));
+        foreach (var r in station.Production)
+        {
+            string inputs = r.Inputs.Length == 0 ? "extraction" : string.Join(", ", r.Inputs.Select(i => $"{i.Quantity} {i.Commodity}"));
+            string outputs = string.Join(", ", r.Outputs.Select(o => $"{o.Quantity} {o.Commodity}"));
+            prodCard.AddChild(MakeLabel($"{r.Name}: {inputs} → {outputs}", Primary, 12, autowrap: true));
+            prodCard.AddChild(MakeLabel($"{r.TicksPerCycle} ticks/cycle · {r.CyclesCompleted} cycles · {r.Status}", r.Status.StartsWith("Missing", StringComparison.Ordinal) ? Coral : Muted, 11));
+        }
+        AddCardTo(right, prodCard);
+
+        var demandCard = new VBoxContainer();
+        demandCard.AddThemeConstantOverride("separation", 4);
+        demandCard.AddChild(MakeLabel("DEMANDS", Cyan, 12));
+        if (station.Demands.Count == 0) demandCard.AddChild(MakeLabel("No demands.", Muted, 12));
+        foreach (var d in station.Demands)
+            demandCard.AddChild(MakeLabel($"{d.Commodity}: target {d.TargetStock} · consume {d.ConsumePerCycle}/{d.TicksPerCycle} ticks · {d.Status}", d.Status.StartsWith("Shortage", StringComparison.Ordinal) ? Coral : Muted, 12, autowrap: true));
+        demandCard.AddChild(MakeLabel($"{station.Name} · {station.Role} · Owner: {owner.Name} · {SystemName(world, station.SystemId)}" + (station.Population > 0 ? $" · Pop: {station.Population:N0}" : "") + (station.RationingActive ? " · RATIONING" : ""), Muted, 11, autowrap: true));
+        AddCardTo(right, demandCard);
     }
 }
