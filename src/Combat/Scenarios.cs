@@ -191,6 +191,55 @@ public static class CombatScenarios
         return world;
     }
 
+    // Phase 77: 4v4 close-quarters skirmish through a dense 12-asteroid
+    // belt. Hull IDs are the real HullCatalog entries (the brief's
+    // destroyer_aegis/corvette_viper/frigate_kestrel do not exist):
+    // destroyer_lancer = destroyer, raider_corvette = corvette,
+    // patrol_frigate = frigate.
+    public static CombatWorld AsteroidAmbush(int seed = 42, CombatMode mode = CombatMode.Continuous)
+    {
+        var world = new CombatWorld
+        {
+            ScenarioName = "asteroid-ambush",
+            Mode = mode,
+            Seed = seed,
+            BoundaryRadius = mode == CombatMode.Arena ? 1100 : 2000,
+            RngState = (ulong)(uint)seed ^ 0x41414D4255UL
+        };
+        // Team 0 (player side), west of the belt.
+        CombatEngine.SpawnShip(world, "VNS Lancer (Player)", team: 0, "destroyer_lancer", -420, 0, 0, FleetOrder.Attack, isPlayer: true);
+        CombatEngine.SpawnShip(world, "VNS Viper", team: 0, "raider_corvette", -400, -120, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "VNS Kestrel-1", team: 0, "patrol_frigate", -400, 120, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "VNS Kestrel-2", team: 0, "patrol_frigate", -380, 220, 0, FleetOrder.Flank);
+        // Team 1 (raider ambushers), flanking the far side of the belt.
+        CombatEngine.SpawnShip(world, "Corsair Lancer", team: 1, "destroyer_lancer", 420, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Viper", team: 1, "raider_corvette", 400, -120, Math.PI, FleetOrder.Flank);
+        CombatEngine.SpawnShip(world, "Corsair Kestrel-1", team: 1, "patrol_frigate", 400, 120, Math.PI, FleetOrder.Flank);
+        CombatEngine.SpawnShip(world, "Corsair Kestrel-2", team: 1, "patrol_frigate", 380, -220, Math.PI, FleetOrder.Attack);
+        // Dense belt: 4x3 staggered grid, radii 24..46, lanes between
+        // rocks. Ships spawn at |x|>=380, beyond max asteroid reach
+        // (280+46=326), so no ship overlaps an asteroid at tick 0.
+        double[] xs = [-240, -80, 80, 240];
+        double[] ys = [-170, -20, 130];
+        double[] radii = [32, 40, 28, 46, 36, 24, 44, 30, 38, 26, 42, 34];
+        int idx = 0;
+        foreach (double y in ys) foreach (double x in xs)
+        {
+            double radius = radii[idx];
+            double hp = Math.Round(radius * 5.0);
+            world.Obstacles.Add(new CombatObstacle
+            {
+                Id = world.Obstacles.Count,
+                X = x, Y = y, Radius = radius,
+                Seed = unchecked((int)((seed * 7919 + idx * 104729) & 0x7fffffff)),
+                Kind = "asteroid",
+                MaxHp = hp, Hp = hp
+            });
+            idx++;
+        }
+        return world;
+    }
+
     public static CombatWorld CreateById(string scenarioId, int seed, CombatMode mode, string? playerHullOverride = null)
     {
         CombatWorld world = scenarioId switch
@@ -200,6 +249,7 @@ public static class CombatScenarios
             "destroyer_wolfpack" => DestroyerWolfpack(seed, mode),
             "frigate_duel" => FrigateDuel(seed, mode),
             "bastion_siege" => BastionSiege(seed, mode),
+            "asteroid_ambush" => AsteroidAmbush(seed, mode),
             _ => throw new ArgumentException($"Unknown skirmish scenario '{scenarioId}'.")
         };
         if (!string.IsNullOrEmpty(playerHullOverride))

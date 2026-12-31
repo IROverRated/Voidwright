@@ -24,6 +24,7 @@ public sealed partial class SkirmishMenu : PanelContainer
         ("destroyer_wolfpack", "Destroyer Wolfpack", "High-speed Lancer strike squadrons and interceptor wings", "5v6"),
         ("frigate_duel", "Frigate Duel", "Close-quarters tactical duel in a bounded arena", "2v2"),
         ("bastion_siege", "Bastion Siege", "Lead a Lancer strike force against a fortified Raider Carrier group", "5v4+Wings"),
+        ("asteroid_ambush", "Asteroid Ambush", "4v4 close-quarters clash through a dense 12-asteroid belt", "4v4 · Cover"),
     ];
 
     static readonly string[] HullIds =
@@ -40,7 +41,7 @@ public sealed partial class SkirmishMenu : PanelContainer
     ];
 
     readonly VBoxContainer _root = new();
-    readonly Button[] _scenarioButtons = new Button[5];
+    readonly Button[] _scenarioButtons = new Button[Scenarios.Length];
     readonly LineEdit _seedEdit = new();
     readonly Button _continuousBtn = new();
     readonly Button _arenaBtn = new();

@@ -1351,6 +1351,24 @@ Test("Phase 40 BastionSiege(42) spawns 8 asteroids, 5v4, deterministic, no NaN",
     Assert(routedArena.Mode==CombatMode.Arena && routedArena.BoundaryRadius==1100,"CreateById(bastion_siege, Arena) should honour arena mode");
 });
 
+Test("Phase 77 AsteroidAmbush via CreateById: 12 asteroids, 4v4, no tick-0 overlap, 120 ticks finite with damage",()=>{
+    var w=CombatScenarios.CreateById("asteroid_ambush",42,CombatMode.Continuous);
+    Assert(w.ScenarioName=="asteroid-ambush" && w.Mode==CombatMode.Continuous && w.Seed==42,"AsteroidAmbush should carry name/mode/seed");
+    Assert(w.Obstacles.Count==12,$"AsteroidAmbush should have 12 asteroids, got {w.Obstacles.Count}");
+    Assert(w.Obstacles.All(o=>o.Radius>=24 && o.Radius<=46 && Math.Abs(o.X)<=280 && Math.Abs(o.Y)<=220),"Asteroids should be radii 24..46 within X -280..280, Y -220..220");
+    Assert(w.Ships.Count==8 && w.Ships.Count(s=>s.Team==0)==4 && w.Ships.Count(s=>s.Team==1)==4,"AsteroidAmbush should be 4v4");
+    Assert(w.Ships.Any(s=>s.Team==0 && s.IsPlayerControlled),"AsteroidAmbush should have a player-controlled ship");
+    foreach(var s in w.Ships) foreach(var o in w.Obstacles){
+        double dx=s.X-o.X, dy=s.Y-o.Y;
+        Assert(dx*dx+dy*dy > (o.Radius + s.Hull.Radius) * (o.Radius + s.Hull.Radius), $"Ship {s.Name} overlaps asteroid {o.Id} at tick 0");
+    }
+    for(int i=0;i<120;i++) CombatEngine.Step(w);
+    Assert(w.Tick==120,$"AsteroidAmbush should complete 120 ticks, got {w.Tick}");
+    foreach(var s in w.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)&&double.IsFinite(s.Angle)&&double.IsFinite(s.HullHp)&&double.IsFinite(s.FrontShield)&&double.IsFinite(s.RearShield),"AsteroidAmbush ship should have finite state after 120 ticks");
+    Assert(w.TotalDamageDealt>0,$"AsteroidAmbush should deal damage in 120 ticks, got {w.TotalDamageDealt}");
+    Assert(w.Ships.Any(s=>s.BattleDamageDealt>0),"AsteroidAmbush should have a ship with BattleDamageDealt>0");
+});
+
 Test("Phase 13 FrigateDuel(42) is deterministic with identical OutcomeHash",()=>{
     var w=CombatScenarios.FrigateDuel(42);
     Assert(w.Mode==CombatMode.Arena && w.BoundaryRadius==1100,"FrigateDuel should be a bounded arena of radius 1100");
