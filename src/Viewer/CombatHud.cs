@@ -304,7 +304,10 @@ public partial class Atlas
             if (hovered)
             {
                 var hp = turret.Def;
-                var tip = new Rect2(new Vector2(x, top - 56f), new Vector2(220f, 48f));
+                // Phase W8: lifted 22px (top-56 -> top-78) so the tooltip's
+                // bottom edge (top-30) clears the [AUTO]/[R] QRF pills
+                // (top-20..top-4) by 10px for both 4- and 6-slot strips.
+                var tip = new Rect2(new Vector2(x, top - 78f), new Vector2(220f, 48f));
                 canvas.DrawRect(tip, HudPanelBg);
                 canvas.DrawRect(tip, cyan, filled: false, width: 1f);
                 canvas.DrawString(font, tip.Position + new Vector2(8f, 14f), $"{hp.Name}  [{hp.DamageType}]", fontSize: 10, modulate: pale);
@@ -458,7 +461,7 @@ public partial class Atlas
         // Phase 83: role + fitted-DPS telemetry on its own bottom row, with
         // right-aligned status/flank tags kept clear of the left-hand text.
         double dps = target.Hull.Hardpoints.Sum(hp => hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks)));
-        string telemetry = $"ROLE: {target.Hull.Role.ToUpperInvariant()} · {dps:0} DPS";
+        string telemetry = $"{target.Hull.Role.ToUpperInvariant()} · {target.Hull.Mass:0}t · {dps:0} DPS";
         float telemetryW = font.GetStringSize(telemetry, HorizontalAlignment.Left, -1, 10).X;
         float telemetryRight = origin.X + 10f + telemetryW;
         canvas.DrawString(font, origin + new Vector2(10f, panelH - 10f), telemetry, fontSize: 10, modulate: amber);
@@ -476,6 +479,23 @@ public partial class Atlas
             canvas.DrawRect(pill, emerald, filled: false, width: 1f);
             canvas.DrawString(font, pill.Position + new Vector2(6f, 11f), flankText, fontSize: 10, modulate: emerald);
             cursorRight = pill.Position.X - 8f;
+        }
+        // Phase W8: HEAVY ARMOR tactical indicator. Suppressed when a
+        // FLANK +25% / OVERLOADED tag occupies the right slot, and never
+        // drawn over the left-hand telemetry text.
+        bool heavyArmor = target.Hull.Mass >= 400 && target.Armor > target.Hull.MaxArmor * 0.40;
+        if (heavyArmor && !flanked && !target.IsOverloaded)
+        {
+            const string heavyText = "HEAVY ARMOR";
+            float hw = font.GetStringSize(heavyText, HorizontalAlignment.Left, -1, 10).X;
+            if (cursorRight - hw - 12f >= telemetryRight + 6f)
+            {
+                var pill = new Rect2(new Vector2(cursorRight - hw - 12f, origin.Y + panelH - 20f), new Vector2(hw + 12f, 14f));
+                canvas.DrawRect(pill, new Color(amber, 0.25f));
+                canvas.DrawRect(pill, amber, filled: false, width: 1f);
+                canvas.DrawString(font, pill.Position + new Vector2(6f, 11f), heavyText, fontSize: 10, modulate: amber);
+                cursorRight = pill.Position.X - 8f;
+            }
         }
         if (statusBadge != null)
         {

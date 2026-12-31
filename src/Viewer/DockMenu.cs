@@ -1302,20 +1302,29 @@ public sealed partial class DockMenu : PanelContainer
         hp.WeaponKind == "pd" || hp.Archetype is WeaponArchetype.PointDefense or WeaponArchetype.FlakCannon;
 
     /// <summary>Target weapon id for a preset on a hardpoint. Non-PD slots
-    /// cycle primary/secondary; PD slots always take the preset's PD weapon.</summary>
-    static string PresetTargetId(HardpointDef hp, int nonPdIndex, string primaryId, string secondaryId, string pdId) =>
-        IsPdHardpoint(hp) ? pdId : (nonPdIndex % 2 == 0 ? primaryId : secondaryId);
+    /// cycle primary/secondary; PD slots always take the preset's PD weapon.
+    /// The Siege preset is kind-aware: missile mounts take the secondary
+    /// (siege torpedo), ballistic mounts railguns, other mounts the primary
+    /// (tachyon lance), PD mounts heavy flak.</summary>
+    static string PresetTargetId(HardpointDef hp, int nonPdIndex, string primaryId, string secondaryId, string pdId, bool siege = false)
+    {
+        if (IsPdHardpoint(hp)) return pdId;
+        if (siege)
+            return hp.WeaponKind == "missile" || hp.Archetype == WeaponArchetype.MissileSalvo ? secondaryId
+                : hp.WeaponKind == "ballistic" ? "railgun_mk1" : primaryId;
+        return nonPdIndex % 2 == 0 ? primaryId : secondaryId;
+    }
 
     /// <summary>Hardpoints whose effective weapon differs from the preset
     /// target, paired with the weapon to fit. Factory mounts count as
     /// differing (no fitted id), so a preset always prices a fresh fit.</summary>
-    static List<(int Index, WeaponDef Weapon)> PresetChanges(HullDef hull, IReadOnlyDictionary<int, string> fittedWeapons, string primaryId, string secondaryId, string pdId)
+    static List<(int Index, WeaponDef Weapon)> PresetChanges(HullDef hull, IReadOnlyDictionary<int, string> fittedWeapons, string primaryId, string secondaryId, string pdId, bool siege = false)
     {
         var changes = new List<(int, WeaponDef)>();
         int nonPd = 0;
         for (int i = 0; i < hull.Hardpoints.Length; i++)
         {
-            string targetId = PresetTargetId(hull.Hardpoints[i], nonPd, primaryId, secondaryId, pdId);
+            string targetId = PresetTargetId(hull.Hardpoints[i], nonPd, primaryId, secondaryId, pdId, siege);
             if (!IsPdHardpoint(hull.Hardpoints[i])) nonPd++;
             string? currentId = fittedWeapons.TryGetValue(i, out var id) && WeaponCatalog.TryGet(id) != null ? id : null;
             if (currentId == targetId) continue;
@@ -1332,13 +1341,14 @@ public sealed partial class DockMenu : PanelContainer
         parent.AddChild(strip);
         var presets = new[]
         {
-            ("Brawler", "light_autocannon", "plasma_cannon", "flak_cannon"),
-            ("Rail", "railgun_mk1", "missile_salvo", "pd_laser"),
-            ("Beam", "plasma_lance", "pulse_laser", "pd_laser"),
+            ("Brawler", "light_autocannon", "plasma_cannon", "flak_cannon", false),
+            ("Rail", "railgun_mk1", "missile_salvo", "pd_laser", false),
+            ("Beam", "plasma_lance", "pulse_laser", "pd_laser", false),
+            ("Siege", "tachyon_lance", "siege_torpedo", "heavy_flak", true),
         };
-        foreach (var (presetName, primaryId, secondaryId, pdId) in presets)
+        foreach (var (presetName, primaryId, secondaryId, pdId, siege) in presets)
         {
-            var changes = PresetChanges(hull, fittedWeapons, primaryId, secondaryId, pdId);
+            var changes = PresetChanges(hull, fittedWeapons, primaryId, secondaryId, pdId, siege);
             long total = changes.Sum(c => c.Weapon.CreditCost);
             var btn = new Button
             {
@@ -1348,9 +1358,9 @@ public sealed partial class DockMenu : PanelContainer
                     ? $"{shipName} already has the {presetName} preset fitted."
                     : $"Fit {changes.Count} hardpoint(s) on {shipName} for {total:N0} cr total."
             };
-            string name = presetName; string pri = primaryId; string sec = secondaryId; string pd = pdId;
+            string name = presetName; string pri = primaryId; string sec = secondaryId; string pd = pdId; bool isSiege = siege;
             bool flag = isFlagship; PlayerEscortShip? escort = selectedEscort; string sname = shipName;
-            btn.Pressed += () => ApplyLoadoutPreset(world, hull, fittedWeapons, flag, escort, sname, name, pri, sec, pd);
+            btn.Pressed += () => ApplyLoadoutPreset(world, hull, fittedWeapons, flag, escort, sname, name, pri, sec, pd, isSiege);
             strip.AddChild(btn);
         }
         var reset = new Button
@@ -1369,9 +1379,9 @@ public sealed partial class DockMenu : PanelContainer
         strip.AddChild(reset);
     }
 
-    void ApplyLoadoutPreset(EconomyWorld world, HullDef hull, IReadOnlyDictionary<int, string> fittedWeapons, bool isFlagship, PlayerEscortShip? selectedEscort, string shipName, string presetName, string primaryId, string secondaryId, string pdId)
+    void ApplyLoadoutPreset(EconomyWorld world, HullDef hull, IReadOnlyDictionary<int, string> fittedWeapons, bool isFlagship, PlayerEscortShip? selectedEscort, string shipName, string presetName, string primaryId, string secondaryId, string pdId, bool siege = false)
     {
-        var changes = PresetChanges(hull, fittedWeapons, primaryId, secondaryId, pdId);
+        var changes = PresetChanges(hull, fittedWeapons, primaryId, secondaryId, pdId, siege);
         long total = changes.Sum(c => c.Weapon.CreditCost);
         long credits = world.GetFirm(world.Player!.FirmId).Credits;
         if (credits < total)

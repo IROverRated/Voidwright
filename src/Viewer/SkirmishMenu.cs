@@ -38,6 +38,7 @@ public sealed partial class SkirmishMenu : PanelContainer
         ("Long-Range Rail", "railgun_mk1", "missile_salvo", "pd_laser"),
         ("Tachyon Beam", "tachyon_lance", "pulse_laser", "pd_laser"),
         ("Siege Torpedo", "siege_torpedo", "railgun_mk1", "flak_cannon"),
+        ("Siege", "tachyon_lance", "siege_torpedo", "heavy_flak"),
     ];
 
     readonly VBoxContainer _root = new();
@@ -328,7 +329,20 @@ public sealed partial class SkirmishMenu : PanelContainer
         {
             var hp = hull.Hardpoints[i];
             bool isPd = hp.WeaponKind == "pd" || hp.Archetype is WeaponArchetype.PointDefense or WeaponArchetype.FlakCannon;
-            fitted[i] = isPd ? loadout.Pd! : (nonPd % 2 == 0 ? loadout.Primary : loadout.Secondary!);
+            if (loadout.Name == "Siege")
+            {
+                // Phase W8: kind-aware heavy-ordnance fit — missile mounts
+                // take siege torpedoes, ballistic mounts railguns, other
+                // (energy) mounts tachyon lances, PD mounts heavy flak.
+                fitted[i] = isPd ? loadout.Pd!
+                    : hp.WeaponKind == "missile" || hp.Archetype == WeaponArchetype.MissileSalvo ? loadout.Secondary!
+                    : hp.WeaponKind == "ballistic" ? "railgun_mk1"
+                    : loadout.Primary!;
+            }
+            else
+            {
+                fitted[i] = isPd ? loadout.Pd! : (nonPd % 2 == 0 ? loadout.Primary : loadout.Secondary!);
+            }
             if (!isPd) nonPd++;
         }
         return fitted;
