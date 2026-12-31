@@ -1345,10 +1345,67 @@ public sealed partial class DockMenu : PanelContainer
         if (station.Production.Count == 0) prodCard.AddChild(MakeLabel("No production rules.", Muted, 12));
         foreach (var r in station.Production)
         {
-            string inputs = r.Inputs.Length == 0 ? "extraction" : string.Join(", ", r.Inputs.Select(i => $"{i.Quantity} {i.Commodity}"));
-            string outputs = string.Join(", ", r.Outputs.Select(o => $"{o.Quantity} {o.Commodity}"));
-            prodCard.AddChild(MakeLabel($"{r.Name}: {inputs} → {outputs}", Primary, 12, autowrap: true));
-            prodCard.AddChild(MakeLabel($"{r.TicksPerCycle} ticks/cycle · {r.CyclesCompleted} cycles · {r.Status}", r.Status.StartsWith("Missing", StringComparison.Ordinal) ? Coral : Muted, 11));
+            bool starved = r.Inputs.Any(i => station.GetStock(i.Commodity) < i.Quantity);
+            bool outputFull = r.Status.StartsWith("Paused: Output storage full", StringComparison.Ordinal);
+            bool paused = r.Status.StartsWith("Paused", StringComparison.Ordinal);
+            string pillText; Color pillColor;
+            if (starved || r.Status.StartsWith("Missing", StringComparison.Ordinal)) { pillText = "STARVED"; pillColor = Coral; }
+            else if (outputFull) { pillText = "WAITING"; pillColor = Amber; }
+            else if (paused) { pillText = "STALLED"; pillColor = Amber; }
+            else { pillText = "ACTIVE"; pillColor = Emerald; }
+
+            var chain = new VBoxContainer();
+            chain.AddThemeConstantOverride("separation", 4);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            var nameLbl = MakeLabel(r.Name, Primary, 12);
+            nameLbl.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            head.AddChild(nameLbl);
+            var pill = MakePill(pillText, pillColor);
+            pill.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin;
+            head.AddChild(pill);
+            chain.AddChild(head);
+
+            var flow = new HBoxContainer();
+            flow.AddThemeConstantOverride("separation", 6);
+            if (r.Inputs.Length == 0)
+            {
+                flow.AddChild(MakeLabel("extraction", Muted, 12));
+            }
+            else
+            {
+                foreach (var i in r.Inputs)
+                {
+                    bool ok = station.GetStock(i.Commodity) >= i.Quantity;
+                    var token = new HBoxContainer();
+                    token.AddThemeConstantOverride("separation", 4);
+                    SpriteBank.AddCommodityIcon(token, i.Commodity, 18);
+                    token.AddChild(MakeLabel(ok ? $"{i.Quantity} {i.Commodity}" : $"{i.Quantity} {i.Commodity} (low)", ok ? Emerald : Coral, 12));
+                    flow.AddChild(token);
+                }
+            }
+            var arrow = MakeLabel("→", Cyan, 14);
+            arrow.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            flow.AddChild(arrow);
+            foreach (var o in r.Outputs)
+            {
+                var token = new HBoxContainer();
+                token.AddThemeConstantOverride("separation", 4);
+                SpriteBank.AddCommodityIcon(token, o.Commodity, 18);
+                token.AddChild(MakeLabel($"{o.Quantity} {o.Commodity}", Primary, 12));
+                flow.AddChild(token);
+            }
+            chain.AddChild(flow);
+            chain.AddChild(MakeLabel($"{r.TicksPerCycle} ticks/cycle · {r.CyclesCompleted} cycles completed", Muted, 11));
+            if (starved)
+            {
+                string missing = string.Join(", ", r.Inputs.Where(i => station.GetStock(i.Commodity) < i.Quantity)
+                    .Select(i => $"{i.Commodity} (have {station.GetStock(i.Commodity)}, need {i.Quantity})"));
+                chain.AddChild(MakeLabel($"Missing input: {missing}", pillColor, 11, autowrap: true));
+            }
+            else if (paused)
+                chain.AddChild(MakeLabel(r.Status, pillColor, 11, autowrap: true));
+            AddCardTo(prodCard, chain, pillColor);
         }
         AddCardTo(right, prodCard);
 
@@ -1357,7 +1414,25 @@ public sealed partial class DockMenu : PanelContainer
         demandCard.AddChild(MakeLabel("DEMANDS", Cyan, 12));
         if (station.Demands.Count == 0) demandCard.AddChild(MakeLabel("No demands.", Muted, 12));
         foreach (var d in station.Demands)
-            demandCard.AddChild(MakeLabel($"{d.Commodity}: target {d.TargetStock} · consume {d.ConsumePerCycle}/{d.TicksPerCycle} ticks · {d.Status}", d.Status.StartsWith("Shortage", StringComparison.Ordinal) ? Coral : Muted, 12, autowrap: true));
+        {
+            bool shortage = d.Status.StartsWith("Shortage", StringComparison.Ordinal);
+            int stock = station.GetStock(d.Commodity);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            SpriteBank.AddCommodityIcon(row, d.Commodity, 18);
+            var nameLbl = MakeLabel(d.Commodity.ToString(), Primary, 12);
+            nameLbl.CustomMinimumSize = new Vector2(90, 0);
+            row.AddChild(nameLbl);
+            var bar = MakeBar(stock, Math.Max(1, d.TargetStock), shortage ? Coral : Emerald, 10);
+            bar.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            row.AddChild(bar);
+            row.AddChild(MakeLabel($"{stock}/{d.TargetStock}", shortage ? Coral : Muted, 12));
+            var pill = MakePill(shortage ? "SHORTAGE" : "SUPPLIED", shortage ? Coral : Emerald);
+            pill.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin;
+            row.AddChild(pill);
+            demandCard.AddChild(row);
+            demandCard.AddChild(MakeLabel($"consume {d.ConsumePerCycle}/{d.TicksPerCycle} ticks · {d.Status}", shortage ? Coral : Muted, 11, autowrap: true));
+        }
         demandCard.AddChild(MakeLabel($"{station.Name} · {station.Role} · Owner: {owner.Name} · {SystemName(world, station.SystemId)}" + (station.Population > 0 ? $" · Pop: {station.Population:N0}" : "") + (station.RationingActive ? " · RATIONING" : ""), Muted, 11, autowrap: true));
         AddCardTo(right, demandCard);
     }
