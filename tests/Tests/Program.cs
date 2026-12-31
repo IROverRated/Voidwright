@@ -1596,7 +1596,7 @@ Test("Phase 9 HoldFire suppresses autofire for held turret only; manual Fire ove
     Assert(manual.Ships[0].Turrets[0].Cooldown>0,"Manual Fire overrides HoldFire");
 });
 
-Test("Phase 3 BastionCarrier launches up to 2 interceptors with CarrierParentId and cooldown",()=>{
+Test("Phase 3 BastionCarrier launches up to 3 interceptors with CarrierParentId and cooldown",()=>{
     var w=new CombatWorld{ ScenarioName="carrier", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var carrier=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold);
     CombatEngine.SpawnShip(w,"Raider",1,"raider_corvette",300,0,Math.PI,FleetOrder.Hold);
@@ -1610,7 +1610,34 @@ Test("Phase 3 BastionCarrier launches up to 2 interceptors with CarrierParentId 
     carrier.FighterWingCooldown=0; CombatEngine.Step(w);
     Assert(w.Ships.Count(s=>s.CarrierParentId==carrier.Id)==2,"Second wing after cooldown reset");
     carrier.FighterWingCooldown=0; CombatEngine.Step(w);
-    Assert(w.Ships.Count(s=>s.CarrierParentId==carrier.Id)==2,"Max 2 active wings enforced");
+    Assert(w.Ships.Count(s=>s.CarrierParentId==carrier.Id)==3,"Third wing after cooldown reset");
+    carrier.FighterWingCooldown=0; CombatEngine.Step(w);
+    Assert(w.Ships.Count(s=>s.CarrierParentId==carrier.Id)==3,"Max 3 active wings enforced");
+});
+
+Test("Phase W2 Capitals_HaveHeavySlowGunsAndMultiPd",()=>{
+    var carrier=HullCatalog.BastionCarrier;
+    var cruiser=HullCatalog.HeavyCruiser;
+    Assert(carrier.Hardpoints.Length==6,"BastionCarrier has 6 hardpoints");
+    Assert(cruiser.Hardpoints.Length==5,"HeavyCruiser has 5 hardpoints");
+    Assert(carrier.Hardpoints.Count(h=>h.DamageType==DamageType.Fragmentation)==3,"BastionCarrier has 3 PD turrets");
+    Assert(carrier.Hardpoints.Any(h=>h.Archetype==WeaponArchetype.FlakCannon),"BastionCarrier has a FlakCannon");
+    Assert(cruiser.Hardpoints.Count(h=>h.DamageType==DamageType.Fragmentation)==2,"HeavyCruiser has 2 PD turrets");
+    foreach(var hp in carrier.Hardpoints.Where(h=>h.DamageType!=DamageType.Fragmentation))
+        Assert(hp.Range>=600 && hp.CooldownTicks>=42,$"BastionCarrier primary {hp.Name} is long-range and slow (range {hp.Range}, cooldown {hp.CooldownTicks})");
+    foreach(var hp in cruiser.Hardpoints.Where(h=>h.DamageType!=DamageType.Fragmentation))
+        Assert(hp.Range>=600 && hp.CooldownTicks>=42,$"HeavyCruiser primary {hp.Name} is long-range and slow (range {hp.Range}, cooldown {hp.CooldownTicks})");
+});
+
+Test("Phase W2 FlakScreen_EngagesHostileFighters",()=>{
+    var w=new CombatWorld{ ScenarioName="flak", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var carrier=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold);
+    CombatEngine.SpawnShip(w,"Hostile",1,"interceptor",200,0,Math.PI,FleetOrder.Hold);
+    Assert(!w.Projectiles.Any(p=>p.Kind=="missile"),"No missiles in flak scenario");
+    CombatEngine.Step(w);
+    var flak=carrier.Turrets.First(t=>t.Def.Name=="Fore Flak Screen");
+    Assert(flak.Cooldown>0,"Fore Flak Screen fired on hostile fighter");
+    Assert(w.Projectiles.Any(p=>p.SourceShipId==carrier.Id && p.Archetype==WeaponArchetype.FlakCannon && p.DamageType==DamageType.Fragmentation),"Flak projectiles fired at fighter");
 });
 
 Test("Slice 15 BurnDrive boosts thrust and FortressShield halves hard flux from shield hits",()=>{

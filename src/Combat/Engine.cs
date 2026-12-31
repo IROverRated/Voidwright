@@ -346,13 +346,13 @@ public static class CombatEngine
 
         ResolveShipCollisions(world);
 
-        // 2b. Carrier strike-craft launching (max 2 active wings per carrier).
+        // 2b. Carrier strike-craft launching (max 3 active wings per carrier).
         foreach (var carrier in world.Ships.ToArray())
         {
             if (!carrier.Alive || carrier.Retreated || carrier.Hull.Role != "carrier") continue;
             if (carrier.FighterWingCooldown > 0) { carrier.FighterWingCooldown--; continue; }
             int activeWings = world.Ships.Count(s => s.CarrierParentId == carrier.Id && s.Alive && !s.Retreated);
-            if (activeWings >= 2) continue;
+            if (activeWings >= 3) continue;
             if (!world.Ships.Any(s => s.Team != carrier.Team && s.Alive && !s.Retreated)) continue;
             double flankX = carrier.X - Math.Sin(carrier.Angle) * 40.0;
             double flankY = carrier.Y + Math.Cos(carrier.Angle) * 40.0;
@@ -1128,6 +1128,47 @@ public static class CombatEngine
                     // fall through to ship targeting while one threatens.
                     continue;
                 }
+                // Anti-fighter flak screen: with no missile in range, a
+                // FlakCannon engages the nearest hostile fighter in range
+                // and traverse, firing a real projectile burst at it.
+                if (hp.Archetype == WeaponArchetype.FlakCannon)
+                {
+                    CombatShip? fighter = null;
+                    double bestD2 = double.PositiveInfinity;
+                    foreach (var other in world.Ships)
+                    {
+                        if (!other.Alive || other.Retreated || other.Team == s.Team || other.Hull.Role != "fighter") continue;
+                        double dx = other.X - wx, dy = other.Y - wy;
+                        double d2 = dx * dx + dy * dy;
+                        if (d2 > hp.Range * hp.Range || d2 >= bestD2) continue;
+                        double aim = Math.Atan2(dy, dx);
+                        double flakClamped = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
+                        if (Math.Abs(WrapAngle(aim - flakClamped)) > 0.25) continue;
+                        bestD2 = d2; fighter = other;
+                    }
+                    if (fighter != null)
+                    {
+                        if (turret.Cooldown == 0 && !s.IsOverloaded)
+                        {
+                            double aim = Math.Atan2(fighter.Y - wy, fighter.X - wx);
+                            double flakClamped = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
+                            turret.AimAngle = flakClamped;
+                            turret.Cooldown = Math.Max(2, hp.CooldownTicks - Math.Clamp(s.Skills.Gunnery, 0, 3));
+                            s.SoftFlux += hp.Damage * 0.55 * (1.0 - 0.08 * Math.Clamp(s.Skills.Gunnery, 0, 3));
+                            FireProjectile(world, s, hp, wx, wy, flakClamped, fighter);
+                            int flakBurstCount = EffectiveBurstCount(s, hp);
+                            if (flakBurstCount > 1)
+                            {
+                                turret.BurstRemaining = flakBurstCount - 1;
+                                turret.BurstTimer = hp.BurstIntervalTicks;
+                            }
+                        }
+                        // A fighter in range consumes this turret's tick,
+                        // unless a burst is pending (fall through to the
+                        // burst-continuation block below).
+                        if (turret.BurstRemaining == 0) continue;
+                    }
+                }
             }
 
             // Burst continuation: fire remaining rounds on BurstTimer without
@@ -1276,7 +1317,7 @@ public static class CombatEngine
             StartX = wx, StartY = wy, EndX = hitX, EndY = hitY,
             DamageType = hp.DamageType, Archetype = hp.Archetype,
             RemainingTicks = hp.BeamDurationTicks, MaxTicks = hp.BeamDurationTicks,
-            Width = 3.2, HitTarget = best != null
+            Width = hp.Archetype == WeaponArchetype.BeamLance ? Math.Clamp(2.2 + hp.Damage / 18.0, 2.5, 7.0) : 3.2, HitTarget = best != null
         });
     }
 

@@ -231,10 +231,11 @@ public static class HullCatalog
         ShieldUpkeep: 8.0,
         Hardpoints:
         [
-            new("Forward Railgun", 20, 0, 0, 0.35, "ballistic", 38, 520, 720, 18, 12, DamageType.Kinetic, WeaponArchetype.Railgun),
-            new("Heavy Missile Launcher", 4, 16, 0, 1.1, "missile", 22, 620, 300, 50, 14, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 3, BurstIntervalTicks: 4, SpreadRad: 0.20, SplashRadius: 32),
-            new("Arc Beam", 12, -10, 0, 0.5, "energy", 30, 460, 680, 16, 13, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 10),
-            new("Point-Defense Turret", -10, 0, Math.PI, Math.PI, "pd", 14, 260, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
+            new("Spinal Siege Railgun", 24, 0, 0, 0.30, "ballistic", 85, 680, 840, 48, 26, DamageType.Kinetic, WeaponArchetype.Railgun),
+            new("Heavy Broadside Lance", 10, -14, 0, 0.65, "energy", 64, 600, 720, 42, 22, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 14),
+            new("Heavy Salvo Launcher", 4, 16, 0, 1.1, "missile", 34, 680, 280, 75, 18, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 3, BurstIntervalTicks: 5, SpreadRad: 0.22, SplashRadius: 34),
+            new("Fore Flak Battery", 12, 8, 0, 2.2, "pd", 13, 300, 640, 12, 5, DamageType.Fragmentation, WeaponArchetype.FlakCannon, SplashRadius: 36),
+            new("Aft Sentinel PD", -14, 0, Math.PI, Math.PI, "pd", 14, 270, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
         ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0, Mass: 480, TurnAccel: 1.15);
 
@@ -285,10 +286,12 @@ public static class HullCatalog
         ShieldUpkeep: 9.0,
         Hardpoints:
         [
-            new("Port Energy Beam", 16, -12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 10),
-            new("Starboard Energy Beam", 16, 12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 10),
-            new("HE Missile Battery", 4, 18, 0, 1.1, "missile", 24, 640, 300, 50, 14, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 3, BurstIntervalTicks: 4, SpreadRad: 0.20, SplashRadius: 32),
-            new("Point-Defense Turret", -12, 0, Math.PI, Math.PI, "pd", 15, 260, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
+            new("Port Siege Tachyon Lance", 18, -14, 0, 0.55, "energy", 78, 720, 760, 54, 28, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 18),
+            new("Starboard Siege Tachyon Lance", 18, 14, 0, 0.55, "energy", 78, 720, 760, 54, 28, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 18),
+            new("Dorsal Siege Torpedo Battery", 4, 0, 0, 1.2, "missile", 62, 780, 245, 90, 26, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 3, BurstIntervalTicks: 6, SpreadRad: 0.22, SplashRadius: 42),
+            new("Fore Flak Screen", 14, 0, 0, 2.2, "pd", 14, 320, 660, 12, 5, DamageType.Fragmentation, WeaponArchetype.FlakCannon, BurstCount: 2, BurstIntervalTicks: 3, SpreadRad: 0.08, SplashRadius: 40),
+            new("Port Sentinel PD", -8, -18, -Math.PI / 2, 2.4, "pd", 15, 280, 940, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4),
+            new("Starboard Sentinel PD", -8, 18, Math.PI / 2, 2.4, "pd", 15, 280, 940, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
         ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0, Mass: 850, TurnAccel: 0.72);
 
