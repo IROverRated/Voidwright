@@ -466,7 +466,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "system" or "pause" or "galaxy_hover" or "new_universe")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_contracts" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "system" or "pause" or "galaxy_hover" or "new_universe")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -535,11 +535,12 @@ public partial class Atlas : Node2D
                     case "dock": ToggleDockMenu(); dockMenu?.SelectTab(0); RefreshUi(); break;
                     case "dock_overview": ToggleDockMenu(); dockMenu?.SelectTab(0); RefreshUi(); break;
                     case "dock_market": ToggleDockMenu(); dockMenu?.SelectTab(1); RefreshUi(); break;
-                    case "dock_refit": ToggleDockMenu(); dockMenu?.SelectTab(2); RefreshUi(); break;
-                    case "dock_shipyard": ToggleDockMenu(); dockMenu?.SelectTab(3); RefreshUi(); break;
-                    case "dock_modules": ToggleDockMenu(); dockMenu?.SelectTab(4); RefreshUi(); break;
-                    case "dock_faction": ToggleDockMenu(); dockMenu?.SelectTab(5); RefreshUi(); break;
-                    case "dock_info": ToggleDockMenu(); dockMenu?.SelectTab(6); RefreshUi(); break;
+                    case "dock_contracts": ToggleDockMenu(); dockMenu?.SelectTab(2); RefreshUi(); break;
+                    case "dock_refit": ToggleDockMenu(); dockMenu?.SelectTab(3); RefreshUi(); break;
+                    case "dock_shipyard": ToggleDockMenu(); dockMenu?.SelectTab(4); RefreshUi(); break;
+                    case "dock_modules": ToggleDockMenu(); dockMenu?.SelectTab(5); RefreshUi(); break;
+                    case "dock_faction": ToggleDockMenu(); dockMenu?.SelectTab(6); RefreshUi(); break;
+                    case "dock_info": ToggleDockMenu(); dockMenu?.SelectTab(7); RefreshUi(); break;
                     case "system":
                         if (campaign?.World.Economy.Player != null && campaign.World.Economy.Player.DockedStationId.HasValue)
                             PlayerActions.Undock(campaign.World.Economy);

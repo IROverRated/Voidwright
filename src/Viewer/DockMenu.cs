@@ -3,8 +3,8 @@ using Voidwright.Combat;
 using Voidwright.Economy;
 
 /// <summary>
-/// Tabbed Station Services overlay: Overview, Market, Refit, Shipyard,
-/// Modules, Faction Desk, Station Info. Styled with <see cref="UiTheme"/>.
+/// Tabbed Station Services overlay: Overview, Market, Contracts, Refit,
+/// Shipyard, Modules, Faction Desk, Station Info. Styled with <see cref="UiTheme"/>.
 /// Dynamic controls are created fresh inside <see cref="Rebuild"/> and freed
 /// on the next rebuild; only persistent chrome is held as fields.
 /// <see cref="Refresh"/> is a no-op while hidden.
@@ -21,7 +21,7 @@ public sealed partial class DockMenu : PanelContainer
     static readonly Color Gold = new("ffd166");
     static readonly Color Mint = new("63e6be");
 
-    static readonly string[] TabNames = { "Overview", "Market", "Refit", "Shipyard", "Modules", "Faction Desk", "Station Info" };
+    static readonly string[] TabNames = { "Overview", "Market", "Contracts", "Refit", "Shipyard", "Modules", "Faction Desk", "Station Info" };
     static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "destroyer_lancer", "cruiser_heavy", "carrier_bastion" };
 
     readonly VBoxContainer _root = new();
@@ -30,7 +30,7 @@ public sealed partial class DockMenu : PanelContainer
     readonly VBoxContainer _body = new();
     readonly Label _title = new();
     readonly Label _status = new();
-    readonly Button[] _tabButtons = new Button[7];
+    readonly Button[] _tabButtons = new Button[8];
 
     public Action<int>? OnFlyToStation { get; set; }
 
@@ -65,6 +65,7 @@ public sealed partial class DockMenu : PanelContainer
         {
             int tab = i;
             var btn = new Button { Text = TabNames[i], SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 28) };
+            btn.AddThemeFontSizeOverride("font_size", 11);
             btn.Pressed += () => SelectTab(tab);
             _tabButtons[i] = btn;
             _tabRow.AddChild(btn);
@@ -151,10 +152,11 @@ public sealed partial class DockMenu : PanelContainer
         {
             case 0: BuildOverview(_world, station); break;
             case 1: BuildMarket(_world, station); break;
-            case 2: BuildRefit(_world, station); break;
-            case 3: BuildShipyard(_world, station); break;
-            case 4: BuildModules(_world, station); break;
-            case 5: BuildFactionDesk(_world, station); break;
+            case 2: BuildContracts(_world, station); break;
+            case 3: BuildRefit(_world, station); break;
+            case 4: BuildShipyard(_world, station); break;
+            case 5: BuildModules(_world, station); break;
+            case 6: BuildFactionDesk(_world, station); break;
             default: BuildStationInfo(_world, station); break;
         }
     }
@@ -464,9 +466,11 @@ public sealed partial class DockMenu : PanelContainer
         var owner = world.GetFirm(station.OwnerFirmId);
         int standing = owner.FactionId > 0 ? p.GetStanding(owner.FactionId) : 0;
         AddJumpButton(grid, "Market", $"· {commodityCount} commodities", 1);
-        AddJumpButton(grid, "Refit", $"· {p.InstalledHullMods.Count}/3 hull mods", 2);
-        AddJumpButton(grid, "Shipyard", $"· {EscortHulls.Length} hulls", 3);
-        AddJumpButton(grid, "Faction Desk", owner.FactionId > 0 ? $"· Standing {standing:+#;-#;0}" : "· No faction", 5);
+        AddJumpButton(grid, "Contracts", p.ActiveJob != null || p.ActiveBounty != null ? "· Active assignment" : "· Board open", 2);
+        AddJumpButton(grid, "Refit", $"· {p.InstalledHullMods.Count}/3 hull mods", 3);
+        AddJumpButton(grid, "Shipyard", $"· {EscortHulls.Length} hulls", 4);
+        AddJumpButton(grid, "Modules", $"· {station.InstalledModules.Count} installed", 5);
+        AddJumpButton(grid, "Faction Desk", owner.FactionId > 0 ? $"· Standing {standing:+#;-#;0}" : "· No faction", 6);
         AddCardTo(left, jumpCard);
 
         // Right: Contracts & Opportunities
@@ -598,7 +602,111 @@ public sealed partial class DockMenu : PanelContainer
         grid.AddChild(btn);
     }
 
-    // ---- Tab 1: Market ----
+    // ---- Tab 2: Contracts ----
+
+    void BuildContracts(EconomyWorld world, Station station)
+    {
+        var p = world.Player!;
+
+        // ACTIVE ASSIGNMENTS
+        AddSection("ACTIVE ASSIGNMENTS", Amber);
+        bool anyActive = false;
+        if (p.ActiveJob is PlayerJob active)
+        {
+            anyActive = true;
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", 4);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            SpriteBank.AddCommodityIcon(head, active.Commodity, 20);
+            head.AddChild(MakeLabel($"CARGO DELIVERY: {active.Quantity} {active.Commodity}", Primary, 12));
+            head.AddChild(MakePill(active.IsUrgentShortage ? "URGENT" : "STANDARD", active.IsUrgentShortage ? Amber : Cyan));
+            card.AddChild(head);
+            int remaining = Math.Max(0, active.Quantity - active.Delivered);
+            card.AddChild(MakeLabel($"Deliver to {active.DestStationName} ({SystemName(world, active.DestSystemId)}) — {active.Delivered}/{active.Quantity} delivered, {remaining} remaining", Muted, 12, autowrap: true));
+            card.AddChild(MakeLabel($"Bonus payout: +{active.BonusCredits:N0} cr · Deadline tick {active.DeadlineTick}", Emerald, 12));
+            var abandon = new Button { Text = "[Abandon]", CustomMinimumSize = new Vector2(90, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+            UiTheme.StyleAccentButton(abandon, Coral);
+            abandon.Pressed += () => { p.ActiveJob = null; SetStatus("Delivery contract abandoned.", true); Refresh(world); };
+            card.AddChild(abandon);
+            AddCard(card);
+        }
+        if (p.ActiveBounty is { } activeBounty)
+        {
+            anyActive = true;
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", 4);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            AddFactionEmblem(head, activeBounty.IssuerFactionId, 24);
+            head.AddChild(MakeLabel("ACTIVE RAIDER BOUNTY", Primary, 12));
+            card.AddChild(head);
+            card.AddChild(MakeLabel($"Clear Raiders in {activeBounty.TargetSystemName}", Muted, 12, autowrap: true));
+            var rewards = new HBoxContainer();
+            rewards.AddThemeConstantOverride("separation", 10);
+            rewards.AddChild(MakeLabel($"+{activeBounty.RewardCredits:N0} cr", Gold, 12));
+            rewards.AddChild(MakeLabel($"+{activeBounty.StandingBonus} standing", Emerald, 12));
+            card.AddChild(rewards);
+            var abandon = new Button { Text = "[Abandon Bounty]", CustomMinimumSize = new Vector2(130, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+            UiTheme.StyleAccentButton(abandon, Coral);
+            abandon.Pressed += () => { p.ActiveBounty = null; SetStatus("Raider bounty abandoned.", true); Refresh(world); };
+            card.AddChild(abandon);
+            AddCard(card);
+        }
+        if (!anyActive) AddNote("No active assignments. Accept a bounty or delivery contract below.");
+
+        // RAIDER BOUNTIES
+        AddSection("RAIDER BOUNTIES", Amber);
+        if (PlayerActions.GetStationBounty(world, station) is { } offer)
+        {
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", 4);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            AddFactionEmblem(head, offer.IssuerFactionId, 28);
+            head.AddChild(MakeLabel("RAIDER BOUNTY", Primary, 12));
+            head.AddChild(MakePill("FACTION", Amber));
+            card.AddChild(head);
+            card.AddChild(MakeLabel($"Clear Raiders in {offer.TargetSystemName}", Muted, 12, autowrap: true));
+            var rewards = new HBoxContainer();
+            rewards.AddThemeConstantOverride("separation", 10);
+            rewards.AddChild(MakeLabel($"+{offer.RewardCredits:N0} cr", Gold, 12));
+            rewards.AddChild(MakeLabel($"+{offer.StandingBonus} standing", Emerald, 12));
+            card.AddChild(rewards);
+            var accept = new Button { Text = "[Accept Bounty]", CustomMinimumSize = new Vector2(130, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin, Disabled = p.ActiveBounty != null };
+            UiTheme.StyleAccentButton(accept, Amber);
+            accept.Pressed += () => { var (ok, msg) = PlayerActions.AcceptBounty(world); SetStatus(msg, ok); Refresh(world); };
+            card.AddChild(accept);
+            AddCard(card);
+        }
+        else AddNote("No faction bounty available at this station.");
+
+        // URGENT CARGO DELIVERY CONTRACTS
+        AddSection("URGENT CARGO DELIVERY CONTRACTS", Cyan);
+        var jobs = PlayerActions.GetAvailableJobs(world).Take(6).ToList();
+        if (jobs.Count == 0) AddNote("No delivery contracts available right now.");
+        foreach (var job in jobs)
+        {
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", 4);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            SpriteBank.AddCommodityIcon(head, job.Commodity, 20);
+            head.AddChild(MakeLabel($"{job.Quantity} {job.Commodity}", Primary, 12));
+            head.AddChild(MakePill(job.IsUrgentShortage ? "URGENT" : "STANDARD", job.IsUrgentShortage ? Amber : Cyan));
+            card.AddChild(head);
+            card.AddChild(MakeLabel($"Deliver to {job.DestStationName} ({SystemName(world, job.DestSystemId)})", Muted, 12, autowrap: true));
+            card.AddChild(MakeLabel($"+{job.BonusCredits:N0} cr", Emerald, 12));
+            var accept = new Button { Text = "[Accept Contract]", CustomMinimumSize = new Vector2(140, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin, Disabled = p.ActiveJob != null };
+            UiTheme.StyleAccentButton(accept, Cyan);
+            var captured = job;
+            accept.Pressed += () => { var (ok, msg) = PlayerActions.AcceptJob(world, captured); SetStatus(msg, ok); Refresh(world); };
+            card.AddChild(accept);
+            AddCard(card);
+        }
+    }
+
+    // ---- Tab 1: Market (BuildMarket) ----
 
     void BuildMarket(EconomyWorld world, Station station)
     {
@@ -830,7 +938,7 @@ public sealed partial class DockMenu : PanelContainer
         parent.AddChild(btn);
     }
 
-    // ---- Tab 2: Refit ----
+    // ---- Tab 3: Refit ----
 
     void BuildRefit(EconomyWorld world, Station station)
     {
@@ -1062,7 +1170,7 @@ public sealed partial class DockMenu : PanelContainer
         Refresh(world);
     }
 
-    // ---- Tab 3: Shipyard ----
+    // ---- Tab 4: Shipyard ----
 
     void BuildShipyard(EconomyWorld world, Station station)
     {
@@ -1142,7 +1250,7 @@ public sealed partial class DockMenu : PanelContainer
         AddNote($"Escort cost is fixed: 600 cr plus 4 Metal, 3 HullParts and 2 Electronics from {station.Name}.");
     }
 
-    // ---- Tab 4: Modules ----
+    // ---- Tab 5: Modules ----
 
     static string ModuleDisplayName(string id) => id switch
     {
@@ -1202,7 +1310,7 @@ public sealed partial class DockMenu : PanelContainer
         if (!owns) AddNote("You do not own this station, so module construction is disabled.");
     }
 
-    // ---- Tab 5: Faction Desk ----
+    // ---- Tab 6: Faction Desk ----
 
     void BuildFactionDesk(EconomyWorld world, Station station)
     {
@@ -1284,7 +1392,7 @@ public sealed partial class DockMenu : PanelContainer
         }
     }
 
-    // ---- Tab 6: Station Info ----
+    // ---- Tab 7: Station Info ----
 
     void BuildStationInfo(EconomyWorld world, Station station)
     {

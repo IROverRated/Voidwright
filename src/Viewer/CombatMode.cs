@@ -33,6 +33,7 @@ public partial class Atlas
     readonly List<WreckFx> fxWrecks = new(MaxWrecks);
     readonly List<KillFeedEntry> fxKillFeed = new(MaxKillFeed);
     struct KillFeedEntry { public string Name; public int Team; public float Age; public string Kind; } // Kind: KILL/LOST/OVL/WING
+    bool fxInitialized; // Phase 49: false until first UpdateCombatFx pass completes; gates new-ship warp-in announcements
     readonly Dictionary<int, ShipFxState> fxShips = new();
     readonly HashSet<string> fxSeenImpactFx = new();
     readonly Dictionary<int, List<Vector2>> fxMissileTrails = new(); // Phase 7: capped curved missile smoke ribbons (world coords, max 12 pts)
@@ -72,6 +73,7 @@ public partial class Atlas
     {
         fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear();
         shakeIntensity = 0f; hullHitFlash = 0f; shakeOffset = Vector2.Zero;
+        fxInitialized = false;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
 
@@ -384,9 +386,9 @@ public partial class Atlas
                                     s.Y + Math.Sin(s.Angle) * s.Turrets[i].Def.LocalX + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalY,
                                     s.Turrets[i].AimAngle, s.Turrets[i].Def.Archetype);
             }
-            else if (!st.Seen && w.Tick > 5 && s.CarrierParentId.HasValue) // Phase 23: new strike craft
+            else if (!st.Seen && fxInitialized && w.Tick > 5 && s.CarrierParentId.HasValue) // Phase 23: new strike craft
                 AddKillFeed("WING", s.Name, s.Team);
-            else if (!st.Seen && w.Tick > 5 && !s.CarrierParentId.HasValue) // Phase 47: reinforcement wave warp-in
+            else if (!st.Seen && fxInitialized && w.Tick > 5 && !s.CarrierParentId.HasValue) // Phase 47: reinforcement wave warp-in
                 SpawnWarpInFlash(s);
             st.RcsDelta = st.Seen ? WrapAngleFx(s.Angle - st.PrevAngle) : 0.0;
             st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevCrippled = s.IsCrippled; st.PrevSystemActive = s.IsSystemActive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle;
@@ -515,6 +517,7 @@ public partial class Atlas
             }
             fxWrecks[i] = wk;
         }
+        fxInitialized = true; // Phase 49: first pass done; later new ships may announce warp-in
     }
 
     void DrawEngineTrail(ShipFxState st, CombatShip s)
