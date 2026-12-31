@@ -1038,6 +1038,57 @@ Test("Phase 2 BeamLance spawns ActiveBeam and deals deterministic damage",()=>{
     Assert(w.TotalDamageDealt>0,"BeamLance damage counted");
 });
 
+Test("Phase 29 projectile blocked by asteroid does not damage ship behind cover",()=>{
+    var w=new CombatWorld{ ScenarioName="asteroid-proj", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",200,0,Math.PI,FleetOrder.Hold);
+    w.Obstacles.Add(new CombatObstacle{ Id=0, X=100, Y=0, Radius=30, Seed=7 });
+    double shieldBefore=target.FrontShield+target.RearShield;
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=0, SourceShipId=99, Kind="ballistic", X=50, Y=0, Vx=600, Vy=0, Damage=40, DamageType=DamageType.Kinetic, Radius=2.8, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    CombatEngine.Step(w);
+    Assert(w.Projectiles.All(p=>!p.Active),"Projectile hitting asteroid should be deactivated/removed");
+    Assert(w.Impacts.Any(i=>i.Kind=="asteroid_hit" && i.Radius==10 && i.RemainingTicks>=7 && i.MaxTicks==8),"Asteroid hit should record asteroid_hit impact");
+    Assert(target.FrontShield+target.RearShield==shieldBefore && target.HullHp==target.Hull.MaxHull,"Ship behind asteroid cover should take no damage");
+});
+
+Test("Phase 29 BeamLance blocked by asteroid terminates at surface with 0 damage behind cover",()=>{
+    var w=new CombatWorld{ ScenarioName="asteroid-beam", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"Lancer",0,"raider_corvette",0,0,0,FleetOrder.Hold);
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",200,0,Math.PI,FleetOrder.Hold);
+    w.Obstacles.Add(new CombatObstacle{ Id=0, X=100, Y=0, Radius=30, Seed=7 });
+    double shieldBefore=target.FrontShield+target.RearShield;
+    bool sawBlockedBeam=false;
+    for(int i=0;i<30;i++){ CombatEngine.Step(w); sawBlockedBeam|=w.Beams.Any(b=>b.Archetype==WeaponArchetype.BeamLance && !b.HitTarget && b.EndX>60 && b.EndX<80); }
+    Assert(sawBlockedBeam,"BeamLance should terminate at asteroid surface (~70) without hitting target");
+    Assert(w.Impacts.Any(i=>i.Kind=="asteroid_hit"),"Blocked beam should record asteroid_hit impact");
+    Assert(target.FrontShield+target.RearShield==shieldBefore && target.HullHp==target.Hull.MaxHull,"Ship shielded behind asteroid should take 0 damage");
+});
+
+Test("Phase 29 ship colliding with asteroid is pushed cleanly outside",()=>{
+    var w=new CombatWorld{ ScenarioName="asteroid-ship", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"Ship",0,"patrol_frigate",20,0,0,FleetOrder.Hold);
+    w.Obstacles.Add(new CombatObstacle{ Id=0, X=0, Y=0, Radius=30, Seed=7 });
+    CombatEngine.Step(w);
+    double d=Math.Sqrt(ship.X*ship.X+ship.Y*ship.Y);
+    Assert(d>=30+ship.Hull.Radius-1e-6,$"Ship should be pushed outside asteroid (dist {d} < {30+ship.Hull.Radius})");
+});
+
+Test("Phase 29 scenarios spawn deterministic asteroid fields with clearances",()=>{
+    Assert(CombatScenarios.ConvoyAmbush(42).Obstacles.Count==4,"ConvoyAmbush should have 4 asteroids");
+    Assert(CombatScenarios.CapitalFleetBattle(42).Obstacles.Count==6,"CapitalFleetBattle should have 6 asteroids");
+    Assert(CombatScenarios.DestroyerWolfpack(42).Obstacles.Count==5,"DestroyerWolfpack should have 5 asteroids");
+    Assert(CombatScenarios.FrigateDuel(42).Obstacles.Count==4,"FrigateDuel should have 4 asteroids");
+    foreach(var w in new[]{CombatScenarios.ConvoyAmbush(42),CombatScenarios.CapitalFleetBattle(42),CombatScenarios.DestroyerWolfpack(42),CombatScenarios.FrigateDuel(42)}){
+        foreach(var o in w.Obstacles){
+            Assert(o.Radius>=28 && o.Radius<=58,$"Asteroid radius {o.Radius} should be 28..58");
+            Assert(Math.Sqrt(o.X*o.X+o.Y*o.Y)<=0.72*w.BoundaryRadius+1e-6,"Asteroid should be inside 0.72*BoundaryRadius");
+            foreach(var s in w.Ships) Assert(Math.Sqrt((o.X-s.X)*(o.X-s.X)+(o.Y-s.Y)*(o.Y-s.Y))>=110-1e-6,"Asteroid should be >=110u from ships");
+        }
+        for(int i=0;i<w.Obstacles.Count;i++) for(int j=i+1;j<w.Obstacles.Count;j++)
+            Assert(Math.Sqrt((w.Obstacles[i].X-w.Obstacles[j].X)*(w.Obstacles[i].X-w.Obstacles[j].X)+(w.Obstacles[i].Y-w.Obstacles[j].Y)*(w.Obstacles[i].Y-w.Obstacles[j].Y))>=120-1e-6,"Asteroids should be >=120u apart");
+    }
+    Assert(string.Join(",",CombatScenarios.CapitalFleetBattle(42).Obstacles.Select(o=>$"{o.X:0.###},{o.Y:0.###},{o.Radius:0.###}"))==string.Join(",",CombatScenarios.CapitalFleetBattle(42).Obstacles.Select(o=>$"{o.X:0.###},{o.Y:0.###},{o.Radius:0.###}")),"Asteroid field should be deterministic");
+});
+
 Test("Phase 7 FlakCannon airburst intercepts nearby hostile missiles and records flak_burst",()=>{
     var w=new CombatWorld{ ScenarioName="flak", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     CombatEngine.SpawnShip(w,"Shooter",0,"interceptor",0,0,0,FleetOrder.Hold);

@@ -207,6 +207,16 @@ public sealed record CombatOutcome(
     bool IsOver,
     string OutcomeHash);
 
+public sealed class CombatObstacle
+{
+    public int Id { get; init; }
+    public double X { get; init; }
+    public double Y { get; init; }
+    public double Radius { get; init; }
+    public int Seed { get; init; }
+    public string Kind { get; init; } = "asteroid";
+}
+
 public sealed class CombatWorld
 {
     public const double Dt = 1.0 / 30.0;
@@ -217,6 +227,7 @@ public sealed class CombatWorld
     public double BoundaryRadius { get; init; } = 1600;
     public int Tick { get; set; }
     public List<CombatShip> Ships { get; } = new();
+    public List<CombatObstacle> Obstacles { get; } = new();
     public List<Projectile> Projectiles { get; } = new();
     public List<ActiveBeam> Beams { get; } = new();
     public List<CombatImpact> Impacts { get; } = new();

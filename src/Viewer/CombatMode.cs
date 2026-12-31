@@ -904,6 +904,39 @@ public partial class Atlas
         }
     }
 
+    void DrawAsteroid(CombatObstacle obs)
+    {
+        var center = CombatToScreen(obs.X, obs.Y);
+        float r = (float)obs.Radius * combatZoom;
+        if (r < 1f) return;
+        // Deterministic 9-vertex faceted polygon from obs.Seed.
+        uint state = unchecked((uint)(obs.Seed * 2654435761) ^ 0x9E3779B9u);
+        float NextRand()
+        {
+            state = state * 1664525u + 1013904223u;
+            return (state >> 8) / 16777216f;
+        }
+        var pts = new Vector2[9];
+        for (int i = 0; i < 9; i++)
+        {
+            double a = i * Math.Tau / 9.0 + (NextRand() - 0.5f) * 0.18;
+            float rr = r * (0.80f + 0.25f * NextRand()); // 0.80..1.05 * Radius
+            pts[i] = center + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * rr;
+        }
+        DrawPolygon(pts, [new Color("1d2430")]);
+        DrawPolyline([pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6], pts[7], pts[8], pts[0]], new Color("0d121a"), 1.6f, true);
+        // Sunlit upper-left rim highlight.
+        DrawArc(center, r * 0.95f, -2.6f, -1.2f, 12, new Color("4a5b74"), 2.2f, true);
+        // 2-3 recessed craters.
+        int craters = 2 + (int)(NextRand() * 2.0);
+        for (int k = 0; k < craters; k++)
+        {
+            double a = NextRand() * Math.Tau;
+            float d = r * (0.25f + 0.3f * NextRand());
+            DrawCircle(center + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * d, r * (0.12f + 0.08f * NextRand()), new Color(0.07f, 0.09f, 0.12f, 0.85f));
+        }
+    }
+
     void DrawImpacts(CombatWorld w)
     {
         foreach (var imp in w.Impacts)
@@ -991,6 +1024,18 @@ public partial class Atlas
                     DrawCircle(p, 3f, new Color(1f, 0.95f, 0.8f, 0.95f * fade));
                     break;
                 }
+                case "asteroid_hit":
+                {
+                    float rr = Math.Max(3f, (float)imp.Radius * combatZoom);
+                    DrawCircle(p, rr * 0.7f, new Color(0.55f, 0.48f, 0.38f, 0.35f * fade));
+                    for (int k = 0; k < 6; k++)
+                    {
+                        double a = imp.Angle + k * Math.Tau / 6.0;
+                        DrawLine(p, p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * rr * 1.4f, new Color(0.72f, 0.62f, 0.45f, 0.9f * fade), 1.6f, true);
+                    }
+                    DrawCircle(p, 2.6f, new Color(0.85f, 0.78f, 0.62f, 0.95f * fade));
+                    break;
+                }
                 case "pd_intercept":
                 {
                     for (int k = 0; k < 4; k++)
@@ -1032,6 +1077,8 @@ public partial class Atlas
 
         DrawArc(CombatToScreen(0, 0), (float)w.BoundaryRadius * combatZoom, 0, MathF.Tau, 72,
             w.Mode == CombatMode.Arena ? new Color(coral, 0.45f) : new Color(cyan, 0.25f), 1.6f, true);
+
+        foreach (var obs in w.Obstacles) DrawAsteroid(obs);
 
         DrawFleetOrderVectors(w);
         DrawPlayerWeaponRangeRings(w);

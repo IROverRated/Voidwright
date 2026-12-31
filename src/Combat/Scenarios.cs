@@ -6,6 +6,46 @@ public static class CombatScenarios
 {
     public static readonly string[] Names = ["convoy", "skirmish"];
 
+    /// <summary>Deterministically spawns <paramref name="count"/> asteroids
+    /// inside 0.72 * BoundaryRadius, keeping >=110u from every ship and
+    /// >=120u from other asteroids (bounded rejection sampling).</summary>
+    public static void SpawnAsteroidField(CombatWorld world, int count)
+    {
+        double maxR = 0.72 * world.BoundaryRadius;
+        for (int i = 0; i < count; i++)
+        {
+            bool placed = false;
+            for (int attempt = 0; attempt < 200 && !placed; attempt++)
+            {
+                double radius = 28.0 + world.NextRand() * 30.0; // 28..58
+                double angle = world.NextRand() * Math.Tau;
+                double dist = maxR * Math.Sqrt(world.NextRand());
+                double x = Math.Cos(angle) * dist;
+                double y = Math.Sin(angle) * dist;
+                bool ok = true;
+                foreach (var s in world.Ships)
+                {
+                    double dx = x - s.X, dy = y - s.Y;
+                    if (dx * dx + dy * dy < 110.0 * 110.0) { ok = false; break; }
+                }
+                if (ok) foreach (var o in world.Obstacles)
+                {
+                    double dx = x - o.X, dy = y - o.Y;
+                    if (dx * dx + dy * dy < 120.0 * 120.0) { ok = false; break; }
+                }
+                if (!ok) continue;
+                world.Obstacles.Add(new CombatObstacle
+                {
+                    Id = world.Obstacles.Count,
+                    X = x, Y = y, Radius = radius,
+                    Seed = unchecked((int)(world.NextRand() * int.MaxValue)),
+                    Kind = "asteroid"
+                });
+                placed = true;
+            }
+        }
+    }
+
     // Exact GDD Section 09 Convoy Ambush comparison scenario (identical ships & positions in Continuous vs Arena).
     public static CombatWorld ConvoyAmbush(int seed = 42, CombatMode mode = CombatMode.Continuous)
     {
@@ -43,6 +83,7 @@ public static class CombatScenarios
         world.Reinforcements.Add(new ReinforcementWave(
             ArrivalTick: 180, Team: 0, HullId: "interceptor", Count: 2,
             SpawnX: -620, SpawnY: 0, Order: FleetOrder.Attack, Prefix: "Patrol-QRF"));
+        SpawnAsteroidField(world, 4);
 
         return world;
     }
@@ -74,6 +115,7 @@ public static class CombatScenarios
         CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 300, 230, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 300, -230, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 300, -320, Math.PI, FleetOrder.Attack);
+        SpawnAsteroidField(world, 6);
         return world;
     }
 
@@ -100,6 +142,7 @@ public static class CombatScenarios
         CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 320, -220, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 280, 220, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 280, -220, Math.PI, FleetOrder.Attack);
+        SpawnAsteroidField(world, 5);
         return world;
     }
 
@@ -117,6 +160,7 @@ public static class CombatScenarios
         CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -260, -110, 0, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Corsair Fang", team: 1, "raider_corvette", 300, 0, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 260, 110, Math.PI, FleetOrder.Attack);
+        SpawnAsteroidField(world, 4);
         return world;
     }
 

@@ -226,6 +226,23 @@ public static class CombatEngine
             s.X += s.Vx * CombatWorld.Dt;
             s.Y += s.Vy * CombatWorld.Dt;
 
+            // Asteroid deflection: push overlapping ships cleanly outside
+            // the obstacle and damp/reflect the inward velocity component.
+            foreach (var obs in world.Obstacles)
+            {
+                double dx = s.X - obs.X, dy = s.Y - obs.Y;
+                double minDist = obs.Radius + s.Hull.Radius;
+                double d2 = dx * dx + dy * dy;
+                if (d2 >= minDist * minDist) continue;
+                double d = Math.Sqrt(d2);
+                double nx = d > 1e-9 ? dx / d : 1.0;
+                double ny = d > 1e-9 ? dy / d : 0.0;
+                s.X = obs.X + nx * minDist;
+                s.Y = obs.Y + ny * minDist;
+                double vn = s.Vx * nx + s.Vy * ny;
+                if (vn < 0) { s.Vx -= 1.4 * vn * nx; s.Vy -= 1.4 * vn * ny; }
+            }
+
             // Boundary / Retreat extraction handling
             double distOrigin = Math.Sqrt(s.X * s.X + s.Y * s.Y);
             if (s.Order == FleetOrder.Retreat && distOrigin >= world.BoundaryRadius * 0.88)
@@ -961,6 +978,20 @@ public static class CombatEngine
         CombatShip? best = null;
         double bestT = hp.Range;
         double hitX = wx + dx * hp.Range, hitY = wy + dy * hp.Range;
+        // Nearest asteroid along the ray blocks the beam before any ship.
+        double obsBestT = double.PositiveInfinity;
+        foreach (var obs in world.Obstacles)
+        {
+            double ocx = obs.X - wx, ocy = obs.Y - wy;
+            double tca = ocx * dx + ocy * dy;
+            if (tca < 0) continue;
+            double d2 = ocx * ocx + ocy * ocy - tca * tca;
+            if (d2 > obs.Radius * obs.Radius) continue;
+            double t = tca - Math.Sqrt(Math.Max(0, obs.Radius * obs.Radius - d2));
+            if (t < 0 || t >= obsBestT) continue;
+            obsBestT = t;
+        }
+        bool obsBlocked = obsBestT <= hp.Range;
         foreach (var other in world.Ships)
         {
             if (!other.Alive || other.Retreated || other.Team == s.Team) continue;
@@ -972,11 +1003,20 @@ public static class CombatEngine
             double r = other.Hull.Radius;
             if (d2 > r * r) continue;
             double t = tca - Math.Sqrt(Math.Max(0, r * r - d2));
-            if (t < 0 || t > bestT) continue;
+            if (t < 0 || t > bestT || t > obsBestT) continue;
             bestT = t; best = other;
             hitX = wx + dx * t; hitY = wy + dy * t;
         }
-        if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY, hp.Archetype);
+        if (obsBlocked && best == null)
+        {
+            hitX = wx + dx * obsBestT; hitY = wy + dy * obsBestT;
+            AddImpact(world, new CombatImpact
+            {
+                X = hitX, Y = hitY, Angle = clamped,
+                Kind = "asteroid_hit", DamageType = hp.DamageType, Radius = 10, RemainingTicks = 8, MaxTicks = 8
+            });
+        }
+        else if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY, hp.Archetype);
         world.Beams.Add(new ActiveBeam
         {
             SourceShipId = s.Id, TurretIndex = turretIndex, Team = s.Team,
@@ -1027,6 +1067,26 @@ public static class CombatEngine
 
             pr.X += pr.Vx * CombatWorld.Dt;
             pr.Y += pr.Vy * CombatWorld.Dt;
+
+            // Asteroids block projectiles before any ship hit check.
+            bool asteroidHit = false;
+            foreach (var obs in world.Obstacles)
+            {
+                double dx = pr.X - obs.X, dy = pr.Y - obs.Y;
+                double hitR = obs.Radius + pr.Radius;
+                if (dx * dx + dy * dy <= hitR * hitR)
+                {
+                    AddImpact(world, new CombatImpact
+                    {
+                        X = pr.X, Y = pr.Y, Angle = Math.Atan2(pr.Vy, pr.Vx),
+                        Kind = "asteroid_hit", DamageType = pr.DamageType, Radius = 10, RemainingTicks = 8, MaxTicks = 8
+                    });
+                    pr.Active = false;
+                    asteroidHit = true;
+                    break;
+                }
+            }
+            if (asteroidHit) { world.Projectiles.RemoveAt(i); continue; }
 
             // Proximity-detonating flak airbursts.
             if (pr.Archetype == WeaponArchetype.FlakCannon)
