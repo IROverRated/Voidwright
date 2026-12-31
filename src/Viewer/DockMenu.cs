@@ -195,6 +195,15 @@ public sealed partial class DockMenu : PanelContainer
         header.AddChild(MakeLabel(title, color, 12));
     }
 
+    void AddSectionTo(Control parent, string title, Color color)
+    {
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 6);
+        parent.AddChild(header);
+        header.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(3, 12), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
+        header.AddChild(MakeLabel(title, color, 12));
+    }
+
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
     static PanelContainer MakeCard(Control content, Color? border = null)
@@ -681,6 +690,49 @@ public sealed partial class DockMenu : PanelContainer
                 install.Pressed += () => { var (ok, msg) = PlayerActions.InstallHullMod(world, modId); SetStatus(msg, ok); Refresh(world); };
                 card.AddChild(install);
             }
+            AddCardTo(right, card);
+        }
+
+        AddSectionTo(right, "WEAPON HARDPOINTS", Cyan);
+        for (int i = 0; i < hull.Hardpoints.Length; i++)
+        {
+            var factory = hull.Hardpoints[i];
+            string? fittedId = p.FittedWeapons.GetValueOrDefault(i);
+            WeaponDef? fitted = fittedId == null ? null : WeaponCatalog.TryGet(fittedId);
+            bool custom = fitted != null;
+            var current = custom ? factory.WithWeapon(fitted!) : factory;
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", 4);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            head.AddChild(MakeLabel($"Hardpoint #{i + 1}", Primary, 12));
+            head.AddChild(MakePill(ArchetypeBadge(current.Archetype), Cyan));
+            head.AddChild(MakeLabel(current.Name, Primary, 12));
+            if (custom) head.AddChild(MakePill("CUSTOM", Emerald));
+            card.AddChild(head);
+            card.AddChild(MakeLabel($"DMG {current.Damage:0}x{current.BurstCount} · RNG {current.Range:0}u · CD {current.CooldownTicks / 30.0:0.0}s · SPD {current.ProjectileSpeed:0}" + (current.SplashRadius > 0 ? $" · SPLASH {current.SplashRadius:0}u" : "") + (current.BeamDurationTicks > 0 ? " · BEAM" : ""), Muted, 12));
+            var controls = new HBoxContainer();
+            controls.AddThemeConstantOverride("separation", 6);
+            var selector = new OptionButton { CustomMinimumSize = new Vector2(280, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            foreach (var w in WeaponCatalog.All)
+            {
+                selector.AddItem($"{w.Name} ({ArchetypeBadge(w.Archetype)} · {w.CreditCost:N0} cr)", WeaponCatalog.All.ToList().IndexOf(w));
+                selector.SetItemMetadata(selector.ItemCount - 1, w.Id);
+                if (custom && w.Id == fittedId) selector.Selected = selector.ItemCount - 1;
+            }
+            controls.AddChild(selector);
+            var fit = new Button { Text = "[Fit]", CustomMinimumSize = new Vector2(64, 28) };
+            int hpIndex = i;
+            fit.Pressed += () =>
+            {
+                string id = (string)selector.GetItemMetadata(selector.Selected);
+                var w = WeaponCatalog.TryGet(id);
+                if (w == null) { SetStatus($"Unknown weapon '{id}'.", false); return; }
+                var (ok, msg) = PlayerActions.FitFlagshipWeapon(world, hpIndex, w.Id, w.CreditCost);
+                SetStatus(msg, ok); Refresh(world);
+            };
+            controls.AddChild(fit);
+            card.AddChild(controls);
             AddCardTo(right, card);
         }
     }

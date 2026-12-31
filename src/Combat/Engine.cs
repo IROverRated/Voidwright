@@ -55,6 +55,18 @@ public static class CombatEngine
         return ship;
     }
 
+    public static void ApplyFittedWeapons(CombatShip ship, IReadOnlyDictionary<int, string> fittedWeapons)
+    {
+        if (fittedWeapons == null) return;
+        foreach (var (idx, weaponId) in fittedWeapons)
+        {
+            if (idx < 0 || idx >= ship.Turrets.Length) continue;
+            var w = WeaponCatalog.TryGet(weaponId);
+            if (w == null) continue;
+            ship.Turrets[idx] = new TurretState { Def = ship.Turrets[idx].Def.WithWeapon(w), AimAngle = ship.Turrets[idx].AimAngle };
+        }
+    }
+
     public static void ApplyHullModsToShip(CombatShip ship, IEnumerable<string> mods)
     {
         ship.InstalledHullMods.Clear();

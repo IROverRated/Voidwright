@@ -2947,4 +2947,40 @@ Test("Slice 29 grand X4 x Starsector integration: frontier economy, commission, 
         EconomyChecks.Reconcile(w); EconomyChecks.Reconcile(re);
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Phase 6 WeaponCatalog has 8 weapons and WithWeapon preserves mount geometry",()=>{
+    Assert(WeaponCatalog.All.Length==8,"expected 8 catalog weapons");
+    Assert(WeaponCatalog.All.Select(w=>w.Id).Distinct().Count()==8,"weapon ids unique");
+    var w=WeaponCatalog.TryGet("railgun_mk1"); Assert(w!=null && w.Name=="Coilgun Rail Turret" && w.CreditCost==420,"railgun entry");
+    Assert(WeaponCatalog.TryGet("nope")==null,"unknown weapon rejected");
+    var hp=HullCatalog.KestrelFreighter.Hardpoints[0];
+    var swapped=hp.WithWeapon(w!);
+    Assert(swapped.LocalX==hp.LocalX && swapped.LocalY==hp.LocalY && swapped.NeutralAngle==hp.NeutralAngle && swapped.TraverseLimitRad==hp.TraverseLimitRad,"mount geometry preserved");
+    Assert(swapped.Name==w!.Name && swapped.Archetype==WeaponArchetype.Railgun && swapped.Damage==28 && swapped.Range==490 && swapped.ProjectileSpeed==720 && swapped.CooldownTicks==16 && swapped.DamageType==DamageType.Kinetic,"weapon stats swapped");
+});
+Test("Phase 6 FitFlagshipWeapon transfers credits conservatively and updates FittedWeapons",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Refit",startingCredits:4000);
+    var st=w.GetStation(p.DockedStationId!.Value);
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits, ownerBefore=w.GetFirm(st.OwnerFirmId).Credits;
+    var r=PlayerActions.FitFlagshipWeapon(w,0,"railgun_mk1",420); Assert(r.Ok,r.Message);
+    Assert(r.Message=="Fitted railgun_mk1 on hardpoint #1 for 420 cr.","fit message");
+    Assert(p.FittedWeapons[0]=="railgun_mk1","fitted weapon recorded");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore-420 && w.GetFirm(st.OwnerFirmId).Credits==ownerBefore+420,"credits transferred to station owner");
+    Assert(w.Events.Any(e=>e.Kind=="player_weapon_fitted"),"fit event logged");
+    EconomyChecks.Reconcile(w);
+    PlayerActions.Undock(w); Assert(!PlayerActions.FitFlagshipWeapon(w,1,"pd_laser",180).Ok,"undocked fit rejected");
+    Assert(!p.FittedWeapons.ContainsKey(1),"no fit while undocked");
+});
+Test("Phase 6 ApplyFittedWeapons swaps turret archetype and WorldSave round-trips FittedWeapons",()=>{
+    var battle=new CombatWorld{ScenarioName="fit",Mode=CombatMode.Arena,Seed=7,RngState=7};
+    var ship=CombatEngine.SpawnShip(battle,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    var orig=ship.Turrets[0].Def; double aim=ship.Turrets[0].AimAngle;
+    CombatEngine.ApplyFittedWeapons(ship,new Dictionary<int,string>{{0,"plasma_lance"},{99,"pd_laser"},{1,"nope"}});
+    Assert(ship.Turrets[0].Def.Archetype==WeaponArchetype.BeamLance && ship.Turrets[0].Def.Name=="Focused Plasma Lance" && ship.Turrets[0].Def.Damage==26,"turret swapped to plasma lance");
+    Assert(ship.Turrets[0].Def.LocalX==orig.LocalX && ship.Turrets[0].Def.LocalY==orig.LocalY && ship.Turrets[0].AimAngle==aim,"geometry and aim preserved");
+    Assert(ship.Turrets[1].Def.Archetype==WeaponArchetype.PulseLaser,"unknown weapon leaves turret unchanged");
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); var p=PlayerActions.EnablePlayer(aw.Economy,"Capt. SaveFit",startingCredits:4000);
+    p.FittedWeapons[0]="railgun_mk1"; p.FittedWeapons[1]="pd_laser";
+    string path=TempFile(); try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy.Player!;
+        Assert(re.FittedWeapons.Count==2 && re.FittedWeapons[0]=="railgun_mk1" && re.FittedWeapons[1]=="pd_laser","FittedWeapons round-trip"); } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

@@ -261,6 +261,23 @@ public sealed partial class FleetMenu : PanelContainer
     static double HullFirepower(HullDef hull) =>
         hull.Hardpoints.Sum(hp => hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks)));
 
+    static HardpointDef ResolveHardpoint(PlayerShip p, HullDef hull, int index)
+    {
+        if (p.FittedWeapons.TryGetValue(index, out var id) && WeaponCatalog.TryGet(id) is WeaponDef w)
+            return hull.Hardpoints[index].WithWeapon(w);
+        return hull.Hardpoints[index];
+    }
+
+    static double FlagshipFirepower(PlayerShip p)
+    {
+        var hull = FlagshipHull(p);
+        return Enumerable.Range(0, hull.Hardpoints.Length).Sum(i =>
+        {
+            var hp = ResolveHardpoint(p, hull, i);
+            return hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks));
+        });
+    }
+
     static string RoleBadge(string role) => role.ToUpperInvariant();
 
     static string SystemDescription(ShipSystemKind kind) => kind switch
@@ -302,7 +319,7 @@ public sealed partial class FleetMenu : PanelContainer
     {
         var p = world.Player!;
         int shipCount = 1 + p.Escorts.Count;
-        double firepower = HullFirepower(FlagshipHull(p)) + p.Escorts.Sum(e => HullFirepower(HullForEscort(e)));
+        double firepower = FlagshipFirepower(p) + p.Escorts.Sum(e => HullFirepower(HullForEscort(e)));
         double totalShield = FlagshipHull(p).MaxShield + p.Escorts.Sum(e => HullForEscort(e).MaxShield);
         double totalHullMax = FlagshipHull(p).MaxHull + p.Escorts.Sum(e => HullForEscort(e).MaxHull);
         double totalHullCur = FlagshipHull(p).MaxHull * p.CombatReadiness + p.Escorts.Sum(e => HullForEscort(e).MaxHull * e.HullFraction);
@@ -519,14 +536,18 @@ public sealed partial class FleetMenu : PanelContainer
         var weapons = new VBoxContainer();
         weapons.AddThemeConstantOverride("separation", 4);
         weapons.AddChild(MakeLabel("WEAPON HARDPOINTS", Gold, 12));
-        foreach (var hp in hull.Hardpoints)
+        for (int hpIndex = 0; hpIndex < hull.Hardpoints.Length; hpIndex++)
         {
+            var factoryHp = hull.Hardpoints[hpIndex];
+            bool custom = isFlagship && p.FittedWeapons.TryGetValue(hpIndex, out var fittedId) && WeaponCatalog.TryGet(fittedId) != null;
+            var hp = custom ? ResolveHardpoint(p, hull, hpIndex) : factoryHp;
             var row = new VBoxContainer();
             row.AddThemeConstantOverride("separation", 2);
             var top = new HBoxContainer();
             top.AddThemeConstantOverride("separation", 6);
             top.AddChild(MakePill(ArchetypeBadge(hp.Archetype), Cyan));
             top.AddChild(MakeLabel(hp.Name, Primary, 12));
+            if (custom) top.AddChild(MakePill("CUSTOM", Emerald));
             var (dmgLabel, dmgColor) = DamageBadge(hp.DamageType);
             top.AddChild(MakePill(dmgLabel, dmgColor));
             row.AddChild(top);

@@ -68,6 +68,7 @@ public sealed class PlayerShip
     public Dictionary<int, int> FactionMarketIntelTier { get; } = new();
     public List<PlayerEscortShip> Escorts { get; } = new();
     public List<string> InstalledHullMods { get; } = new();
+    public Dictionary<int, string> FittedWeapons { get; } = new();
     public int CombatXp { get; set; }
     public int GunnerySkill { get; set; }
     public int ShieldsSkill { get; set; }
@@ -495,6 +496,23 @@ public static class PlayerActions
         p.AddLog(world.Tick, $"Installed hull mod {spec.Name} at {st.Name} (-{spec.CreditCost} cr).");
         world.Events.Add(new SimEvent(world.Tick, "player_hullmod_installed", $"{p.ShipName} installed hull mod {spec.Id} ({spec.Name}) at {st.Name} for {spec.CreditCost} cr."));
         return (true, $"Installed {spec.Name}.");
+    }
+
+    public static (bool Ok, string Message) FitFlagshipWeapon(EconomyWorld world, int hardpointIndex, string weaponId, long creditCost)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to refit weapons.");
+        if (hardpointIndex < 0) return (false, "Hardpoint index must be non-negative.");
+        if (string.IsNullOrWhiteSpace(weaponId)) return (false, "Weapon id must be non-empty.");
+        if (creditCost < 0) return (false, "Credit cost must be non-negative.");
+        var st = world.GetStation(p.DockedStationId.Value);
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, creditCost, "weapon_refit"))
+            return (false, "Credit transfer failed.");
+        p.FittedWeapons[hardpointIndex] = weaponId;
+        p.AddLog(world.Tick, $"Fitted {weaponId} on hardpoint #{hardpointIndex + 1} at {st.Name} (-{creditCost} cr).");
+        world.Events.Add(new SimEvent(world.Tick, "player_weapon_fitted", $"{p.ShipName} fitted {weaponId} on hardpoint #{hardpointIndex + 1} at {st.Name} for {creditCost} cr."));
+        return (true, $"Fitted {weaponId} on hardpoint #{hardpointIndex + 1} for {creditCost:N0} cr.");
     }
 
     public static (bool Ok, string Message) AcceptCommission(EconomyWorld world, int factionId)

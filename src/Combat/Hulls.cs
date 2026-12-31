@@ -18,7 +18,63 @@ public sealed record HardpointDef(
     int BurstIntervalTicks = 2,
     double SpreadRad = 0.0,
     double SplashRadius = 0.0,
-    int BeamDurationTicks = 0);
+    int BeamDurationTicks = 0)
+{
+    /// <summary>Swap in a catalog weapon's stats while preserving mount geometry.</summary>
+    public HardpointDef WithWeapon(WeaponDef w) => this with
+    {
+        Name = w.Name,
+        WeaponKind = w.WeaponKind,
+        Damage = w.Damage,
+        Range = w.Range,
+        ProjectileSpeed = w.ProjectileSpeed,
+        CooldownTicks = w.CooldownTicks,
+        HeatCost = w.HeatCost,
+        DamageType = w.DamageType,
+        Archetype = w.Archetype,
+        BurstCount = w.BurstCount,
+        BurstIntervalTicks = w.BurstIntervalTicks,
+        SpreadRad = w.SpreadRad,
+        SplashRadius = w.SplashRadius,
+        BeamDurationTicks = w.BeamDurationTicks
+    };
+}
+
+public sealed record WeaponDef(
+    string Id,
+    string Name,
+    string WeaponKind,
+    WeaponArchetype Archetype,
+    DamageType DamageType,
+    double Damage,
+    double Range,
+    double ProjectileSpeed,
+    int CooldownTicks,
+    double HeatCost,
+    int BurstCount,
+    int BurstIntervalTicks,
+    double SpreadRad,
+    double SplashRadius,
+    int BeamDurationTicks,
+    long CreditCost,
+    string Summary);
+
+public static class WeaponCatalog
+{
+    public static readonly WeaponDef[] All =
+    [
+        new("light_autocannon", "Twin Vulcan Autocannon", "ballistic", WeaponArchetype.Autocannon, DamageType.Kinetic, 7, 330, 580, 12, 5, 3, 2, 0.06, 0, 0, 220, "Rapid-fire kinetic burst for close-range suppression."),
+        new("railgun_mk1", "Coilgun Rail Turret", "ballistic", WeaponArchetype.Railgun, DamageType.Kinetic, 28, 490, 720, 16, 12, 1, 2, 0.0, 0, 0, 420, "Long-range kinetic slug with heavy shield damage."),
+        new("pulse_laser", "Rapid Pulse Laser", "energy", WeaponArchetype.PulseLaser, DamageType.Energy, 10, 390, 620, 11, 7, 2, 2, 0.03, 0, 0, 300, "Fast energy pulses for reliable mid-range fire."),
+        new("plasma_lance", "Focused Plasma Lance", "energy", WeaponArchetype.BeamLance, DamageType.Energy, 26, 450, 680, 18, 14, 1, 2, 0.0, 0, 9, 520, "Sustained beam lance for concentrated energy damage."),
+        new("plasma_cannon", "Heavy Plasma Cannon", "energy", WeaponArchetype.PlasmaCannon, DamageType.HighExplosive, 34, 400, 480, 20, 13, 1, 2, 0.0, 18, 0, 480, "Explosive plasma shell with area splash damage."),
+        new("missile_salvo", "Viper Salvo Pod", "missile", WeaponArchetype.MissileSalvo, DamageType.HighExplosive, 22, 560, 295, 44, 12, 2, 4, 0.16, 26, 0, 460, "Homing missile salvo with splash damage."),
+        new("pd_laser", "Sentinel PD Laser", "pd", WeaponArchetype.PointDefense, DamageType.Fragmentation, 12, 250, 920, 6, 3, 1, 2, 0.0, 0, 4, 180, "Point-defense beam for intercepting incoming missiles."),
+        new("flak_cannon", "Aegis Flak Cannon", "pd", WeaponArchetype.FlakCannon, DamageType.Fragmentation, 14, 320, 640, 10, 6, 1, 2, 0.0, 36, 0, 340, "Area-denial flak for point-defense coverage.")
+    ];
+
+    public static WeaponDef? TryGet(string? id) => All.FirstOrDefault(w => w.Id == id);
+}
 
 public sealed record HullDef(
     string Id,
