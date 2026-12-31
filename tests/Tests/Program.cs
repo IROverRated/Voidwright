@@ -1138,6 +1138,24 @@ Test("Phase 13 DestroyerWolfpack(42) is deterministic with identical OutcomeHash
     Assert(o1.OutcomeHash==o2.OutcomeHash,$"DestroyerWolfpack replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
 });
 
+Test("Phase 40 BastionSiege(42) spawns 8 asteroids, 5v4, deterministic, no NaN",()=>{
+    var w=CombatScenarios.BastionSiege(42);
+    Assert(w.Obstacles.Count==8,$"BastionSiege should have 8 asteroids, got {w.Obstacles.Count}");
+    Assert(w.Ships.Count==9,$"BastionSiege should field 9 ships, got {w.Ships.Count}");
+    Assert(w.Ships.Count(s=>s.Team==0)==5 && w.Ships.Count(s=>s.Team==1)==4,"BastionSiege should be 5v4");
+    Assert(w.Ships.Any(s=>s.Team==1 && s.Hull.Id=="carrier_bastion"),"BastionSiege hostile force should include a carrier_bastion");
+    Assert(w.Ships.Any(s=>s.Team==0 && s.Hull.Id=="destroyer_lancer" && s.IsPlayerControlled),"BastionSiege flagship should be player-controlled Lancer");
+    var w1=CombatScenarios.BastionSiege(42); var o1=CombatEngine.Run(w1,600);
+    var w2=CombatScenarios.BastionSiege(42); var o2=CombatEngine.Run(w2,600);
+    Assert(o1.OutcomeHash==o2.OutcomeHash,$"BastionSiege replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
+    foreach(var s in w1.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)&&double.IsFinite(s.Angle)&&double.IsFinite(s.HullHp)&&double.IsFinite(s.FrontShield)&&double.IsFinite(s.RearShield),"BastionSiege ship should have no NaN/non-finite state");
+    foreach(var pr in w1.Projectiles) Assert(double.IsFinite(pr.X)&&double.IsFinite(pr.Y)&&double.IsFinite(pr.Vx)&&double.IsFinite(pr.Vy),"BastionSiege projectile should have no NaN/non-finite state");
+    var routed=CombatScenarios.CreateById("bastion_siege",42,CombatMode.Continuous);
+    Assert(routed.ScenarioName=="bastion-siege" && routed.Ships.Count==9 && routed.Obstacles.Count==8,"CreateById(bastion_siege) should route to BastionSiege");
+    var routedArena=CombatScenarios.CreateById("bastion_siege",42,CombatMode.Arena);
+    Assert(routedArena.Mode==CombatMode.Arena && routedArena.BoundaryRadius==1100,"CreateById(bastion_siege, Arena) should honour arena mode");
+});
+
 Test("Phase 13 FrigateDuel(42) is deterministic with identical OutcomeHash",()=>{
     var w=CombatScenarios.FrigateDuel(42);
     Assert(w.Mode==CombatMode.Arena && w.BoundaryRadius==1100,"FrigateDuel should be a bounded arena of radius 1100");

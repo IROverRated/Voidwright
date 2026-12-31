@@ -15,7 +15,7 @@ public sealed partial class SkirmishMenu : PanelContainer
     static readonly Color Violet = new("b88cff");
     static readonly Color Gold = new("ffd166");
 
-    public Action<string, CombatMode, string>? OnLaunch;
+    public Action<string, CombatMode, string, int>? OnLaunch;
 
     static readonly (string Id, string Title, string Description, string Count)[] Scenarios =
     [
@@ -23,13 +23,15 @@ public sealed partial class SkirmishMenu : PanelContainer
         ("capital_fleet", "Capital Fleet Battle", "6v6 combined-arms clash with Bastion Carrier, Cruisers & Destroyers", "6v6"),
         ("destroyer_wolfpack", "Destroyer Wolfpack", "High-speed Lancer strike squadrons and interceptor wings", "5v6"),
         ("frigate_duel", "Frigate Duel", "Close-quarters tactical duel in a bounded arena", "2v2"),
+        ("bastion_siege", "Bastion Siege", "Lead a Lancer strike force against a fortified Raider Carrier group", "5v4+Wings"),
     ];
 
     static readonly string[] HullIds =
         ["interceptor", "patrol_frigate", "raider_corvette", "destroyer_lancer", "cruiser_heavy", "carrier_bastion", "kestrel_freighter"];
 
     readonly VBoxContainer _root = new();
-    readonly Button[] _scenarioButtons = new Button[4];
+    readonly Button[] _scenarioButtons = new Button[5];
+    readonly LineEdit _seedEdit = new();
     readonly Button _continuousBtn = new();
     readonly Button _arenaBtn = new();
     readonly OptionButton _hullOption = new();
@@ -104,6 +106,17 @@ public sealed partial class SkirmishMenu : PanelContainer
         _arenaBtn.CustomMinimumSize = new(0, 30);
         _arenaBtn.Pressed += () => SetMode(CombatMode.Arena);
         modeRow.AddChild(_arenaBtn);
+        left.AddChild(MakeLabel("SEED", Violet, 12));
+        var seedRow = new HBoxContainer();
+        seedRow.AddThemeConstantOverride("separation", 6);
+        left.AddChild(seedRow);
+        _seedEdit.Text = "42";
+        _seedEdit.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _seedEdit.CustomMinimumSize = new(0, 30);
+        seedRow.AddChild(_seedEdit);
+        var randomSeedBtn = new Button { Text = "[Random]", CustomMinimumSize = new(84, 30) };
+        randomSeedBtn.Pressed += () => _seedEdit.Text = Random.Shared.Next(1, 999999).ToString();
+        seedRow.AddChild(randomSeedBtn);
 
         // Right column: flagship selector + live preview.
         var right = new VBoxContainer();
@@ -143,7 +156,7 @@ public sealed partial class SkirmishMenu : PanelContainer
         footer.AddChild(fSpacer);
         var launch = new Button { Text = "Launch Skirmish", CustomMinimumSize = new(150, 32) };
         UiTheme.StyleAccentButton(launch, Emerald);
-        launch.Pressed += () => OnLaunch?.Invoke(_scenarioId, _mode, _playerHullId);
+        launch.Pressed += () => OnLaunch?.Invoke(_scenarioId, _mode, _playerHullId, int.TryParse(_seedEdit.Text?.Trim(), out int parsedSeed) ? parsedSeed : 42);
         footer.AddChild(launch);
 
         SelectScenario(0);
@@ -153,7 +166,7 @@ public sealed partial class SkirmishMenu : PanelContainer
     public void Layout(Vector2 viewportSize)
     {
         float w = Math.Min(780f, Math.Max(360f, viewportSize.X - 40f));
-        float h = Math.Min(520f, Math.Max(300f, viewportSize.Y - 40f));
+        float h = Math.Min(560f, Math.Max(300f, viewportSize.Y - 40f));
         Size = new Vector2(w, h);
         Position = new Vector2((viewportSize.X - w) / 2f, Math.Max(8f, (viewportSize.Y - h) / 2f));
     }

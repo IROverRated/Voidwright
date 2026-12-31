@@ -1054,14 +1054,14 @@ public partial class Atlas : Node2D
         skirmishMenu.Visible = true;
     }
 
-    void StartSkirmish(string scenarioId, CombatMode mode, string playerHullId)
+    void StartSkirmish(string scenarioId, CombatMode mode, string playerHullId, int seed)
     {
         if (campaign == null) StartNewGame(42, systems: 150, shape: "spiral");
         if (campaign == null) return;
         if (InCombat) CampaignEngine.ResolveEncounter(campaign);
         if (skirmishMenu != null) skirmishMenu.Visible = false;
         if (titleScreen != null) titleScreen.Visible = false;
-        campaign.ActiveEncounter = CombatScenarios.CreateById(scenarioId, campaign.Seed ^ campaign.World.Tick, mode, playerHullId);
+        campaign.ActiveEncounter = CombatScenarios.CreateById(scenarioId, seed, mode, playerHullId);
         campaign.EncounterSystemId = campaign.World.Economy.Player?.CurrentSystemId;
         combatWorld = campaign.ActiveEncounter;
         combatZoom = 0.85f;
@@ -1071,7 +1071,7 @@ public partial class Atlas : Node2D
         _combatSpeedScale = 1.0f;
         var pl = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         combatCamPos = pl != null ? new Vector2((float)pl.X, (float)pl.Y) : new Vector2((float)combatWorld.Ships.Average(s => s.X), (float)combatWorld.Ships.Average(s => s.Y));
-        campaign.LastStatus = $"Skirmish started: {scenarioId} ({mode}, flagship {playerHullId}).";
+        campaign.LastStatus = $"Skirmish started: {scenarioId} ({mode}, flagship {playerHullId}, seed {seed}).";
         ApplyTitleVisibility();
         RefreshUi();
         QueueRedraw();

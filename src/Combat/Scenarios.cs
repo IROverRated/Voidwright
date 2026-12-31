@@ -164,6 +164,31 @@ public static class CombatScenarios
         return world;
     }
 
+    public static CombatWorld BastionSiege(int seed = 42, CombatMode mode = CombatMode.Continuous)
+    {
+        var world = new CombatWorld
+        {
+            ScenarioName = "bastion-siege",
+            Mode = mode,
+            Seed = seed,
+            BoundaryRadius = mode == CombatMode.Arena ? 1100 : 2000,
+            RngState = (ulong)(uint)seed ^ 0x4241535449UL
+        };
+        // Friendly strike force: Lancer flagship + frigates + interceptors.
+        CombatEngine.SpawnShip(world, "VNS Lancer (Player)", team: 0, "destroyer_lancer", -360, 0, 0, FleetOrder.Attack, isPlayer: true);
+        CombatEngine.SpawnShip(world, "VNS Aegis-1", team: 0, "patrol_frigate", -320, -120, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "VNS Aegis-2", team: 0, "patrol_frigate", -320, 120, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -280, -220, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-2", team: 0, "interceptor", -280, 220, 0, FleetOrder.Attack);
+        // Fortified Raider Carrier group (carrier launches interceptor wings).
+        CombatEngine.SpawnShip(world, "Corsair Dreadnought", team: 1, "carrier_bastion", 420, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Vanguard", team: 1, "cruiser_heavy", 380, -130, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang-1", team: 1, "raider_corvette", 320, 120, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 320, -220, Math.PI, FleetOrder.Attack);
+        SpawnAsteroidField(world, 8);
+        return world;
+    }
+
     public static CombatWorld CreateById(string scenarioId, int seed, CombatMode mode, string? playerHullOverride = null)
     {
         CombatWorld world = scenarioId switch
@@ -172,6 +197,7 @@ public static class CombatScenarios
             "capital_fleet" => CapitalFleetBattle(seed, mode),
             "destroyer_wolfpack" => DestroyerWolfpack(seed, mode),
             "frigate_duel" => FrigateDuel(seed, mode),
+            "bastion_siege" => BastionSiege(seed, mode),
             _ => throw new ArgumentException($"Unknown skirmish scenario '{scenarioId}'.")
         };
         if (!string.IsNullOrEmpty(playerHullOverride))
