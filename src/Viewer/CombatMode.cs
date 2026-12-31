@@ -1028,6 +1028,29 @@ public partial class Atlas
         }
     }
 
+    // Phase 80: pulsing coral/amber chevron on a perimeter ring (r + 18px)
+    // around the player ship, pointing toward the nearest inbound missile.
+    void DrawMissileThreatChevron(CombatWorld w)
+    {
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        var nearest = NearestInboundMissile(w, player, out _);
+        if (nearest == null) return;
+        var sp = CombatToScreen(player.X, player.Y);
+        var delta = CombatToScreen(nearest.X, nearest.Y) - sp;
+        if (delta.LengthSquared() < 1f) return;
+        var dir = delta.Normalized();
+        var perp = new Vector2(-dir.Y, dir.X);
+        float pulse = 0.825f + 0.175f * MathF.Sin((float)w.Tick * 0.4f); // alpha 0.65..1.0
+        float ringR = (float)player.Hull.Radius * combatZoom + 18f;
+        var tip = sp + dir * (ringR + 8f);
+        var baseL = sp + dir * (ringR - 4f) + perp * 6f;
+        var baseR = sp + dir * (ringR - 4f) - perp * 6f;
+        var chevron = new Vector2[] { tip, baseL, baseR };
+        DrawColoredPolygon(chevron, new Color(1f, 0.55f, 0.25f, 0.9f * pulse));
+        DrawPolyline([tip, baseL, baseR, tip], new Color(1f, 0.85f, 0.7f, pulse), 1.5f, true);
+    }
+
     Vector2 CombatToScreen(double wx, double wy) =>
         Center + shakeOffset + (new Vector2((float)wx, (float)wy) - combatCamPos) * combatZoom;
 
@@ -1765,6 +1788,7 @@ public partial class Atlas
         DrawOffscreenHostileIndicators(w);
         DrawIncomingMissileWarning(w);
         DrawIncomingMissileThreatLines(w);
+        DrawMissileThreatChevron(w);
         DrawTargetLockReticle(w);
         DrawFocusFireMarker(w);
         DrawLockedThreatRing(w);

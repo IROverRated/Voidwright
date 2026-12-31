@@ -102,29 +102,44 @@ public partial class Atlas
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
     }
 
-    // Phase 7: pulsing incoming-missile warning pill below the battle header.
+    // Phase 80: diegetic incoming-missile warning pill, right above the
+    // Player Status Console. Zero per-frame allocations (stack scan only).
+    static bool IsInboundMissile(Projectile pr, CombatShip player)
+        => pr.Active && pr.Team != player.Team && (pr.IsHoming || pr.Archetype == WeaponArchetype.MissileSalvo);
+
+    // Nearest inbound missile within 260u of the player; also reports the count.
+    static Projectile? NearestInboundMissile(CombatWorld w, CombatShip player, out int count)
+    {
+        Projectile? nearest = null;
+        double best = double.MaxValue;
+        count = 0;
+        foreach (var pr in w.Projectiles)
+        {
+            if (!IsInboundMissile(pr, player)) continue;
+            double dx = pr.X - player.X, dy = pr.Y - player.Y;
+            double d2 = dx * dx + dy * dy;
+            if (d2 > 260.0 * 260.0) continue;
+            count++;
+            if (d2 < best) { best = d2; nearest = pr; }
+        }
+        return nearest;
+    }
+
     void DrawIncomingMissileWarning(CombatWorld w)
     {
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
         if (player == null) return;
-        bool threatened = false;
-        foreach (var pr in w.Projectiles)
-        {
-            if (!pr.Active || pr.Team == player.Team || pr.Kind != "missile") continue;
-            double dx = pr.X - player.X, dy = pr.Y - player.Y;
-            if (dx * dx + dy * dy <= 280.0 * 280.0) { threatened = true; break; }
-        }
-        if (!threatened) return;
-        const string text = "⚠ INCOMING MISSILE";
+        if (NearestInboundMissile(w, player, out int count) == null) return;
+        string text = $"⚠ MISSILE INBOUND ({count})";
         var font = ThemeDB.FallbackFont;
-        float pulse = 0.6f + 0.4f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f);
+        float pulse = 0.825f + 0.175f * MathF.Sin((float)w.Tick * 0.4f); // alpha 0.65..1.0
         float panelW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 13).X + 28f;
-        float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
-        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 68f), new Vector2(panelW, 22f));
-        Color accent = new Color(1f, 0.55f, 0.25f);
+        // Right above the Player Status Console (300x154 at LeftWidth+16, Size.Y-154-32).
+        var rect = new Rect2(new Vector2(LeftWidth + 16f, Size.Y - 154f - 32f - 26f), new Vector2(panelW, 20f));
+        Color accent = new Color(1f, 0.55f, 0.25f); // coral/amber
         DrawRect(rect, new Color(accent, 0.25f * pulse));
         DrawRect(rect, new Color(accent, pulse), filled: false, width: 1.5f);
-        DrawString(font, rect.Position + new Vector2(14f, 15f), text, fontSize: 13, modulate: new Color(accent, pulse));
+        DrawString(font, rect.Position + new Vector2(14f, 14f), text, fontSize: 13, modulate: new Color(accent, pulse));
     }
 
     // Visual Slice 37: sleek translucent top-left kill feed. Pure _Draw only.
@@ -644,21 +659,25 @@ public partial class Atlas
             pillsW += font.GetStringSize($"[{key}] {label}", HorizontalAlignment.Left, -1, 11).X + pillPadX * 2f + pillGap;
         pillsW -= pillGap;
         float extraW = font.GetStringSize(extraKeys, HorizontalAlignment.Left, -1, 11).X;
-        // Phase 30: reserve top-right space for the clickable speed pill.
+        // Phase 80: fixed-width right-side pills laid out right-to-left from
+        // the combat viewport right edge, so none can spill behind the sidebar.
         string speedText = _combatSpeedScale switch { <= 0.75f => "0.5×", >= 1.25f => "1.5×", _ => "1.0×" };
-        float speedPillW = font.GetStringSize(speedText, HorizontalAlignment.Left, -1, 11).X + 16f;
         const string scorecardText = "[B] STATS";
-        float scorecardPillW = font.GetStringSize(scorecardText, HorizontalAlignment.Left, -1, 11).X + 16f;
         const string rangeText = "[N] RNG";
-        float rangePillW = font.GetStringSize(rangeText, HorizontalAlignment.Left, -1, 11).X + 16f;
+        const float speedPillW = 42f, scorecardPillW = 70f, rangePillW = 58f;
         float panelW = Math.Max(font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X, pillsW + pillGap + extraW) + 24f + speedPillW + scorecardPillW + rangePillW + 22f;
+        var playArea = new Rect2(new Vector2(LeftWidth, 0f), new Vector2(Math.Max(0f, Size.X - ActiveRightWidth - LeftWidth), Size.Y));
+        float rightEdge = playArea.End.X - 8f;
         float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
-        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 10f), new Vector2(panelW, 52f));
+        var rect = new Rect2(new Vector2(Math.Max(LeftWidth + 8f, rightEdge + 8f - panelW), 10f), new Vector2(panelW, 52f));
         DrawRect(rect, HudPanelBg);
         DrawRect(rect, HudBorder, filled: false, width: 1f);
         DrawString(font, rect.Position + new Vector2(12f, 16f), line1, fontSize: 12, modulate: pale);
+        float speedX = rightEdge - 42f;
+        float statsX = speedX - 76f;
+        float rngX = statsX - 64f;
         {
-            var pill = new Rect2(new Vector2(rect.Position.X + rect.Size.X - speedPillW - 8f, rect.Position.Y + 4f), new Vector2(speedPillW, 18f));
+            var pill = new Rect2(new Vector2(speedX, rect.Position.Y + 4f), new Vector2(speedPillW, 18f));
             _lastCombatSpeedPillRect = pill;
             Color pillCol = _combatSpeedScale switch { <= 0.75f => amber, >= 1.25f => mint, _ => cyan };
             bool hovered = pill.HasPoint(GetViewport().GetMousePosition());
@@ -668,7 +687,7 @@ public partial class Atlas
             DrawString(font, pill.Position + new Vector2((pill.Size.X - tw) / 2f, 13f), speedText, fontSize: 11, modulate: pillCol);
         }
         {
-            var pill = new Rect2(new Vector2(rect.Position.X + rect.Size.X - speedPillW - scorecardPillW - rangePillW - 22f, rect.Position.Y + 4f), new Vector2(rangePillW, 18f));
+            var pill = new Rect2(new Vector2(rngX, rect.Position.Y + 4f), new Vector2(rangePillW, 18f));
             _lastRangePillRect = pill;
             bool hovered = pill.HasPoint(GetViewport().GetMousePosition());
             Color pillCol = _combatRangeOverlay ? cyan : dim;
@@ -678,7 +697,7 @@ public partial class Atlas
             DrawString(font, pill.Position + new Vector2((pill.Size.X - tw) / 2f, 13f), rangeText, fontSize: 11, modulate: _combatRangeOverlay ? cyan : pale);
         }
         {
-            var pill = new Rect2(new Vector2(rect.Position.X + rect.Size.X - speedPillW - scorecardPillW - 14f, rect.Position.Y + 4f), new Vector2(scorecardPillW, 18f));
+            var pill = new Rect2(new Vector2(statsX, rect.Position.Y + 4f), new Vector2(scorecardPillW, 18f));
             _lastScorecardPillRect = pill;
             bool hovered = pill.HasPoint(GetViewport().GetMousePosition());
             Color pillCol = _combatScorecardOpen ? cyan : dim;
@@ -747,7 +766,7 @@ public partial class Atlas
     {
         var playArea = new Rect2(new Vector2(LeftWidth, 0f), new Vector2(Math.Max(0f, Size.X - ActiveRightWidth - LeftWidth), Size.Y));
         DrawRect(playArea, new Color(0.01f, 0.02f, 0.05f, 0.45f));
-        float panelW = Math.Min(560f, Math.Max(0f, playArea.Size.X - 24f));
+        float panelW = Math.Min(600f, Math.Max(0f, playArea.Size.X - 24f));
         var friendly = w.Ships.Where(s => s.Team == 0).OrderByDescending(s => s.BattleDamageDealt).ThenBy(s => s.Id).Take(8).ToList();
         var hostile = w.Ships.Where(s => s.Team == 1).OrderByDescending(s => s.BattleDamageDealt).ThenBy(s => s.Id).Take(8).ToList();
         int rows = Math.Max(friendly.Count, hostile.Count);
@@ -763,8 +782,8 @@ public partial class Atlas
         DrawLine(origin + new Vector2(12f, 28f), origin + new Vector2(panelW - 12f, 28f), HudBorder, 1f, true);
         DrawLine(origin + new Vector2(panelW / 2f, 32f), origin + new Vector2(panelW / 2f, panelH - 16f), new Color(HudBorder, 0.6f), 1f, true);
         float half = panelW / 2f;
-        DrawScorecardColumn(origin + new Vector2(16f, 44f), half - 24f, "FRIENDLY TASK FORCE", emerald, friendly);
-        DrawScorecardColumn(origin + new Vector2(half + 8f, 44f), half - 24f, "HOSTILE FORCES", coral, hostile);
+        DrawScorecardColumn(origin + new Vector2(8f, 44f), half, "FRIENDLY TASK FORCE", emerald, friendly);
+        DrawScorecardColumn(origin + new Vector2(half + 8f, 44f), half, "HOSTILE FORCES", coral, hostile);
         DrawString(font, origin + new Vector2(16f, panelH - 8f), "[B] / click [B] STATS to close", fontSize: 10, modulate: dim);
     }
 
@@ -775,26 +794,29 @@ public partial class Atlas
         "fighter" => "STR", _ => role.Length >= 3 ? role.ToUpperInvariant()[..3] : role.ToUpperInvariant(),
     };
 
-    void DrawScorecardColumn(Vector2 origin, float colW, string header, Color accent, List<CombatShip> ships)
+    void DrawScorecardColumn(Vector2 origin, float halfW, string header, Color accent, List<CombatShip> ships)
     {
         var font = ThemeDB.FallbackFont;
         DrawString(font, origin, header, fontSize: 11, modulate: accent);
         if (ships.Count == 0) { DrawString(font, origin + new Vector2(0f, 18f), "(none)", fontSize: 11, modulate: dim); return; }
-        // Fixed columns, right edges anchored: KILLS ends 14px inside colW.
-        const float dmgW = 62f, killsW = 64f, gap = 8f;
-        float killsRight = origin.X + colW - 14f;
-        float dmgRight = killsRight - killsW - gap;
-        float hullRight = dmgRight - dmgW - gap;
-        float leftMaxW = hullRight - 8f - origin.X;
+        // Phase 80: fixed right-aligned columns inside the half-column.
+        // Name+tag at colX+10, truncated (<=10 chars, then measured) so its
+        // width never reaches the HULL column; HULL/DMG/KILLS right-aligned.
+        float colX = origin.X;
+        float hullRight = colX + halfW - 122f;
+        float dmgRight = colX + halfW - 58f;
+        float killsRight = colX + halfW - 12f;
+        float nameX = colX + 10f;
+        float nameMaxW = hullRight - nameX - 8f; // stricter than hullRight - colX - 16
         for (int i = 0; i < ships.Count; i++)
         {
             var s = ships[i];
             float y = origin.Y + 18f + i * 18f;
             string tag = ScorecardClassTag(s.Hull.Role);
-            string name = s.Name.Length > 15 ? s.Name[..15] : s.Name;
+            string name = s.Name.Length > 10 ? s.Name[..10] : s.Name;
             string left = $"{name} [{tag}]";
-            while (name.Length > 1 && font.GetStringSize(left, HorizontalAlignment.Left, -1, 11).X > leftMaxW) { name = name[..^1]; left = $"{name} [{tag}]"; }
-            DrawString(font, new Vector2(origin.X, y), left, fontSize: 11, modulate: pale);
+            while (name.Length > 1 && font.GetStringSize(left, HorizontalAlignment.Left, -1, 11).X > nameMaxW) { name = name[..^1]; left = $"{name} [{tag}]"; }
+            DrawString(font, new Vector2(nameX, y), left, fontSize: 11, modulate: pale);
             string hull = !s.Alive ? "KIA" : s.Retreated ? "RET" : s.Hull.MaxHull > 0 ? $"{s.HullHp / s.Hull.MaxHull * 100.0:0}%" : "-";
             string dmg = $"DMG {s.BattleDamageDealt:0}";
             string kills = $"KILLS {s.BattleKills}";

@@ -151,6 +151,7 @@ public sealed class Projectile
     public double Radius { get; init; } = 3.0;
     public int RemainingTicks { get; set; }
     public int? TargetShipId { get; init; }
+    public bool IsHoming => TargetShipId.HasValue; // homing guidance only engages for targeted (missile) projectiles
     public bool Active { get; set; } = true;
     public WeaponArchetype Archetype { get; init; } = WeaponArchetype.Autocannon;
     public double SplashRadius { get; init; }
