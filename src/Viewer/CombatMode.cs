@@ -11,6 +11,7 @@ public partial class Atlas
     const int MaxMuzzleFlashes = 64;
     const int MaxFloaters = 48;
     const int MaxSmoke = 128; // Visual Slice 18: capped hull-damage smoke/ember pool
+    const int MaxDamageSmoke = 64; // Phase 85: capped crippled-ship charcoal/amber smoke pool
     const int MaxDebris = 48; // Phase 2: capped drifting wreckage debris pool
     const int MaxEmpFx = 16; // Phase 12: capped overload EMP shockwave pool
     const int MaxWrecks = 16; // Phase 48: capped drifting charred wreck pool
@@ -30,6 +31,7 @@ public partial class Atlas
     readonly List<MuzzleFx> fxMuzzles = new(MaxMuzzleFlashes);
     readonly List<FloaterFx> fxFloaters = new(MaxFloaters);
     readonly List<SmokeFx> fxSmoke = new(MaxSmoke);
+    readonly List<DamageSmokeFx> fxDamageSmoke = new(MaxDamageSmoke);
     readonly List<DebrisFx> fxDebris = new(MaxDebris);
     readonly List<EmpFx> fxEmp = new(MaxEmpFx);
     readonly List<WreckFx> fxWrecks = new(MaxWrecks);
@@ -43,6 +45,7 @@ public partial class Atlas
     struct ExplosionFx { public double X, Y, Age, Life, Radius; }
     struct SparkFx { public double X, Y, Vx, Vy, Age, Life; public Color Color; }
     struct SmokeFx { public double X, Y, Vx, Vy, Age, Life, Radius; public bool Ember; }
+    struct DamageSmokeFx { public double X, Y, Vx, Vy, Age, Life, Radius; public bool Amber; }
     struct MuzzleFx { public double X, Y, Age, Life, Angle; public WeaponArchetype Archetype; }
     struct DebrisFx { public double X, Y, Vx, Vy, Angle, Spin, Age, Life, Size; }
     struct EmpFx { public double X, Y, Age, Life, Radius; }
@@ -58,6 +61,8 @@ public partial class Atlas
         public float FrontFlash, RearFlash; // seconds remaining
         public int[] PrevCooldowns = [];
         public float SmokeTimer; // Visual Slice 18: hull-damage smoke accumulator (seconds)
+        public float DamageSmokeTimer; // Phase 85: crippled-ship smoke accumulator (seconds)
+        public float ArcTimer; // Phase 85: crippled-ship electrical-arc accumulator (seconds)
         public double PrevAngle; // Phase 12: previous frame angle for RCS puff detection
         public double RcsDelta; // Phase 12: wrapped angle delta since previous frame
         public readonly Vector2[] Trail = new Vector2[TrailPoints]; // world coords, oldest at Head
@@ -74,7 +79,7 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxDamageSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear();
         shakeIntensity = 0f; hullHitFlash = 0f; shakeOffset = Vector2.Zero;
         _lastLockedTargetId = -1; _lockPulseTimer = 0f;
         fxInitialized = false;
@@ -236,6 +241,36 @@ public partial class Atlas
             Life = ember ? 0.5 + FxRand() * 0.4 : 1.2 + FxRand() * 0.8,
             Radius = ember ? 1.5 : 4.0 + FxRand() * 3.0, Ember = ember
         });
+    }
+
+    // Phase 85: one capped slow-drifting charcoal/amber puff from a crippled hull.
+    void SpawnDamageSmoke(double x, double y, double vx, double vy, bool amber)
+    {
+        if (fxDamageSmoke.Count >= MaxDamageSmoke) fxDamageSmoke.RemoveAt(0);
+        fxDamageSmoke.Add(new DamageSmokeFx
+        {
+            X = x, Y = y, Vx = vx, Vy = vy, Age = 0,
+            Life = 1.4 + FxRand() * 1.0, Radius = 3.5 + FxRand() * 3.0, Amber = amber
+        });
+    }
+
+    // Phase 85: crisp short-lived blue-white electrical short-circuit burst
+    // (2-3 tiny fast sparks) from a crippled hull, via the capped spark pool.
+    void SpawnElectricalArc(double x, double y)
+    {
+        int count = 2 + (int)(FxRand() * 2.0); // 2-3 sparks
+        for (int i = 0; i < count; i++)
+        {
+            double a = FxRand() * Math.Tau;
+            double speed = 120.0 + FxRand() * 160.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx
+            {
+                X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
+                Age = 0, Life = 0.15 + FxRand() * 0.15,
+                Color = FxRand() < 0.5 ? new Color(0.6f, 0.85f, 1f) : new Color(0.9f, 0.97f, 1f)
+            });
+        }
     }
 
     void SpawnMuzzle(double x, double y, double angle = 0, WeaponArchetype archetype = WeaponArchetype.Autocannon)
@@ -447,6 +482,29 @@ public partial class Atlas
                 }
             }
             else st.SmokeTimer = 0f;
+            // Phase 85: crippled (<30% hull) ships smoke and arc when zoomed in.
+            if (s.Alive && !s.Retreated && s.IsCrippled && (float)s.Hull.Radius * combatZoom >= 8f)
+            {
+                st.DamageSmokeTimer += dt;
+                while (st.DamageSmokeTimer >= 0.18f)
+                {
+                    st.DamageSmokeTimer -= 0.18f;
+                    double a = FxRand() * Math.Tau;
+                    double off = FxRand() * s.Hull.Radius * 0.5;
+                    SpawnDamageSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
+                        (FxRand() - 0.5) * 14.0 - s.Vx * 0.05, (FxRand() - 0.5) * 14.0 - s.Vy * 0.05,
+                        FxRand() < 0.35);
+                }
+                st.ArcTimer += dt;
+                if (st.ArcTimer >= 0.35f + (float)FxRand() * 0.4f)
+                {
+                    st.ArcTimer = 0f;
+                    double a = FxRand() * Math.Tau;
+                    double off = FxRand() * s.Hull.Radius * 0.5;
+                    SpawnElectricalArc(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off);
+                }
+            }
+            else { st.DamageSmokeTimer = 0f; st.ArcTimer = 0f; }
             // Phase 37: occasional tiny cyan vent sparks from the flanks
             // while venting (screen-size gated like the drawn plumes).
             if (s.Venting && s.Alive && !s.Retreated && (float)s.Hull.Radius * combatZoom >= 10f && FxRand() < 0.5)
@@ -521,6 +579,7 @@ public partial class Atlas
         for (int i = fxSparks.Count - 1; i >= 0; i--) { var p = fxSparks[i]; p.Age += dt; if (p.Age >= p.Life) { fxSparks.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.92; p.Vy *= 0.92; fxSparks[i] = p; }
         for (int i = fxMuzzles.Count - 1; i >= 0; i--) { var m = fxMuzzles[i]; m.Age += dt; if (m.Age >= m.Life) fxMuzzles.RemoveAt(i); else fxMuzzles[i] = m; }
         for (int i = fxSmoke.Count - 1; i >= 0; i--) { var p = fxSmoke[i]; p.Age += dt; if (p.Age >= p.Life) { fxSmoke.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.98; p.Vy *= 0.98; fxSmoke[i] = p; }
+        for (int i = fxDamageSmoke.Count - 1; i >= 0; i--) { var p = fxDamageSmoke[i]; p.Age += dt; if (p.Age >= p.Life) { fxDamageSmoke.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.98; p.Vy *= 0.98; fxDamageSmoke[i] = p; }
         for (int i = fxFloaters.Count - 1; i >= 0; i--) { var f = fxFloaters[i]; f.Age += dt; if (f.Age >= f.Life) fxFloaters.RemoveAt(i); else fxFloaters[i] = f; }
         for (int i = fxDebris.Count - 1; i >= 0; i--) { var d = fxDebris[i]; d.Age += dt; if (d.Age >= d.Life) { fxDebris.RemoveAt(i); continue; } d.X += d.Vx * dt; d.Y += d.Vy * dt; d.Vx *= 0.99; d.Vy *= 0.99; d.Angle += d.Spin * dt; fxDebris[i] = d; }
         for (int i = fxKillFeed.Count - 1; i >= 0; i--) { var k = fxKillFeed[i]; k.Age += dt; if (k.Age >= KillFeedLifetime) fxKillFeed.RemoveAt(i); else fxKillFeed[i] = k; }
@@ -565,6 +624,49 @@ public partial class Atlas
         for (int i = 0; i < st.TrailCount; i++) pts[i] = CombatToScreen(st.Trail[(st.TrailHead + i) % TrailPoints].X, st.Trail[(st.TrailHead + i) % TrailPoints].Y);
         DrawPolyline(pts[..st.TrailCount], new Color(col, 0.18f), 5f, true);
         DrawPolyline(pts[..st.TrailCount], new Color(col, 0.55f), 2.2f, true);
+    }
+
+    // Phase 85: faction-tinted dynamic exhaust plume behind moving ships.
+    // Length scales with speed/maxSpeed; BurnDrive boosts 1.7x with a bloom
+    // ring. Large hulls (Radius >= 18, cruiser/carrier/destroyer/freighter)
+    // get twin rear nozzles; smaller hulls get one focused main plume.
+    void DrawEngineExhaustPlume(CombatShip s, Vector2 sp, Vector2 fwd, Vector2 right, float r, int tick)
+    {
+        double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
+        if (speed <= 10.0 || s.Hull.MaxSpeed <= 0) return;
+        bool burnDrive = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive;
+        float frac = (float)Math.Clamp(speed / s.Hull.MaxSpeed, 0.0, 1.5);
+        // Deterministic tick-based flicker (no per-frame allocation).
+        float flicker = 0.92f + 0.08f * MathF.Sin(tick * 0.9f + s.Id * 2.399f);
+        float plumeLen = r * (1.0f + 1.8f * frac) * flicker * (burnDrive ? 1.7f : 1f);
+        float plumeHalf = r * (0.22f + 0.12f * frac) * flicker;
+        Color core = s.Team == 1 ? new Color(1f, 0.886f, 0.604f) : new Color(0.608f, 0.933f, 1f); // #ffe29a / #9beeff
+        Color glow = s.Team == 1 ? new Color(1f, 0.353f, 0.133f) : new Color(0.149f, 0.47f, 1f); // #ff5a22 / #2678ff
+        bool twin = s.Hull.Radius >= 18 && s.Hull.Role is "cruiser" or "carrier" or "destroyer" or "freighter";
+        for (int nozzle = 0; nozzle < (twin ? 2 : 1); nozzle++)
+        {
+            float off = twin ? (nozzle == 0 ? -0.55f : 0.55f) : 0f;
+            Vector2 nozzlePos = sp - fwd * (r * 0.8f) + right * (off * r);
+            float half = plumeHalf * (twin ? 0.7f : 1f);
+            DrawPolygon([nozzlePos + right * half, nozzlePos - right * half, sp - fwd * plumeLen + right * (off * r)], [new Color(glow, burnDrive ? 0.85f : 0.65f)]);
+            DrawPolygon([nozzlePos + right * half * 0.45f, nozzlePos - right * half * 0.45f, sp - fwd * (plumeLen * 0.65f) + right * (off * r)], [new Color(core, 0.9f)]);
+            DrawPolygon([nozzlePos + right * half * 0.2f, nozzlePos - right * half * 0.2f, sp - fwd * (plumeLen * 0.4f) + right * (off * r)], [new Color(1f, 1f, 1f, 0.85f)]);
+            if (twin) DrawCircle(nozzlePos, 2.5f, new Color(glow, 0.95f)); // crisp nozzle cap
+        }
+        if (burnDrive)
+        {
+            float pulse = 0.5f + 0.5f * MathF.Sin(tick * 0.12f + s.Id * 1.7f);
+            DrawArc(sp - fwd * (r * 0.8f), r * 0.6f, 0, MathF.Tau, 24, new Color(core, 0.5f + 0.4f * pulse), 2.2f, true); // bloom ring
+            foreach (float f in new[] { 0.55f, 0.82f }) // Mach shock ellipses
+            {
+                var center = sp - fwd * (plumeLen * f);
+                float halfW = plumeHalf * (1f - f * 0.65f);
+                var ellipse = new Vector2[13];
+                for (int k = 0; k < 12; k++) { double a = k * Math.Tau / 12.0; ellipse[k] = center + fwd * (float)(Math.Cos(a) * r * 0.14f) + right * (float)(Math.Sin(a) * halfW); }
+                ellipse[12] = ellipse[0];
+                DrawPolyline(ellipse, new Color(1f, 0.85f, 0.45f, 0.45f + 0.35f * pulse), 1.6f, true);
+            }
+        }
     }
 
     void DrawOverloadArcs(Vector2 sp, float r, CombatShip s)
@@ -1556,38 +1658,8 @@ public partial class Atlas
                 }
             }
 
-            bool burnDriveActive = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive;
-            if (s.Thrusting)
-            {
-                // Thruster plume behind the ship (drawn before the hull/sprite).
-                float plumeLen = burnDriveActive ? r * 3.2f : r * 1.9f;
-                float plumeHalf = burnDriveActive ? r * 0.42f : r * 0.28f;
-                DrawPolygon([sp - fwd * (r * 0.8f) + right * plumeHalf, sp - fwd * (r * 0.8f) - right * plumeHalf, sp - fwd * plumeLen],
-                    [burnDriveActive ? new Color(1f, 0.72f, 0.25f, 0.95f) : new Color(amber, 0.75f)]);
-                DrawPolygon([sp - fwd * (r * 0.8f) + right * plumeHalf * 0.45f, sp - fwd * (r * 0.8f) - right * plumeHalf * 0.45f, sp - fwd * (plumeLen * 0.65f)],
-                    [new Color(1f, 1f, 1f, burnDriveActive ? 0.95f : 0.7f)]);
-                if (burnDriveActive)
-                {
-                    // Phase 37: two Mach shock ellipses across the elongated
-                    // BurnDrive plume, amber-white and subtly pulsing.
-                    float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f + s.Id * 1.7f);
-                    foreach (float frac in new[] { 0.55f, 0.82f })
-                    {
-                        var center = sp - fwd * (plumeLen * frac);
-                        float halfW = plumeHalf * (1f - frac * 0.65f);
-                        float halfL = r * 0.14f;
-                        var ellipse = new Vector2[13];
-                        for (int k = 0; k < 12; k++)
-                        {
-                            double a = k * Math.Tau / 12.0;
-                            ellipse[k] = center + fwd * (float)(Math.Cos(a) * halfL) + right * (float)(Math.Sin(a) * halfW);
-                        }
-                        ellipse[12] = ellipse[0];
-                        DrawPolyline(ellipse, new Color(1f, 0.85f, 0.45f, 0.45f + 0.35f * pulse), 1.6f, true);
-                        DrawLine(center - right * halfW, center + right * halfW, new Color(1f, 0.95f, 0.8f, 0.55f + 0.35f * pulse), 1.2f, true);
-                    }
-                }
-            }
+            // Phase 85: faction-tinted dynamic exhaust plume (drawn before hull/sprite).
+            DrawEngineExhaustPlume(s, sp, fwd, right, r, w.Tick);
 
             // Phase 37: sideways flux-venting exhaust plumes from both flanks.
             if (s.Venting && s.Alive && !s.Retreated && r >= 10f)
@@ -1772,6 +1844,13 @@ public partial class Atlas
             float sz = (float)d.Size * combatZoom;
             DrawColoredPolygon([dp + fwd * sz, dp + perp * sz * 0.6f, dp - fwd * sz * 0.7f, dp - perp * sz * 0.6f], new Color(0.45f, 0.48f, 0.52f, (1f - t) * 0.9f));
             DrawPolyline([dp + fwd * sz, dp + perp * sz * 0.6f, dp - fwd * sz * 0.7f, dp - perp * sz * 0.6f, dp + fwd * sz], new Color(0.7f, 0.72f, 0.75f, (1f - t) * 0.8f), 1f, true);
+        }
+        // Phase 85: crippled-ship charcoal/amber smoke (expanding, fading).
+        foreach (var p in fxDamageSmoke)
+        {
+            float t = (float)(p.Age / p.Life);
+            var pp = CombatToScreen(p.X, p.Y);
+            DrawCircle(pp, (float)p.Radius * (1f + t * 2.2f) * combatZoom, p.Amber ? new Color(0.55f, 0.35f, 0.12f, (1f - t) * 0.4f) : new Color(0.08f, 0.08f, 0.09f, (1f - t) * 0.45f));
         }
         // Visual Slice 18: hull-damage smoke (expanding, fading) and embers.
         foreach (var p in fxSmoke)
