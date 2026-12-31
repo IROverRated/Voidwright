@@ -552,12 +552,19 @@ public partial class Atlas
             if (ship.IsOverloaded) { tag = "OVL"; tagCol = coral; }
             else if (ship.Venting) { tag = "VNT"; tagCol = cyan; }
             float tagW = font.GetStringSize(tag, HorizontalAlignment.Left, -1, 10).X;
-            float nameMaxW = cardW - 32f - tagW - 12f;
+            // Phase W13: muted 3-letter class tag beside the name, reserving its
+            // width (plus gaps) so the truncated name can never reach the
+            // right-aligned order/status tag.
+            string classTag = ScorecardClassTag(ship.Hull.Role);
+            float classTagW = font.GetStringSize(classTag, HorizontalAlignment.Left, -1, 10).X;
+            float nameMaxW = cardW - 32f - classTagW - tagW - 18f;
             string name = ship.Name;
             while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
                 name = name[..^1];
             if (name != ship.Name && name.Length > 1) name = name[..^1] + "…";
             canvas.DrawString(font, origin + new Vector2(32f, 13f), name, fontSize: 10, modulate: pale);
+            float nameW = font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X;
+            canvas.DrawString(font, origin + new Vector2(32f + nameW + 4f, 13f), classTag, fontSize: 10, modulate: dim);
             canvas.DrawString(font, origin + new Vector2(cardW - tagW - 6f, 13f), tag, fontSize: 10, modulate: tagCol);
             float barX = origin.X + 32f, barW = cardW - 38f;
             double hullFrac = ship.Hull.MaxHull > 0 ? Math.Clamp(ship.HullHp / ship.Hull.MaxHull, 0.0, 1.0) : 0.0;
@@ -852,9 +859,12 @@ public partial class Atlas
         DrawString(font, origin + new Vector2((panelW - tw) / 2f, 20f), title, fontSize: 14, modulate: cyan);
         DrawLine(origin + new Vector2(12f, 28f), origin + new Vector2(panelW - 12f, 28f), HudBorder, 1f, true);
         DrawLine(origin + new Vector2(panelW / 2f, 32f), origin + new Vector2(panelW / 2f, panelH - 16f), new Color(HudBorder, 0.6f), 1f, true);
+        // Phase W13: live surviving tonnage (alive, not retreated) in headers.
+        double friendlyTons = w.Ships.Where(s => s.Team == 0 && s.Alive && !s.Retreated).Sum(s => s.Hull.Mass);
+        double hostileTons = w.Ships.Where(s => s.Team == 1 && s.Alive && !s.Retreated).Sum(s => s.Hull.Mass);
         float half = panelW / 2f;
-        DrawScorecardColumn(origin + new Vector2(8f, 44f), half, "FRIENDLY TASK FORCE", emerald, friendly);
-        DrawScorecardColumn(origin + new Vector2(half + 8f, 44f), half, "HOSTILE FORCES", coral, hostile);
+        DrawScorecardColumn(origin + new Vector2(8f, 44f), half, $"FRIENDLY TASK FORCE ({friendlyTons:N0}t)", emerald, friendly);
+        DrawScorecardColumn(origin + new Vector2(half + 8f, 44f), half, $"HOSTILE FORCES ({hostileTons:N0}t)", coral, hostile);
         DrawString(font, origin + new Vector2(16f, panelH - 8f), "[B] / click [B] STATS to close", fontSize: 10, modulate: dim);
     }
 
