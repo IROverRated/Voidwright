@@ -3618,4 +3618,38 @@ Test("Phase 45 WorldSave round-trip preserves every player and escort field",()=
         EconomyChecks.Reconcile(reloaded.Economy);
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Phase 52 BastionCarrier AI kites away when hostile closes inside 180u",()=>{
+    var w=new CombatWorld{ScenarioName="carrier-kite",Mode=CombatMode.Continuous,Seed=42,RngState=42};
+    var carrier=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,Math.PI,FleetOrder.Attack);
+    var hostile=CombatEngine.SpawnShip(w,"Raider",1,"interceptor",180,0,Math.PI,FleetOrder.Hold);
+    double initial=Math.Sqrt((hostile.X-carrier.X)*(hostile.X-carrier.X)+(hostile.Y-carrier.Y)*(hostile.Y-carrier.Y));
+    Assert(initial<260,"carrier starts inside kite threshold");
+    for(int i=0;i<45;i++) CombatEngine.Step(w);
+    double final=Math.Sqrt((hostile.X-carrier.X)*(hostile.X-carrier.X)+(hostile.Y-carrier.Y)*(hostile.Y-carrier.Y));
+    Assert(final>initial,$"carrier kites away: initial={initial:0.0} final={final:0.0}");
+    Assert(!double.IsNaN(carrier.X)&&!double.IsNaN(carrier.Y)&&!double.IsNaN(carrier.Angle),"carrier state finite");
+});
+Test("Phase 52 AI steering directly toward asteroid biases around it",()=>{
+    var w=new CombatWorld{ScenarioName="asteroid-avoid",Mode=CombatMode.Continuous,Seed=42,RngState=42};
+    var ship=CombatEngine.SpawnShip(w,"Aegis",0,"patrol_frigate",0,0,0,FleetOrder.Attack);
+    CombatEngine.SpawnShip(w,"Raider",1,"interceptor",600,0,Math.PI,FleetOrder.Hold);
+    w.Obstacles.Add(new CombatObstacle{Id=0,X=100,Y=0,Radius=40,Seed=1,Kind="asteroid"});
+    for(int i=0;i<10;i++) CombatEngine.Step(w);
+    Assert(Math.Abs(ship.Angle)>0.15,$"heading biased around asteroid: angle={ship.Angle:0.00}");
+    Assert(!double.IsNaN(ship.X)&&!double.IsNaN(ship.Y)&&!double.IsNaN(ship.Vx)&&!double.IsNaN(ship.Vy),"ship state finite");
+});
+Test("Phase 52 all 5 combat scenarios deterministic with zero NaN state",()=>{
+    (string,Func<CombatWorld>)[] factories=[
+        ("convoy",()=>CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous)),
+        ("capital",()=>CombatScenarios.CapitalFleetBattle(42,CombatMode.Continuous)),
+        ("wolfpack",()=>CombatScenarios.DestroyerWolfpack(42,CombatMode.Continuous)),
+        ("duel",()=>CombatScenarios.FrigateDuel(42,CombatMode.Arena)),
+        ("siege",()=>CombatScenarios.BastionSiege(42,CombatMode.Continuous))];
+    foreach(var (name,make) in factories){
+        var o1=CombatEngine.Run(make(),600);
+        var w2=make(); var o2=CombatEngine.Run(w2,600);
+        Assert(o1.OutcomeHash==o2.OutcomeHash,$"{name} deterministic: {o1.OutcomeHash} vs {o2.OutcomeHash}");
+        foreach(var s in w2.Ships) Assert(!double.IsNaN(s.X)&&!double.IsNaN(s.Y)&&!double.IsNaN(s.Vx)&&!double.IsNaN(s.Vy)&&!double.IsNaN(s.Angle)&&!double.IsNaN(s.HullHp), $"{name} ship {s.Name} has no NaN state");
+    }
+});
 Console.WriteLine($"{passed} tests passed");

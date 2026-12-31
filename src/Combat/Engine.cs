@@ -765,7 +765,7 @@ public static class CombatEngine
         {
             double escapeAngle = s.Team == 0 ? Math.PI : 0.0;
             if (Math.Abs(s.X) + Math.Abs(s.Y) > 20) escapeAngle = Math.Atan2(s.Y, s.X);
-            SteerTowardsAngle(s, escapeAngle, thrust: true);
+            SteerTowardsAngle(world, s, escapeAngle, thrust: true);
             FireTurrets(world, s, enemy, manualPrimaryFire: null);
             return;
         }
@@ -779,15 +779,15 @@ public static class CombatEngine
                 double slotX = ward.X + offX, slotY = ward.Y + offY;
                 if (Dist(s.X, s.Y, slotX, slotY) > 45.0)
                 {
-                    SteerTowardsAngle(s, Math.Atan2(slotY - s.Y, slotX - s.X), thrust: true);
+                    SteerTowardsAngle(world, s, Math.Atan2(slotY - s.Y, slotX - s.X), thrust: true);
                 }
                 else if (enemy != null && Dist(s.X, s.Y, enemy.X, enemy.Y) < 520)
                 {
-                    SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
+                    SteerTowardsAngle(world, s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
                 }
                 else
                 {
-                    SteerTowardsAngle(s, ward.Angle, thrust: false);
+                    SteerTowardsAngle(world, s, ward.Angle, thrust: false);
                     s.Vx *= 0.95;
                     s.Vy *= 0.95;
                 }
@@ -799,11 +799,11 @@ public static class CombatEngine
                 double distWard = Dist(s.X, s.Y, ward.X, ward.Y);
                 if (distWard > 150)
                 {
-                    SteerTowardsAngle(s, Math.Atan2(ward.Y - s.Y, ward.X - s.X), thrust: true);
+                    SteerTowardsAngle(world, s, Math.Atan2(ward.Y - s.Y, ward.X - s.X), thrust: true);
                 }
                 else if (enemy != null && Dist(s.X, s.Y, enemy.X, enemy.Y) < 520)
                 {
-                    SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: Dist(s.X, s.Y, enemy.X, enemy.Y) > 190);
+                    SteerTowardsAngle(world, s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: Dist(s.X, s.Y, enemy.X, enemy.Y) > 190);
                 }
                 else
                 {
@@ -822,19 +822,19 @@ public static class CombatEngine
                 double dx = rx - s.X, dy = ry - s.Y;
                 double d = Math.Sqrt(dx * dx + dy * dy);
                 if (d > 110.0)
-                    SteerTowardsAngle(s, Math.Atan2(dy, dx), thrust: true);
+                    SteerTowardsAngle(world, s, Math.Atan2(dy, dx), thrust: true);
                 else
                 {
                     s.Vx *= 0.92;
                     s.Vy *= 0.92;
-                    if (enemy != null) SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
+                    if (enemy != null) SteerTowardsAngle(world, s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
                 }
                 FireTurrets(world, s, enemy, manualPrimaryFire: null);
                 return;
             }
             s.Vx *= 0.92;
             s.Vy *= 0.92;
-            if (enemy != null) SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
+            if (enemy != null) SteerTowardsAngle(world, s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
             FireTurrets(world, s, enemy, manualPrimaryFire: null);
             return;
         }
@@ -849,7 +849,7 @@ public static class CombatEngine
                 double desired = 0.70 * EffectiveWeaponRange(s);
                 if (d < 1e-6)
                 {
-                    SteerTowardsAngle(s, Math.PI / 2, thrust: true);
+                    SteerTowardsAngle(world, s, Math.PI / 2, thrust: true);
                 }
                 else
                 {
@@ -859,7 +859,7 @@ public static class CombatEngine
                     double tx = ry, ty = -rx; // CCW tangential vector
                     double radialCorrection = Math.Clamp((d - desired) / Math.Max(desired, 1.0), -1.0, 1.0);
                     double heading = Math.Atan2(ty + ry * radialCorrection, tx + rx * radialCorrection);
-                    SteerTowardsAngle(s, heading, thrust: true);
+                    SteerTowardsAngle(world, s, heading, thrust: true);
                 }
             }
             else { s.Vx *= 0.95; s.Vy *= 0.95; }
@@ -871,31 +871,69 @@ public static class CombatEngine
         {
             var interceptTarget = PickTarget(world, s);
             if (interceptTarget != null)
-                SteerTowardsAngle(s, Math.Atan2(interceptTarget.Y - s.Y, interceptTarget.X - s.X), thrust: true);
+                SteerTowardsAngle(world, s, Math.Atan2(interceptTarget.Y - s.Y, interceptTarget.X - s.X), thrust: true);
             else { s.Vx *= 0.95; s.Vy *= 0.95; }
             FireTurrets(world, s, interceptTarget, manualPrimaryFire: null);
             return;
         }
 
-        // Default Attack AI (freighters slowly evade while escorts/raiders engage)
+        // Default Attack AI: role-specific engagement tactics.
         enemy = PickTarget(world, s);
         if (enemy != null)
         {
             double dx = enemy.X - s.X, dy = enemy.Y - s.Y;
             double d = Math.Sqrt(dx * dx + dy * dy);
-            double desiredRange = s.Hull.Role == "freighter" ? 420 : s.Hull.Role == "fighter" ? 170 : 280;
-            if (s.Hull.Role == "freighter" && d < 320)
+            double toEnemy = Math.Atan2(dy, dx);
+            switch (s.Hull.Role)
             {
-                SteerTowardsAngle(s, Math.Atan2(-dy, -dx), thrust: true);
-            }
-            else if (d > desiredRange)
-            {
-                SteerTowardsAngle(s, Math.Atan2(dy, dx), thrust: true);
-            }
-            else
-            {
-                // Orbit/strafe smoothly around optimal engagement range
-                SteerTowardsAngle(s, Math.Atan2(dy, dx) + 0.55, thrust: true);
+                case "carrier":
+                    // Long standoff: kite away inside 260u, close beyond 440u,
+                    // otherwise orbit slowly while keeping weapons on threat.
+                    if (d < 260)
+                        SteerTowardsAngle(world, s, Math.Atan2(-dy, -dx), thrust: true);
+                    else if (d > 440)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy + 0.35, thrust: true);
+                    break;
+                case "cruiser":
+                    // Steady broadside standoff at 340u.
+                    if (d > 380)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else if (d < 340)
+                        SteerTowardsAngle(world, s, toEnemy + 0.70, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy, thrust: false);
+                    break;
+                case "destroyer":
+                    // Aggressive striker holding 300u, strafing to keep railguns on target.
+                    if (d > 300)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy + 0.50, thrust: true);
+                    break;
+                case "fighter":
+                    // High-speed flanker: close beyond 220u, weave around the
+                    // stern inside 220u (direction deterministic by ship Id).
+                    if (d > 220)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy + 0.85 * (s.Id % 2 == 0 ? 1 : -1), thrust: true);
+                    break;
+                case "freighter":
+                    if (d < 320)
+                        SteerTowardsAngle(world, s, Math.Atan2(-dy, -dx), thrust: true);
+                    else if (d > 420)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy + 0.55, thrust: true);
+                    break;
+                default:
+                    if (d > 280)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy + 0.55, thrust: true);
+                    break;
             }
         }
         else
@@ -1466,8 +1504,30 @@ public static class CombatEngine
         return best;
     }
 
-    static void SteerTowardsAngle(CombatShip s, double targetAngle, bool thrust)
+    static void SteerTowardsAngle(CombatWorld world, CombatShip s, double targetAngle, bool thrust)
     {
+        // Gentle asteroid avoidance: bias around the nearest obstacle that
+        // lies directly ahead of the desired heading, on the closer side.
+        CombatObstacle? threat = null;
+        double threatDist = double.PositiveInfinity;
+        double hx = Math.Cos(targetAngle), hy = Math.Sin(targetAngle);
+        foreach (var obs in world.Obstacles)
+        {
+            double ox = obs.X - s.X, oy = obs.Y - s.Y;
+            double dist = Math.Sqrt(ox * ox + oy * oy);
+            if (dist < 1e-9 || dist > obs.Radius + s.Hull.Radius + 55.0) continue;
+            if ((ox * hx + oy * hy) / dist <= 0.5) continue;
+            if (dist < threatDist) { threat = obs; threatDist = dist; }
+        }
+        if (threat != null)
+        {
+            double ox = threat.X - s.X, oy = threat.Y - s.Y;
+            // Cross product: obstacle left of heading -> steer right, and vice versa.
+            double side = hx * oy - hy * ox >= 0 ? -1.0 : 1.0;
+            double clearance = threatDist - (threat.Radius + s.Hull.Radius);
+            double proximity = Math.Clamp(1.0 - clearance / 55.0, 0.0, 1.0);
+            targetAngle += side * (0.45 + 0.45 * proximity);
+        }
         double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
         double diff = WrapAngle(targetAngle - s.Angle);
         double maxStep = s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * CombatWorld.Dt;
