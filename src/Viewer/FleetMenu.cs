@@ -302,6 +302,57 @@ public sealed partial class FleetMenu : PanelContainer
         });
     }
 
+    /// <summary>Phase 57: human-readable fleet strength class from total
+    /// fleet DPS, shield and hull (flagship + escorts).</summary>
+    public static string ComputeFleetCombatRating(PlayerShip p)
+    {
+        double dps = FlagshipFirepower(p) + p.Escorts.Sum(e => EscortFirepower(e));
+        double shield = FlagshipHull(p).MaxShield + p.Escorts.Sum(e => HullForEscort(e).MaxShield);
+        double hull = FlagshipHull(p).MaxHull + p.Escorts.Sum(e => HullForEscort(e).MaxHull);
+        double score = dps * 2.0 + shield + hull * 0.5;
+        return score switch
+        {
+            < 200 => "LIGHT",
+            < 450 => "PATROL",
+            < 900 => "STRIKE",
+            < 1800 => "TASK FORCE",
+            _ => "ARMADA"
+        };
+    }
+
+    /// <summary>Phase 57: exact count of systems reachable from the
+    /// player's current system on the current fuel, via Dijkstra over
+    /// <c>world.Map.Lanes</c> using the real per-lane jump fuel cost
+    /// (<see cref="PlayerActions.JumpFuelCost"/>), skipping disrupted
+    /// lanes. Includes the current system itself.</summary>
+    public static int CountReachableSystems(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null || world.Map == null) return 0;
+        int n = world.Map.Systems.Length;
+        int start = p.CurrentSystemId;
+        if (start < 0 || start >= n) return 0;
+        var best = new int[n];
+        Array.Fill(best, int.MaxValue);
+        best[start] = 0;
+        var pq = new PriorityQueue<int, int>();
+        pq.Enqueue(start, 0);
+        while (pq.TryDequeue(out int u, out int cost))
+        {
+            if (cost > best[u] || cost > p.Fuel) continue;
+            foreach (var lane in world.Map.Lanes)
+            {
+                int v = lane.A == u ? lane.B : lane.B == u ? lane.A : -1;
+                if (v < 0 || v >= n || Pathfinding.IsLaneDisrupted(world, u, v)) continue;
+                int next = cost + PlayerActions.JumpFuelCost(world, u, v);
+                if (next <= p.Fuel && next < best[v]) { best[v] = next; pq.Enqueue(v, next); }
+            }
+        }
+        int count = 0;
+        foreach (int c in best) if (c <= p.Fuel) count++;
+        return count;
+    }
+
     static string RoleBadge(string role) => role.ToUpperInvariant();
 
     static string SystemDescription(ShipSystemKind kind) => kind switch
@@ -354,7 +405,7 @@ public sealed partial class FleetMenu : PanelContainer
         var banner = new HBoxContainer();
         banner.AddThemeConstantOverride("separation", 6);
         banner.AddChild(MiniStat("SHIPS", $"{shipCount}", Cyan));
-        banner.AddChild(MiniStat("TOTAL FIREPOWER", $"{firepower:0.0} DPS", Gold));
+        banner.AddChild(MiniStat("TOTAL FIREPOWER", $"{firepower:0.0} DPS · {ComputeFleetCombatRating(p)}", Gold));
         banner.AddChild(MiniStat("FLEET SHIELD / HULL", $"{totalShield:0} shield · {totalHullCur:0}/{totalHullMax:0} hull", Emerald));
         banner.AddChild(MiniStat("CARGO & FUEL", $"{p.CargoUsed}/{p.CargoCapacity} cargo · {p.Fuel}/{p.FuelCapacity} fuel", Amber));
         banner.AddChild(MiniStat("AVG READINESS", $"{(int)Math.Round(avgCr * 100)}%", crColor));
@@ -801,6 +852,8 @@ public sealed partial class FleetMenu : PanelContainer
         hold.AddChild(MakeBar(p.CargoUsed, Math.Max(1, p.CargoCapacity), Cyan));
         hold.AddChild(MakeLabel($"Fuel Tank: {p.Fuel}/{p.FuelCapacity}", Primary, 12));
         hold.AddChild(MakeBar(p.Fuel, Math.Max(1, p.FuelCapacity), Amber));
+        if (world.Map != null)
+            hold.AddChild(MakeLabel($"Operational Range: {p.Fuel} fuel · {CountReachableSystems(world)}/{world.Map.Systems.Length} systems in single-tank range", Cyan, 12));
         hold.AddChild(MakeLabel($"Total Estimated Cargo Value: {cargoValue:N0} cr", Gold, 12));
         hold.AddChild(MakeLabel($"Credits on hand: {credits:N0} cr", Muted, 12));
         AddCard(hold);

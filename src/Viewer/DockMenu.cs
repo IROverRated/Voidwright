@@ -435,6 +435,8 @@ public sealed partial class DockMenu : PanelContainer
         var fuelBar = MakeBar(p.Fuel, Math.Max(1, p.FuelCapacity), Amber, 12);
         fuelBar.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         maint.AddChild(fuelBar);
+        if (world.Map != null)
+            maint.AddChild(MakeLabel($"Jump Range: {p.Fuel} fuel · {FleetMenu.CountReachableSystems(world)}/{world.Map.Systems.Length} systems reachable", Cyan, 12));
         var refuelRow = new HBoxContainer();
         refuelRow.AddThemeConstantOverride("separation", 8);
         maint.AddChild(refuelRow);
