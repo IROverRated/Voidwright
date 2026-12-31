@@ -917,6 +917,31 @@ public partial class Atlas
         }
     }
 
+    // Phase 55: pulsing coral-amber dashed bearing lines from each active
+    // hostile missile within 320u of the player ship, Pilot/Tactical only.
+    void DrawIncomingMissileThreatLines(CombatWorld w)
+    {
+        if (combatZoom < 0.40f) return;
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        var playerScreen = CombatToScreen(player.X, player.Y);
+        float pulse = 0.65f + 0.35f * (0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f));
+        foreach (var pr in w.Projectiles)
+        {
+            if (!pr.Active || pr.Kind != "missile" || pr.Team == player.Team) continue;
+            double dx = pr.X - player.X, dy = pr.Y - player.Y;
+            if (dx * dx + dy * dy > 320.0 * 320.0) continue;
+            var from = CombatToScreen(pr.X, pr.Y);
+            var delta = playerScreen - from;
+            float total = delta.Length();
+            if (total < 1f) continue;
+            var dir = delta / total;
+            var col = new Color(1f, 0.62f, 0.35f, 0.35f * pulse); // coral-amber
+            for (float d = 0f; d < total; d += 9f) // 3px dash, 6px gap
+                DrawLine(from + dir * d, from + dir * Math.Min(d + 3f, total), col, 1.1f, true);
+        }
+    }
+
     Vector2 CombatToScreen(double wx, double wy) =>
         Center + shakeOffset + (new Vector2((float)wx, (float)wy) - combatCamPos) * combatZoom;
 
@@ -1553,6 +1578,7 @@ public partial class Atlas
         DrawKillFeed();
         DrawOffscreenHostileIndicators(w);
         DrawIncomingMissileWarning(w);
+        DrawIncomingMissileThreatLines(w);
         DrawTargetLockReticle(w);
         DrawFocusFireMarker(w);
         DrawLockedThreatRing(w);

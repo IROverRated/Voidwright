@@ -168,6 +168,7 @@ public partial class Atlas
     Rect2 _lastQrfPillRect;
     Rect2 _lastCombatSpeedPillRect;
     Rect2 _lastFreeCamPillRect;
+    Rect2 _lastAarReturnBtnRect; // Phase 55: clickable [Return to System] button on the AAR banner
     readonly List<(Rect2 Rect, int ShipId)> _lastRosterCardRects = new();
 
     // Shared geometry for the weapon strip so input hit-testing matches _Draw.
@@ -689,7 +690,7 @@ public partial class Atlas
 
     void DrawBattleConcludedBanner(CombatWorld w)
     {
-        if (!CombatEngine.IsBattleOver(w)) return;
+        if (!CombatEngine.IsBattleOver(w)) { _lastAarReturnBtnRect = default; return; }
         int friendlyRem = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
         int hostileRem = w.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
         int friendlyRet = w.Ships.Count(s => s.Team == 0 && s.Retreated);
@@ -700,7 +701,7 @@ public partial class Atlas
         bool defeat = friendlyRem == 0 && hostileRem > 0;
         string title = victory ? "VICTORY" : defeat ? "DEFEAT" : "BATTLE CONCLUDED";
         Color accent = victory ? emerald : defeat ? coral : amber;
-        const float panelW = 540f, panelH = 196f;
+        const float panelW = 540f, panelH = 216f;
         var origin = new Vector2((LeftWidth + (Size.X - ActiveRightWidth)) / 2f - panelW / 2f, Size.Y * 0.5f - panelH / 2f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         DrawRect(rect, new Color(0.04f, 0.07f, 0.13f, 0.92f));
@@ -712,7 +713,7 @@ public partial class Atlas
         DrawString(font, origin + new Vector2((panelW - font.GetStringSize(sub, HorizontalAlignment.Left, -1, 12).X) / 2f, 54f), sub, fontSize: 12, modulate: pale);
         DrawLine(origin + new Vector2(16f, 62f), origin + new Vector2(panelW - 16f, 62f), HudBorder, 1f, true);
         float lx = origin.X + 20f, rx = origin.X + 275f;
-        DrawLine(origin + new Vector2(262f, 70f), origin + new Vector2(262f, panelH - 30f), new Color(HudBorder, 0.5f), 1f, true);
+        DrawLine(origin + new Vector2(262f, 70f), origin + new Vector2(262f, panelH - 48f), new Color(HudBorder, 0.5f), 1f, true);
         DrawString(font, new Vector2(lx, origin.Y + 80f), "FLEET STATUS", fontSize: 11, modulate: cyan);
         DrawString(font, new Vector2(rx, origin.Y + 80f), "COMBAT TELEMETRY", fontSize: 11, modulate: cyan);
         var leftLines = new List<(string Text, Color Color)>
@@ -742,8 +743,16 @@ public partial class Atlas
             rightLines.Add(( $"Est. Salvage: +{hostileLost * 2} Metal · +{hostileLost * 2} Fuel · +{hostileLost} Supplies", emerald));
         for (int i = 0; i < leftLines.Count; i++) DrawString(font, new Vector2(lx, origin.Y + 100f + i * 16f), leftLines[i].Text, fontSize: 11, modulate: leftLines[i].Color);
         for (int i = 0; i < rightLines.Count; i++) DrawString(font, new Vector2(rx, origin.Y + 100f + i * 16f), rightLines[i].Text, fontSize: 11, modulate: rightLines[i].Color);
-        string footer = "Press [Esc] or click [Disengage / Resolve] to return to system and collect salvage.";
-        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(footer, HorizontalAlignment.Left, -1, 11).X) / 2f, panelH - 12f), footer, fontSize: 11, modulate: dim);
+        // Phase 55: crisp centered clickable return button (replaces the plain hint line).
+        string btnText = defeat ? "[Return to System]" : "[Return to System & Collect Salvage]";
+        float btnW = Math.Max(220f, font.GetStringSize(btnText, HorizontalAlignment.Left, -1, 11).X + 16f);
+        var btnRect = new Rect2(new Vector2(origin.X + (panelW - btnW) / 2f, origin.Y + panelH - 38f), new Vector2(btnW, 26f));
+        _lastAarReturnBtnRect = btnRect;
+        bool btnHovered = btnRect.HasPoint(GetViewport().GetMousePosition());
+        DrawRect(btnRect, btnHovered ? new Color(emerald, 0.45f) : new Color(emerald, 0.22f));
+        DrawRect(btnRect, btnHovered ? emerald : cyan, filled: false, width: btnHovered ? 2f : 1f);
+        float btnTw = font.GetStringSize(btnText, HorizontalAlignment.Left, -1, 11).X;
+        DrawString(font, btnRect.Position + new Vector2((btnRect.Size.X - btnTw) / 2f, 17f), btnText, fontSize: 11, modulate: btnHovered ? pale : emerald);
     }
 
     // Visual Slice 26: amber tactical-pause pill, centred below the battle header.
@@ -766,6 +775,7 @@ public partial class Atlas
     bool TryHandleCombatHudClick(Vector2 screenPos)
     {
         if (combatWorld == null) return false;
+        if (_lastAarReturnBtnRect.HasArea() && _lastAarReturnBtnRect.HasPoint(screenPos)) { ToggleEncounter(); return true; }
         if (_lastCombatSpeedPillRect.HasPoint(screenPos)) { CycleCombatSpeed(1); QueueRedraw(); return true; }
         if (_lastFreeCamPillRect.HasPoint(screenPos)) { combatFollowPlayer = true; QueueRedraw(); return true; }
         foreach (var (rect, order) in _lastOrderPillRects)
