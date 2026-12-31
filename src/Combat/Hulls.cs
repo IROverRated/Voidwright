@@ -70,7 +70,10 @@ public static class WeaponCatalog
         new("plasma_cannon", "Heavy Plasma Cannon", "energy", WeaponArchetype.PlasmaCannon, DamageType.HighExplosive, 34, 400, 480, 20, 13, 1, 2, 0.0, 18, 0, 480, "Explosive plasma shell with area splash damage."),
         new("missile_salvo", "Viper Salvo Pod", "missile", WeaponArchetype.MissileSalvo, DamageType.HighExplosive, 22, 560, 295, 44, 12, 2, 4, 0.16, 26, 0, 460, "Homing missile salvo with splash damage."),
         new("pd_laser", "Sentinel PD Laser", "pd", WeaponArchetype.PointDefense, DamageType.Fragmentation, 12, 250, 920, 6, 3, 1, 2, 0.0, 0, 4, 180, "Point-defense beam for intercepting incoming missiles."),
-        new("flak_cannon", "Aegis Flak Cannon", "pd", WeaponArchetype.FlakCannon, DamageType.Fragmentation, 14, 320, 640, 10, 6, 1, 2, 0.0, 36, 0, 340, "Area-denial flak for point-defense coverage.")
+        new("flak_cannon", "Aegis Flak Cannon", "pd", WeaponArchetype.FlakCannon, DamageType.Fragmentation, 14, 320, 640, 10, 6, 1, 2, 0.0, 36, 0, 340, "Area-denial flak for point-defense coverage."),
+        new("siege_torpedo", "Hammerhead Torpedo Pod", "missile", WeaponArchetype.MissileSalvo, DamageType.HighExplosive, 68, 640, 235, 60, 18, 1, 1, 0.02, 48, 0, 620, "Heavy anti-capital siege torpedo with massive 48u blast radius."),
+        new("tachyon_lance", "Tachyon Heavy Lance", "energy", WeaponArchetype.BeamLance, DamageType.Energy, 42, 580, 760, 26, 19, 1, 1, 0.0, 0, 12, 680, "Long-range high-energy piercing lance that shreds shields and armor."),
+        new("scatter_cannon", "Broadsword Scattergun", "ballistic", WeaponArchetype.Autocannon, DamageType.Kinetic, 6, 270, 540, 14, 8, 4, 1, 0.16, 0, 0, 280, "Close-quarters 4-round kinetic shredder ideal for stripping shields.")
     ];
 
     public static WeaponDef? TryGet(string? id) => All.FirstOrDefault(w => w.Id == id);

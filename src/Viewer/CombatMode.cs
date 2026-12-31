@@ -843,13 +843,16 @@ public partial class Atlas
             }
             case WeaponArchetype.MissileSalvo:
             {
-                var tail = p - dir * 22f * combatZoom;
-                DrawLine(tail, p, new Color(0.55f, 0.55f, 0.58f, 0.18f), 6f, true); // smoke
-                DrawLine(p - dir * 12f * combatZoom, p, new Color(1f, 0.55f, 0.15f, 0.8f * (float)flick), 3f, true); // flame
-                var nose = p + dir * 6f; var back = p - dir * 5f;
-                DrawColoredPolygon([nose, back + perp * 3.2f, back - perp * 3.2f], new Color(0.85f, 0.88f, 0.9f));
-                DrawPolyline([nose, back + perp * 3.2f, back - perp * 3.2f, nose], new Color(1f, 0.7f, 0.3f), 1.2f, true);
-                DrawCircle(p, 1.8f, new Color(1f, 1f, 1f, 0.95f));
+                bool heavy = pr.SplashRadius >= 40.0; // e.g. Hammerhead Torpedo Pod
+                float scale = heavy ? 1.45f : 1f;
+                var tail = p - dir * 22f * scale * combatZoom;
+                DrawLine(tail, p, new Color(0.55f, 0.55f, 0.58f, 0.18f), 6f * scale, true); // smoke
+                DrawLine(p - dir * 12f * scale * combatZoom, p, heavy ? new Color(1f, 0.85f, 0.35f, 0.95f * (float)flick) : new Color(1f, 0.55f, 0.15f, 0.8f * (float)flick), 3f * scale, true); // flame
+                if (heavy) DrawLine(p - dir * 18f * scale * combatZoom, p, new Color(1f, 0.95f, 0.7f, 0.55f * (float)flick), 5f * scale, true); // fiery orange-white thruster glow
+                var nose = p + dir * 6f * scale; var back = p - dir * 5f * scale;
+                DrawColoredPolygon([nose, back + perp * 3.2f * scale, back - perp * 3.2f * scale], new Color(0.85f, 0.88f, 0.9f));
+                DrawPolyline([nose, back + perp * 3.2f * scale, back - perp * 3.2f * scale, nose], heavy ? new Color(1f, 0.85f, 0.45f) : new Color(1f, 0.7f, 0.3f), 1.2f * scale, true);
+                DrawCircle(p, 1.8f * scale, new Color(1f, 1f, 1f, 0.95f));
                 break;
             }
             case WeaponArchetype.FlakCannon:
@@ -876,12 +879,14 @@ public partial class Atlas
         {
             float fade = b.MaxTicks > 0 ? Math.Clamp((float)b.RemainingTicks / b.MaxTicks, 0f, 1f) : 1f;
             double flick = 0.9 + 0.1 * Math.Sin(Time.GetTicksMsec() / 1000.0 * 55.0 + b.SourceShipId * 2.3 + b.TurretIndex);
-            Color col = b.Archetype == WeaponArchetype.PointDefense ? new Color(0.4f, 0.9f, 1f) : new Color(0.65f, 0.45f, 1f);
+            bool heavyLance = b.MaxTicks >= 12; // e.g. Tachyon Heavy Lance
+            Color col = b.Archetype == WeaponArchetype.PointDefense ? new Color(0.4f, 0.9f, 1f) : heavyLance ? new Color(0.55f, 0.35f, 1f) : new Color(0.65f, 0.45f, 1f);
             var a = CombatToScreen(b.StartX, b.StartY);
             var e = CombatToScreen(b.EndX, b.EndY);
-            float wOuter = Math.Max(1f, (float)b.Width * 3.5f * combatZoom);
-            float wMid = Math.Max(1f, (float)b.Width * 1.6f * combatZoom);
+            float wOuter = Math.Max(1f, (float)b.Width * (heavyLance ? 6.5f : 3.5f) * combatZoom);
+            float wMid = Math.Max(1f, (float)b.Width * (heavyLance ? 2.8f : 1.6f) * combatZoom);
             float wCore = Math.Max(1f, (float)b.Width * 0.65f * combatZoom);
+            if (heavyLance) DrawLine(a, e, new Color(0.35f, 0.85f, 1f, 0.30f * fade * (float)flick), wOuter * 1.6f, true); // cyan-violet outer bloom
             DrawLine(a, e, new Color(col, 0.20f * fade * (float)flick), wOuter, true);
             DrawLine(a, e, new Color(col, 0.65f * fade * (float)flick), wMid, true);
             DrawLine(a, e, new Color(1f, 1f, 1f, 0.95f * fade * (float)flick), wCore, true);

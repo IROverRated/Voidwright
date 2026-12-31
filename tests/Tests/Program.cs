@@ -3195,15 +3195,34 @@ Test("Slice 29 grand X4 x Starsector integration: frontier economy, commission, 
         EconomyChecks.Reconcile(w); EconomyChecks.Reconcile(re);
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
-Test("Phase 6 WeaponCatalog has 8 weapons and WithWeapon preserves mount geometry",()=>{
-    Assert(WeaponCatalog.All.Length==8,"expected 8 catalog weapons");
-    Assert(WeaponCatalog.All.Select(w=>w.Id).Distinct().Count()==8,"weapon ids unique");
+Test("Phase 6 WeaponCatalog has 11 weapons and WithWeapon preserves mount geometry",()=>{
+    Assert(WeaponCatalog.All.Length==11,"expected 11 catalog weapons");
+    Assert(WeaponCatalog.All.Select(w=>w.Id).Distinct().Count()==11,"weapon ids unique");
+    var siege=WeaponCatalog.TryGet("siege_torpedo"); Assert(siege!=null && siege.Name=="Hammerhead Torpedo Pod" && siege.WeaponKind=="missile" && siege.Archetype==WeaponArchetype.MissileSalvo && siege.DamageType==DamageType.HighExplosive && siege.Damage==68 && siege.Range==640 && siege.ProjectileSpeed==235 && siege.CooldownTicks==60 && siege.HeatCost==18 && siege.BurstCount==1 && siege.BurstIntervalTicks==1 && siege.SpreadRad==0.02 && siege.SplashRadius==48 && siege.BeamDurationTicks==0 && siege.CreditCost==620,"siege_torpedo entry");
+    var tachyon=WeaponCatalog.TryGet("tachyon_lance"); Assert(tachyon!=null && tachyon.Name=="Tachyon Heavy Lance" && tachyon.WeaponKind=="energy" && tachyon.Archetype==WeaponArchetype.BeamLance && tachyon.DamageType==DamageType.Energy && tachyon.Damage==42 && tachyon.Range==580 && tachyon.ProjectileSpeed==760 && tachyon.CooldownTicks==26 && tachyon.HeatCost==19 && tachyon.BurstCount==1 && tachyon.BurstIntervalTicks==1 && tachyon.SpreadRad==0.0 && tachyon.SplashRadius==0 && tachyon.BeamDurationTicks==12 && tachyon.CreditCost==680,"tachyon_lance entry");
+    var scatter=WeaponCatalog.TryGet("scatter_cannon"); Assert(scatter!=null && scatter.Name=="Broadsword Scattergun" && scatter.WeaponKind=="ballistic" && scatter.Archetype==WeaponArchetype.Autocannon && scatter.DamageType==DamageType.Kinetic && scatter.Damage==6 && scatter.Range==270 && scatter.ProjectileSpeed==540 && scatter.CooldownTicks==14 && scatter.HeatCost==8 && scatter.BurstCount==4 && scatter.BurstIntervalTicks==1 && scatter.SpreadRad==0.16 && scatter.SplashRadius==0 && scatter.BeamDurationTicks==0 && scatter.CreditCost==280,"scatter_cannon entry");
     var w=WeaponCatalog.TryGet("railgun_mk1"); Assert(w!=null && w.Name=="Coilgun Rail Turret" && w.CreditCost==420,"railgun entry");
     Assert(WeaponCatalog.TryGet("nope")==null,"unknown weapon rejected");
     var hp=HullCatalog.KestrelFreighter.Hardpoints[0];
     var swapped=hp.WithWeapon(w!);
     Assert(swapped.LocalX==hp.LocalX && swapped.LocalY==hp.LocalY && swapped.NeutralAngle==hp.NeutralAngle && swapped.TraverseLimitRad==hp.TraverseLimitRad,"mount geometry preserved");
     Assert(swapped.Name==w!.Name && swapped.Archetype==WeaponArchetype.Railgun && swapped.Damage==28 && swapped.Range==490 && swapped.ProjectileSpeed==720 && swapped.CooldownTicks==16 && swapped.DamageType==DamageType.Kinetic,"weapon stats swapped");
+});
+Test("Phase 27 All 11 catalog weapons fire for 90 ticks against an in-range target",()=>{
+    Assert(WeaponCatalog.All.Length==11,"expected 11 catalog weapons");
+    foreach(var weapon in WeaponCatalog.All){
+        var w=new CombatWorld{ ScenarioName="phase27-"+weapon.Id, Mode=CombatMode.Arena, Seed=27, RngState=27 };
+        var shooter=CombatEngine.SpawnShip(w,"Shooter",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+        CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",150,0,Math.PI,FleetOrder.Hold);
+        var fitted=Enumerable.Range(0,shooter.Turrets.Length).ToDictionary(i=>i, _=>weapon.Id);
+        CombatEngine.ApplyFittedWeapons(shooter,fitted);
+        Assert(shooter.Turrets.All(t=>t.Def.Name==weapon.Name),$"{weapon.Id} fitted on all turrets");
+        for(int i=0;i<90;i++) CombatEngine.Step(w);
+        Assert(w.ShotsFired>0,$"{weapon.Id} should fire within 90 ticks, got {w.ShotsFired}");
+        Assert(w.Ships.All(s=>double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.HullHp)&&double.IsFinite(s.Armor)),$"{weapon.Id} ship state finite");
+        Assert(w.Projectiles.All(p=>double.IsFinite(p.X)&&double.IsFinite(p.Y)&&double.IsFinite(p.Vx)&&double.IsFinite(p.Vy)),$"{weapon.Id} projectile state finite");
+        Assert(w.Beams.All(b=>double.IsFinite(b.StartX)&&double.IsFinite(b.StartY)&&double.IsFinite(b.EndX)&&double.IsFinite(b.EndY)),$"{weapon.Id} beam state finite");
+    }
 });
 Test("Phase 6 FitFlagshipWeapon transfers credits conservatively and updates FittedWeapons",()=>{
     var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Refit",startingCredits:4000);
