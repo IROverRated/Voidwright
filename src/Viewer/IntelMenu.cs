@@ -38,6 +38,10 @@ public sealed partial class IntelMenu : PanelContainer
     Commodity? _marketFilterCommodity = null;
     // Phase 81: Chronicle category filter. 0 = All, 1 = Combat, 2 = Economy, 3 = Politics, 4 = Player.
     int _eventFilter = 0;
+    // Phase 88: Codex live search + weapon damage-type filter (null = All).
+    string _codexQuery = "";
+    DamageType? _codexDamageFilter = null;
+    bool _codexRestoreFocus = false;
 
     /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
     public Action<int>? OnFocusSystem { get; set; }
@@ -50,7 +54,7 @@ public sealed partial class IntelMenu : PanelContainer
         Visible = false;
         // Reset the Chronicle filter on each modal open; preserve it across
         // Refresh() calls while the modal stays open.
-        VisibilityChanged += () => { if (Visible) _eventFilter = 0; };
+        VisibilityChanged += () => { if (Visible) { _eventFilter = 0; _codexQuery = ""; _codexDamageFilter = null; } };
         MouseFilter = Control.MouseFilterEnum.Stop;
         AddThemeStyleboxOverride("panel", UiTheme.MakeModalStyle());
         _root.AddThemeConstantOverride("separation", 8);
@@ -949,6 +953,59 @@ public sealed partial class IntelMenu : PanelContainer
         AddCodexFilter($"Ship Hulls ({HullCatalogIds.Length})", 0);
         AddCodexFilter($"Weapons ({WeaponCatalog.All.Length})", 1);
         AddCodexFilter($"Hull Mods ({HullModCatalog.All.Length})", 2);
+        // Phase 88: live search + (Weapons only) damage-type filter pills.
+        var searchRow = new HBoxContainer();
+        searchRow.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(searchRow);
+        var search = new LineEdit
+        {
+            PlaceholderText = "Search codex...",
+            Text = _codexQuery,
+            CustomMinimumSize = new Vector2(220, 26),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        };
+        search.TextChanged += text => { _codexQuery = text; _codexRestoreFocus = true; Rebuild(); };
+        searchRow.AddChild(search);
+        if (_codexRestoreFocus)
+        {
+            _codexRestoreFocus = false;
+            search.GrabFocus();
+            search.CaretColumn = _codexQuery.Length;
+        }
+        if (!string.IsNullOrEmpty(_codexQuery))
+        {
+            var clear = new Button { Text = "[Clear]", CustomMinimumSize = new Vector2(0, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            clear.Pressed += () => { _codexQuery = ""; Rebuild(); };
+            searchRow.AddChild(clear);
+        }
+        if (_codexSection == 1)
+        {
+            searchRow.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+            (string Label, DamageType? Type)[] pills =
+            {
+                ("[All]", null), ("[KIN]", DamageType.Kinetic), ("[NRG]", DamageType.Energy),
+                ("[HE]", DamageType.HighExplosive), ("[FRAG]", DamageType.Fragmentation)
+            };
+            foreach (var (label, type) in pills)
+            {
+                bool active = _codexDamageFilter == type;
+                var pill = new Button { Text = label, CustomMinimumSize = new Vector2(0, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                pill.AddThemeFontSizeOverride("font_size", 11);
+                if (active)
+                {
+                    pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.22f), Cyan, 1, 4, 8, 4));
+                    pill.AddThemeColorOverride("font_color", Colors.White);
+                }
+                else
+                {
+                    pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(0.08f, 0.14f, 0.24f, 0.92f), UiTheme.BorderSubtle, 1, 4, 8, 4));
+                    pill.AddThemeColorOverride("font_color", Muted);
+                }
+                DamageType? captured = type;
+                pill.Pressed += () => { _codexDamageFilter = captured; Rebuild(); };
+                searchRow.AddChild(pill);
+            }
+        }
         switch (_codexSection)
         {
             case 1: BuildCodexWeapons(); break;
@@ -959,13 +1016,27 @@ public sealed partial class IntelMenu : PanelContainer
 
     static readonly string[] HullCatalogIds = { "interceptor", "patrol_frigate", "kestrel_freighter", "raider_corvette", "destroyer_lancer", "cruiser_heavy", "carrier_bastion" };
 
+    /// <summary>Phase 88: case-insensitive substring match of <see cref="_codexQuery"/>
+    /// against any supplied searchable field (name, role/archetype, system, description).</summary>
+    bool CodexMatches(params string[] fields)
+    {
+        if (string.IsNullOrEmpty(_codexQuery)) return true;
+        foreach (var field in fields)
+            if (field.Contains(_codexQuery, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     void BuildCodexHulls()
     {
         AddSection("SHIP HULLS", Cyan);
+        int shown = 0;
         foreach (var id in HullCatalogIds)
         {
             HullDef hull;
             try { hull = HullCatalog.Get(id); } catch { continue; }
+            if (!CodexMatches(hull.DisplayName, hull.Role, hull.Id, ShipSystemPill(hull.ShipSystem),
+                string.Join(" ", hull.Hardpoints.Select(hp => hp.Name + " " + ArchetypeBadge(hp.Archetype) + " " + DamageTypePill(hp.DamageType))))) continue;
+            shown++;
             var card = new HBoxContainer();
             card.AddThemeConstantOverride("separation", 10);
             SpriteBank.AddFramedPortrait(card, SpriteBank.HullSpriteName(hull.Id), 64);
@@ -984,13 +1055,18 @@ public sealed partial class IntelMenu : PanelContainer
             card.AddChild(info);
             AddCard(card);
         }
+        if (shown == 0) AddNote("No codex entries match your search.");
     }
 
     void BuildCodexWeapons()
     {
         AddSection("WEAPONS", Cyan);
+        int shown = 0;
         foreach (var w in WeaponCatalog.All)
         {
+            if (_codexDamageFilter is DamageType dt && w.DamageType != dt) continue;
+            if (!CodexMatches(w.Name, w.Id, w.WeaponKind, ArchetypeBadge(w.Archetype), DamageTypePill(w.DamageType), w.Summary)) continue;
+            shown++;
             double dps = w.Damage * w.BurstCount * (30.0 / Math.Max(1, w.CooldownTicks));
             var card = new VBoxContainer();
             card.AddThemeConstantOverride("separation", 3);
@@ -1011,13 +1087,17 @@ public sealed partial class IntelMenu : PanelContainer
             card.AddChild(MakeLabel(w.Summary, Muted, 12, autowrap: true));
             AddCard(card);
         }
+        if (shown == 0) AddNote("No codex entries match your search.");
     }
 
     void BuildCodexHullMods()
     {
         AddSection("HULL MODS", Cyan);
+        int shown = 0;
         foreach (var mod in HullModCatalog.All)
         {
+            if (!CodexMatches(mod.Name, mod.Id, mod.Summary)) continue;
+            shown++;
             var card = new HBoxContainer();
             card.AddThemeConstantOverride("separation", 10);
             var icon = MakeLabel("◆", Cyan, 20);
@@ -1033,6 +1113,7 @@ public sealed partial class IntelMenu : PanelContainer
             card.AddChild(info);
             AddCard(card);
         }
+        if (shown == 0) AddNote("No codex entries match your search.");
     }
 
     static string PiracyLabel(double rate) => rate <= 0 ? "OFF" : $"{rate * 100:F0}%";
