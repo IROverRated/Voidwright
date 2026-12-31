@@ -90,6 +90,23 @@ public sealed class PlayerShip
     public List<string> InstalledHullMods { get; } = new();
     public Dictionary<int, string> FittedWeapons { get; } = new();
     public int CombatXp { get; set; }
+    public int BattlesWon { get; set; }
+    public int EnemiesDestroyed { get; set; }
+    public string CareerRank
+    {
+        get
+        {
+            int score = CombatXp / 50 + BountiesCompleted * 3 + BattlesWon * 2 + Escorts.Count * 2;
+            return score switch
+            {
+                >= 25 => "Void Admiral",
+                >= 14 => "Fleet Commander",
+                >= 6 => "Sector Captain",
+                >= 2 => "Armed Contractor",
+                _ => "Freelance Courier"
+            };
+        }
+    }
     public int GunnerySkill { get; set; }
     public int ShieldsSkill { get; set; }
     public int HelmSkill { get; set; }

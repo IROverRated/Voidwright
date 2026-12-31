@@ -446,6 +446,9 @@ public static class CombatEngine
         {
             var player = economy.Player;
             int destroyedEnemies = battle.Ships.Count(s => s.Team == 1 && !s.Alive && !s.Retreated);
+            player.EnemiesDestroyed += destroyedEnemies;
+            if (destroyedEnemies > 0 && battle.Ships.Any(s => s.Team == 0 && s.Alive && !s.Retreated) && !battle.Ships.Any(s => s.Team == 1 && s.Alive && !s.Retreated))
+                player.BattlesWon++;
             if (destroyedEnemies > 0)
             {
                 player.CombatXp += destroyedEnemies * 50;

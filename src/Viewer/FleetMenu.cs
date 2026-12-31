@@ -808,7 +808,11 @@ public sealed partial class FleetMenu : PanelContainer
         SpriteBank.AddFramedPortrait(capHead, "portrait_captain", 76);
         var capInfo = new VBoxContainer();
         capInfo.AddThemeConstantOverride("separation", 2);
-        capInfo.AddChild(MakeLabel("Captain", Cyan, 13));
+        var capTitle = new HBoxContainer();
+        capTitle.AddThemeConstantOverride("separation", 6);
+        capTitle.AddChild(MakeLabel("Captain", Cyan, 13));
+        capTitle.AddChild(MakePill(p.CareerRank, Gold));
+        capInfo.AddChild(capTitle);
         capInfo.AddChild(MakeLabel($"Combat XP: {p.CombatXp}   ·   Unspent skill points: {p.UnspentSkillPoints}   ·   Total earned: {p.TotalSkillPointsEarned}", Primary, 12));
         capHead.AddChild(capInfo);
         cap.AddChild(capHead);
@@ -820,6 +824,15 @@ public sealed partial class FleetMenu : PanelContainer
         AddSkillRow(world, "Gunnery", p.GunnerySkill, "-1 cooldown tick and -8% weapon flux per level");
         AddSkillRow(world, "Shields", p.ShieldsSkill, "+10% flux dissipation per level");
         AddSkillRow(world, "Helm", p.HelmSkill, "+10% thrust acceleration and turn rate per level");
+
+        AddSection("CAREER & COMBAT RECORD", Gold);
+        var record = new HBoxContainer();
+        record.AddThemeConstantOverride("separation", 6);
+        record.AddChild(MiniStat("BATTLES WON", $"{p.BattlesWon}", Emerald));
+        record.AddChild(MiniStat("HOSTILES DESTROYED", $"{p.EnemiesDestroyed}", Coral));
+        record.AddChild(MiniStat("BOUNTIES CLEARED", $"{p.BountiesCompleted}", Amber));
+        record.AddChild(MiniStat("SALVAGE / STIPENDS", $"{world.TotalSalvageUnitsRecovered} u · {p.TotalStipendsReceived:N0} cr", Cyan));
+        AddCard(record);
     }
 
     void AddSkillRow(EconomyWorld world, string skillName, int level, string description)

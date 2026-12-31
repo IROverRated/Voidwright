@@ -3014,6 +3014,19 @@ Test("Slice 19 combat victory awards XP, skill points at 100 thresholds, TrainSk
     p.UnspentSkillPoints=0; Assert(!PlayerActions.TrainSkill(w,"helm").Ok && p.HelmSkill==0,"no-points training rejected");
     EconomyChecks.Reconcile(w);
 });
+Test("Phase 44 ApplyOutcomeToEconomy tracks BattlesWon/EnemiesDestroyed and CareerRank progresses",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Career",startingCredits:4000);
+    Assert(p.BattlesWon==0 && p.EnemiesDestroyed==0 && p.CareerRank=="Freelance Courier","fresh captain is Freelance Courier");
+    void Battle(int dead, int aliveEnemies=0, bool playerAlive=true){ var b=new CombatWorld{ScenarioName="career",Mode=CombatMode.Arena,Seed=7,RngState=7}; var ps=CombatEngine.SpawnShip(b,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true); if(!playerAlive) ps.Alive=false; for(int i=0;i<dead;i++){ var e=CombatEngine.SpawnShip(b,$"Enemy-{i}",1,"interceptor",200*i,0,Math.PI,FleetOrder.Attack); e.Alive=false; } for(int i=0;i<aliveEnemies;i++) CombatEngine.SpawnShip(b,$"Survivor-{i}",1,"interceptor",200*(dead+i),0,Math.PI,FleetOrder.Attack); CombatEngine.ApplyOutcomeToEconomy(b,w); }
+    Battle(2); Assert(p.BattlesWon==1 && p.EnemiesDestroyed==2,"decisive victory increments BattlesWon and EnemiesDestroyed"); Assert(p.CareerRank=="Armed Contractor","score 4 (100 XP + 1 win) is Armed Contractor");
+    Battle(1, aliveEnemies:1); Assert(p.BattlesWon==1 && p.EnemiesDestroyed==3,"surviving enemy: EnemiesDestroyed only, no BattlesWon");
+    Battle(1, playerAlive:false); Assert(p.BattlesWon==1 && p.EnemiesDestroyed==4,"player lost: EnemiesDestroyed only, no BattlesWon");
+    p.CombatXp=300; Assert(p.CareerRank=="Sector Captain","score 6 is Sector Captain");
+    p.CombatXp=700; Assert(p.CareerRank=="Fleet Commander","score 14 is Fleet Commander");
+    p.CombatXp=1250; Assert(p.CareerRank=="Void Admiral","score 25 is Void Admiral");
+    p.CombatXp=0; p.BattlesWon=0; p.BountiesCompleted=1; p.Escorts.Add(new PlayerEscortShip{Id=1,Name="Escort-1",HullId="patrol_frigate"}); Assert(p.CareerRank=="Armed Contractor","bounty + escort contribute 5 points");
+    EconomyChecks.Reconcile(w);
+});
 Test("Slice 19 WorldSave and Campaign round-trip preserve XP and skills; StartEncounter copies skills",()=>{
     var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); var p=PlayerActions.EnablePlayer(aw.Economy,"Capt. Skills",startingCredits:4000);
     p.CombatXp=250; p.GunnerySkill=2; p.ShieldsSkill=1; p.HelmSkill=3; p.UnspentSkillPoints=1; p.TotalSkillPointsEarned=2;
