@@ -1,4 +1,5 @@
 using Godot;
+using Voidwright.Combat;
 using Voidwright.Economy;
 
 /// <summary>
@@ -18,7 +19,7 @@ public sealed partial class IntelMenu : PanelContainer
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
 
-    static readonly string[] TabNames = { "Factions", "Market", "Trade Routes", "Systems Directory", "Corporations", "Events & Security" };
+    static readonly string[] TabNames = { "Factions", "Market", "Trade Routes", "Systems", "Corporations", "Events", "Codex" };
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
@@ -26,10 +27,11 @@ public sealed partial class IntelMenu : PanelContainer
     readonly LineEdit _dirSearchText = new();
     readonly ScrollContainer _scroll = new();
     readonly VBoxContainer _body = new();
-    readonly Button[] _tabButtons = new Button[6];
+    readonly Button[] _tabButtons = new Button[7];
 
     EconomyWorld? _world;
     int _activeTab;
+    int _codexSection = 0;
     int _dirFilterFaction = -1;
     bool _dirStationsOnly = false;
     bool _dirBookmarkedOnly = false;
@@ -80,6 +82,7 @@ public sealed partial class IntelMenu : PanelContainer
         {
             int tab = i;
             var btn = new Button { Text = TabNames[i], SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 28) };
+            btn.AddThemeFontSizeOverride("font_size", 11);
             btn.Pressed += () => SelectTab(tab);
             _tabButtons[i] = btn;
             _tabRow.AddChild(btn);
@@ -148,7 +151,8 @@ public sealed partial class IntelMenu : PanelContainer
             case 2: BuildTradeRoutes(_world); break;
             case 3: BuildSystemsDirectory(_world); break;
             case 4: BuildCorporations(_world); break;
-            default: BuildEvents(_world); break;
+            case 5: BuildEvents(_world); break;
+            case 6: BuildCodex(_world); break;
         }
     }
 
@@ -805,6 +809,145 @@ public sealed partial class IntelMenu : PanelContainer
         };
         piracyToggleBtn.Pressed += OnPiracyCycle;
         _body.AddChild(piracyToggleBtn);
+    }
+
+    Label MakePill(string text, Color color, int size = 11)
+    {
+        var pill = MakeLabel(text, Colors.White, size);
+        pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(color.R, color.G, color.B, 0.35f), color, 1, 8, 8, 2));
+        pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        return pill;
+    }
+
+    static string ArchetypeBadge(WeaponArchetype a) => a switch
+    {
+        WeaponArchetype.Railgun => "RAIL", WeaponArchetype.BeamLance => "BEAM",
+        WeaponArchetype.MissileSalvo => "MSL", WeaponArchetype.Autocannon => "AUTO",
+        WeaponArchetype.PulseLaser => "PLS", WeaponArchetype.PointDefense => "PD",
+        WeaponArchetype.FlakCannon => "FLK", WeaponArchetype.PlasmaCannon => "PLS", _ => "AUTO"
+    };
+
+    static string DamageTypePill(DamageType d) => d switch
+    {
+        DamageType.Kinetic => "KIN", DamageType.Energy => "NRG",
+        DamageType.HighExplosive => "HE", DamageType.Fragmentation => "FRAG", _ => "KIN"
+    };
+
+    static string ShipSystemPill(ShipSystemKind s) => s switch
+    {
+        ShipSystemKind.PhaseCloak => "PHASE CLOAK", ShipSystemKind.FortressShield => "FORTRESS SHIELD",
+        ShipSystemKind.BurnDrive => "BURN DRIVE", ShipSystemKind.FlareLauncher => "FLARE LAUNCHER", _ => "NONE"
+    };
+
+    static double HullDps(HullDef hull) => hull.Hardpoints.Sum(hp => hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks)));
+
+    // ---- Tab 6: Codex (Ship Hulls, Weapons & Hull Mods) ----
+
+    void BuildCodex(EconomyWorld world)
+    {
+        AddSection("CODEX — SHIP & WEAPON ENCYCLOPEDIA", Cyan);
+        var filterRow = new HBoxContainer();
+        filterRow.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(filterRow);
+        void AddCodexFilter(string text, int section)
+        {
+            bool active = _codexSection == section;
+            var btn = new Button { Text = text, CustomMinimumSize = new Vector2(0, 26), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            if (active)
+            {
+                btn.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.22f), Cyan, 1, 4, 8, 4));
+                btn.AddThemeColorOverride("font_color", Colors.White);
+            }
+            btn.Pressed += () => { _codexSection = section; Rebuild(); };
+            filterRow.AddChild(btn);
+        }
+        AddCodexFilter($"Ship Hulls ({HullCatalogIds.Length})", 0);
+        AddCodexFilter($"Weapons ({WeaponCatalog.All.Length})", 1);
+        AddCodexFilter($"Hull Mods ({HullModCatalog.All.Length})", 2);
+        switch (_codexSection)
+        {
+            case 1: BuildCodexWeapons(); break;
+            case 2: BuildCodexHullMods(); break;
+            default: BuildCodexHulls(); break;
+        }
+    }
+
+    static readonly string[] HullCatalogIds = { "interceptor", "patrol_frigate", "kestrel_freighter", "raider_corvette", "destroyer_lancer", "cruiser_heavy", "carrier_bastion" };
+
+    void BuildCodexHulls()
+    {
+        AddSection("SHIP HULLS", Cyan);
+        foreach (var id in HullCatalogIds)
+        {
+            HullDef hull;
+            try { hull = HullCatalog.Get(id); } catch { continue; }
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 10);
+            SpriteBank.AddFramedPortrait(card, SpriteBank.HullSpriteName(hull.Id), 64);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 3);
+            info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            head.AddChild(MakeLabel(hull.DisplayName, Primary, 13));
+            head.AddChild(MakePill(hull.Role.ToUpperInvariant(), Cyan));
+            head.AddChild(MakePill($"SYS: {ShipSystemPill(hull.ShipSystem)}", Violet));
+            info.AddChild(head);
+            info.AddChild(MakeLabel($"SHD {hull.MaxShield:0} · ARM {hull.MaxArmor:0} · HULL {hull.MaxHull:0} · FLUX {hull.MaxFlux:0}/{hull.FluxDissipation:0} · SPD {hull.MaxSpeed:0} · TURN {hull.TurnRate:0.0} · DPS {HullDps(hull):0}", Muted, 12));
+            string factory = "Factory: " + string.Join(" · ", hull.Hardpoints.Select(hp => $"{hp.Name} ({ArchetypeBadge(hp.Archetype)})") );
+            info.AddChild(MakeLabel(factory, Muted, 12, autowrap: true));
+            card.AddChild(info);
+            AddCard(card);
+        }
+    }
+
+    void BuildCodexWeapons()
+    {
+        AddSection("WEAPONS", Cyan);
+        foreach (var w in WeaponCatalog.All)
+        {
+            double dps = w.Damage * w.BurstCount * (30.0 / Math.Max(1, w.CooldownTicks));
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", 3);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            head.AddChild(MakePill(ArchetypeBadge(w.Archetype), Cyan));
+            head.AddChild(MakeLabel(w.Name, Primary, 13));
+            head.AddChild(MakePill(DamageTypePill(w.DamageType), Amber));
+            var cost = MakeLabel($":{w.CreditCost:N0} cr", Gold, 12);
+            cost.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            cost.HorizontalAlignment = HorizontalAlignment.Right;
+            head.AddChild(cost);
+            card.AddChild(head);
+            string stats = $"DMG {w.Damage:0} × {w.BurstCount} · DPS {dps:0} · RNG {w.Range:0} · SPD {w.ProjectileSpeed:0} · CD {w.CooldownTicks / 30.0:0.0}s · FLUX {w.HeatCost:0}";
+            if (w.SplashRadius > 0) stats += $" · SPLASH {w.SplashRadius:0}u";
+            if (w.BeamDurationTicks > 0) stats += " · BEAM";
+            card.AddChild(MakeLabel(stats, Muted, 12));
+            card.AddChild(MakeLabel(w.Summary, Muted, 12, autowrap: true));
+            AddCard(card);
+        }
+    }
+
+    void BuildCodexHullMods()
+    {
+        AddSection("HULL MODS", Cyan);
+        foreach (var mod in HullModCatalog.All)
+        {
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 10);
+            var icon = MakeLabel("◆", Cyan, 20);
+            icon.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            card.AddChild(icon);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 3);
+            info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            info.AddChild(MakeLabel(mod.Name, Primary, 13));
+            info.AddChild(MakeLabel(mod.Summary, Muted, 12, autowrap: true));
+            string cost = $"Cost: {mod.MetalCost} Metal · {mod.HullPartsCost} Hull Parts · {mod.ElectronicsCost} Electronics · {mod.CreditCost:N0} cr";
+            info.AddChild(MakeLabel(cost, Gold, 12));
+            card.AddChild(info);
+            AddCard(card);
+        }
     }
 
     static string PiracyLabel(double rate) => rate <= 0 ? "OFF" : $"{rate * 100:F0}%";
