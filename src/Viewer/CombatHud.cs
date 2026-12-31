@@ -22,7 +22,7 @@ public partial class Atlas
 
     void DrawShipStatusConsole(CombatShip player)
     {
-        const float panelW = 300f, panelH = 148f;
+        const float panelW = 300f, panelH = 154f;
         var origin = new Vector2(LeftWidth + 16f, Size.Y - panelH - 32f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         DrawRect(rect, HudPanelBg);
@@ -66,7 +66,7 @@ public partial class Atlas
         if (player.IsOverloaded) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "OVERLOADED", fontSize: 10, modulate: coral);
         else if (player.Venting) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "VENTING", fontSize: 10, modulate: cyan);
         y += 18f;
-        var sysRect = new Rect2(origin + new Vector2(10f, y - 11f), new Vector2(panelW - 20f, 16f));
+        var sysRect = new Rect2(new Vector2(origin.X + 10f, y - 11f), new Vector2(panelW - 20f, 16f));
         DrawRect(sysRect, new Color(0.09f, 0.14f, 0.22f, 0.95f));
         DrawRect(sysRect, HudBorder, filled: false, width: 1f);
         if (player.Hull.ShipSystem == ShipSystemKind.None)
@@ -114,13 +114,23 @@ public partial class Atlas
     {
         var player = world.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
         if (player == null || player.Turrets.Length == 0) return;
-        const float slotW = 148f, slotH = 26f, gap = 4f;
+        const float slotW = 178f, slotH = 26f, gap = 4f;
         float x = LeftWidth + 16f + 300f + 12f; // 12px gap right of the 300px console
         float bottom = viewSize.Y - 32f; // bottom-aligned with the console
         float totalH = player.Turrets.Length * slotH + Math.Max(0, player.Turrets.Length - 1) * gap;
         float top = bottom - totalH;
         var font = ThemeDB.FallbackFont;
         bool fluxBlocked = player.IsOverloaded || player.Venting;
+        // Autofire indicator pill above the strip.
+        {
+            var pill = new Rect2(new Vector2(x, top - 20f), new Vector2(64f, 16f));
+            Color pillCol = _combatAutofire ? emerald : amber;
+            canvas.DrawRect(pill, new Color(pillCol, 0.25f));
+            canvas.DrawRect(pill, pillCol, filled: false, width: 1f);
+            string pillText = _combatAutofire ? "[AUTO]" : "MANUAL";
+            float pw = font.GetStringSize(pillText, HorizontalAlignment.Left, -1, 9).X;
+            canvas.DrawString(font, pill.Position + new Vector2((pill.Size.X - pw) / 2f, 12f), pillText, fontSize: 9, modulate: pillCol);
+        }
         for (int i = 0; i < player.Turrets.Length; i++)
         {
             var turret = player.Turrets[i];
@@ -128,27 +138,35 @@ public partial class Atlas
             var rect = new Rect2(origin, new Vector2(slotW, slotH));
             canvas.DrawRect(rect, HudPanelBg);
             canvas.DrawRect(rect, HudBorder, filled: false, width: 1f);
-            // Damage-type badge: PD (by weapon kind) takes precedence over raw type.
+            // Archetype/role badge.
             string badge;
             Color badgeCol;
             if (turret.Def.WeaponKind == "pd") { badge = "PD"; badgeCol = new Color(1f, 0.7f, 0.25f); }
-            else switch (turret.Def.DamageType)
+            else switch (turret.Def.Archetype)
             {
-                case DamageType.Kinetic: badge = "KIN"; badgeCol = new Color(1f, 0.85f, 0.3f); break;
-                case DamageType.HighExplosive: badge = "HE"; badgeCol = new Color(1f, 0.35f, 0.15f); break;
-                case DamageType.Fragmentation: badge = "PD"; badgeCol = new Color(1f, 0.7f, 0.25f); break;
-                default: badge = "NRG"; badgeCol = cyan; break;
+                case WeaponArchetype.Railgun: badge = "RAIL"; badgeCol = new Color(1f, 0.85f, 0.3f); break;
+                case WeaponArchetype.BeamLance: badge = "BEAM"; badgeCol = new Color(0.65f, 0.45f, 1f); break;
+                case WeaponArchetype.MissileSalvo: badge = "MSL"; badgeCol = new Color(1f, 0.35f, 0.15f); break;
+                case WeaponArchetype.PulseLaser: badge = "PLS"; badgeCol = cyan; break;
+                case WeaponArchetype.PlasmaCannon: badge = "PLS"; badgeCol = new Color(0.75f, 0.45f, 1f); break;
+                case WeaponArchetype.FlakCannon: badge = "FLK"; badgeCol = new Color(1f, 0.7f, 0.25f); break;
+                default: badge = "AUTO"; badgeCol = new Color(1f, 0.85f, 0.3f); break;
             }
-            var badgeRect = new Rect2(origin + new Vector2(4f, 5f), new Vector2(28f, 14f));
+            var badgeRect = new Rect2(origin + new Vector2(4f, 5f), new Vector2(30f, 14f));
             canvas.DrawRect(badgeRect, new Color(badgeCol, 0.85f));
             float badgeTextW = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 9).X;
             canvas.DrawString(font, badgeRect.Position + new Vector2((badgeRect.Size.X - badgeTextW) / 2f, 11f), badge, fontSize: 9, modulate: new Color(0.05f, 0.07f, 0.12f));
-            float nameMaxW = slotW - 36f - 6f;
+            // Flux/shot or range readout at the right edge (measured first so the
+            // name truncation can reserve its width and never overlap it).
+            string readout = turret.Def.BeamDurationTicks > 0 ? $"{turret.Def.Range:0}u" : $"{turret.Def.Damage:0} dmg";
+            float statW = font.GetStringSize(readout, HorizontalAlignment.Left, -1, 9).X;
+            float nameMaxW = slotW - 38f - 6f - (statW + 8f);
             string name = turret.Def.Name;
             while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
                 name = name[..^1];
             if (name != turret.Def.Name && name.Length > 1) name = name[..^1] + "…";
-            canvas.DrawString(font, origin + new Vector2(36f, 16f), name, fontSize: 10, modulate: pale);
+            canvas.DrawString(font, origin + new Vector2(38f, 16f), name, fontSize: 10, modulate: pale);
+            canvas.DrawString(font, origin + new Vector2(slotW - statW - 4f, 16f), readout, fontSize: 9, modulate: dim);
             // Reload bar along the bottom edge.
             float frac = turret.Cooldown <= 0 ? 1f
                 : turret.Def.CooldownTicks > 0 ? (float)Math.Clamp(1.0 - (double)turret.Cooldown / turret.Def.CooldownTicks, 0.0, 1.0) : 1f;
@@ -183,12 +201,21 @@ public partial class Atlas
         if (player == null) return;
         CombatShip? target = null;
         double best = double.MaxValue;
-        foreach (var s in world.Ships)
+        bool locked = false;
+        if (player.LockedTargetId is int lid)
         {
-            if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
-            double dx = s.X - player.X, dy = s.Y - player.Y;
-            double d = Math.Sqrt(dx * dx + dy * dy);
-            if (d < best) { best = d; target = s; }
+            var lt = world.Ships.FirstOrDefault(s => s.Id == lid && s.Alive && !s.Retreated && s.Team != player.Team);
+            if (lt != null) { target = lt; locked = true; best = Math.Sqrt((lt.X - player.X) * (lt.X - player.X) + (lt.Y - player.Y) * (lt.Y - player.Y)); }
+        }
+        if (target == null)
+        {
+            foreach (var s in world.Ships)
+            {
+                if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
+                double dx = s.X - player.X, dy = s.Y - player.Y;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                if (d < best) { best = d; target = s; }
+            }
         }
         if (target == null) return;
         const float panelW = 240f, panelH = 142f;
@@ -204,6 +231,13 @@ public partial class Atlas
             SpriteBank.DrawCentered(canvas, tex, thumb.GetCenter(), 0f, 32f);
         canvas.DrawString(font, origin + new Vector2(48f, 20f), target.Name, fontSize: 12, modulate: pale);
         canvas.DrawString(font, origin + new Vector2(48f, 34f), target.Hull.DisplayName, fontSize: 10, modulate: dim);
+        if (locked)
+        {
+            var lockRect = new Rect2(origin + new Vector2(48f, 38f), new Vector2(52f, 14f));
+            canvas.DrawRect(lockRect, new Color(cyan, 0.25f));
+            canvas.DrawRect(lockRect, cyan, filled: false, width: 1f);
+            canvas.DrawString(font, lockRect.Position + new Vector2(6f, 11f), "LOCKED", fontSize: 9, modulate: cyan);
+        }
         string distText = $"{best:0}u";
         float distW = font.GetStringSize(distText, HorizontalAlignment.Left, -1, 10).X;
         canvas.DrawString(font, origin + new Vector2(panelW - distW - 8f, 20f), distText, fontSize: 10, modulate: coral);
@@ -260,8 +294,8 @@ public partial class Atlas
         int remaining = friendly.Count - shown;
         float footerH = remaining > 0 ? 14f : 0f;
         float totalH = shown * cardH + Math.Max(0, shown - 1) * gap + footerH;
-        // Bottom-anchored just above the Ship Status Console (148px tall, 32px margin).
-        float bottom = viewSize.Y - 148f - 32f - 8f;
+        // Bottom-anchored just above the Ship Status Console (154px tall, 32px margin).
+        float bottom = viewSize.Y - 154f - 32f - 8f;
         float top = bottom - totalH;
         var font = ThemeDB.FallbackFont;
         float x = LeftWidth + 16f;
@@ -434,26 +468,47 @@ public partial class Atlas
 
     void DrawBattleConcludedBanner(CombatWorld w)
     {
+        if (!CombatEngine.IsBattleOver(w)) return;
         int friendlyRem = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
         int hostileRem = w.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
-        if (!CombatEngine.IsBattleOver(w) && friendlyRem > 0 && hostileRem > 0) return;
-        int friendlyLost = w.Ships.Count(s => s.Team == 0) - friendlyRem - w.Ships.Count(s => s.Team == 0 && s.Retreated);
-        int hostileLost = w.Ships.Count(s => s.Team == 1) - hostileRem - w.Ships.Count(s => s.Team == 1 && s.Retreated);
+        int friendlyRet = w.Ships.Count(s => s.Team == 0 && s.Retreated);
+        int hostileRet = w.Ships.Count(s => s.Team == 1 && s.Retreated);
+        int friendlyLost = w.Ships.Count(s => s.Team == 0 && !s.Alive);
+        int hostileLost = w.Ships.Count(s => s.Team == 1 && !s.Alive);
         bool victory = friendlyRem > 0 && hostileRem == 0;
-        string title = victory ? "VICTORY" : friendlyRem == 0 ? "DEFEAT" : "BATTLE CONCLUDED";
-        Color accent = victory ? emerald : coral;
-        const float panelW = 440f, panelH = 112f;
-        var origin = new Vector2((LeftWidth + (Size.X - ActiveRightWidth)) / 2f - panelW / 2f, Size.Y * 0.28f - panelH / 2f);
+        bool defeat = friendlyRem == 0 && hostileRem > 0;
+        string title = victory ? "VICTORY" : defeat ? "DEFEAT" : "BATTLE CONCLUDED";
+        Color accent = victory ? emerald : defeat ? coral : amber;
+        const float panelW = 540f, panelH = 196f;
+        var origin = new Vector2((LeftWidth + (Size.X - ActiveRightWidth)) / 2f - panelW / 2f, Size.Y * 0.5f - panelH / 2f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
-        DrawRect(rect, new Color(0.04f, 0.07f, 0.13f, 0.88f));
+        DrawRect(rect, new Color(0.04f, 0.07f, 0.13f, 0.92f));
         DrawRect(rect, accent, filled: false, width: 2f);
         var font = ThemeDB.FallbackFont;
         float tw = font.GetStringSize(title, HorizontalAlignment.Left, -1, 28).X;
         DrawString(font, origin + new Vector2((panelW - tw) / 2f, 34f), title, fontSize: 28, modulate: accent);
-        string line1 = $"FRIENDLY  Remaining {friendlyRem}  ·  Lost {friendlyLost}      HOSTILE  Remaining {hostileRem}  ·  Lost {hostileLost}";
-        string line2 = $"Shots Fired {w.ShotsFired}  ·  Missiles Intercepted {w.MissilesIntercepted}  ·  Overloads {w.OverloadsTriggered}  ·  Vents {w.VentsPerformed}";
-        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X) / 2f, 62f), line1, fontSize: 12, modulate: pale);
-        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(line2, HorizontalAlignment.Left, -1, 12).X) / 2f, 88f), line2, fontSize: 12, modulate: dim);
+        string sub = $"{w.ScenarioName}  ·  Duration {w.Tick / 30.0:0.0}s  ({w.Tick} ticks)";
+        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(sub, HorizontalAlignment.Left, -1, 12).X) / 2f, 54f), sub, fontSize: 12, modulate: pale);
+        DrawLine(origin + new Vector2(16f, 62f), origin + new Vector2(panelW - 16f, 62f), HudBorder, 1f, true);
+        float lx = origin.X + 20f, rx = origin.X + 275f;
+        DrawLine(origin + new Vector2(262f, 70f), origin + new Vector2(262f, panelH - 30f), new Color(HudBorder, 0.5f), 1f, true);
+        DrawString(font, new Vector2(lx, origin.Y + 80f), "FLEET STATUS", fontSize: 11, modulate: cyan);
+        DrawString(font, new Vector2(rx, origin.Y + 80f), "COMBAT TELEMETRY", fontSize: 11, modulate: cyan);
+        string[] leftLines =
+        [
+            $"Friendly: {friendlyRem}/{w.Team0Started} alive · {friendlyLost} lost · {friendlyRet} ret",
+            $"Hostile: {hostileRem}/{w.Team1Started} alive · {hostileLost} lost · {hostileRet} ret",
+        ];
+        string[] rightLines =
+        [
+            $"Total Damage Dealt: {w.TotalDamageDealt:0}",
+            $"Shots Fired: {w.ShotsFired}  ·  Missiles Intercepted: {w.MissilesIntercepted}",
+            $"Overloads: {w.OverloadsTriggered}  ·  Systems Activated: {w.SystemsActivated}",
+        ];
+        for (int i = 0; i < leftLines.Length; i++) DrawString(font, new Vector2(lx, origin.Y + 100f + i * 16f), leftLines[i], fontSize: 11, modulate: pale);
+        for (int i = 0; i < rightLines.Length; i++) DrawString(font, new Vector2(rx, origin.Y + 100f + i * 16f), rightLines[i], fontSize: 11, modulate: pale);
+        string footer = "Press [Esc] or click [Disengage / Resolve] to return to system and collect salvage.";
+        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(footer, HorizontalAlignment.Left, -1, 11).X) / 2f, panelH - 12f), footer, fontSize: 11, modulate: dim);
     }
 
     // Visual Slice 26: amber tactical-pause pill, centred below the battle header.

@@ -96,6 +96,10 @@ public sealed class CombatShip
     public int? EscortTargetId { get; set; }
     public OfficerSkills Skills { get; init; } = new();
     public bool IsPlayerControlled { get; set; }
+    public int? LockedTargetId { get; set; }
+    public bool AutofireEnabled { get; set; } = true;
+    public int FighterWingCooldown { get; set; }
+    public int? CarrierParentId { get; init; }
     public List<string> InstalledHullMods { get; } = new();
     public bool Thrusting { get; set; }
     public int SystemActiveTicks { get; set; }
@@ -178,7 +182,7 @@ public sealed record ReinforcementWave(
 
 public sealed record CombatEvent(int Tick, string Kind, string Detail);
 
-public sealed record PlayerFlightInput(bool Thrust, bool Brake, bool TurnLeft, bool TurnRight, bool Fire, bool Vent = false, bool ToggleShield = false, bool ActivateSystem = false);
+public sealed record PlayerFlightInput(bool Thrust, bool Brake, bool TurnLeft, bool TurnRight, bool Fire, bool Vent = false, bool ToggleShield = false, bool ActivateSystem = false, bool Autofire = false);
 
 public sealed record CombatOutcome(
     string Scenario,

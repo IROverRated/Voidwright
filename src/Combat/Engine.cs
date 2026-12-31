@@ -21,7 +21,8 @@ public static class CombatEngine
         Commodity? cargoKind = null,
         int cargoQty = 0,
         int? linkedPatrolId = null,
-        int? linkedPlayerEscortId = null)
+        int? linkedPlayerEscortId = null,
+        int? carrierParentId = null)
     {
         var hull = HullCatalog.Get(hullId);
         var ship = new CombatShip
@@ -43,6 +44,7 @@ public static class CombatEngine
             LinkedHaulerId = linkedHaulerId,
             LinkedPatrolId = linkedPatrolId,
             LinkedPlayerEscortId = linkedPlayerEscortId,
+            CarrierParentId = carrierParentId,
             CargoKind = cargoKind,
             CargoQty = cargoQty,
             Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, AimAngle = angle + hp.NeutralAngle }).ToArray()
@@ -186,6 +188,22 @@ public static class CombatEngine
                 s.Vx *= 0.5;
                 s.Vy *= 0.5;
             }
+        }
+
+        // 2b. Carrier strike-craft launching (max 2 active wings per carrier).
+        foreach (var carrier in world.Ships.ToArray())
+        {
+            if (!carrier.Alive || carrier.Retreated || carrier.Hull.Role != "carrier") continue;
+            if (carrier.FighterWingCooldown > 0) { carrier.FighterWingCooldown--; continue; }
+            int activeWings = world.Ships.Count(s => s.CarrierParentId == carrier.Id && s.Alive && !s.Retreated);
+            if (activeWings >= 2) continue;
+            if (!world.Ships.Any(s => s.Team != carrier.Team && s.Alive && !s.Retreated)) continue;
+            double flankX = carrier.X - Math.Sin(carrier.Angle) * 40.0;
+            double flankY = carrier.Y + Math.Cos(carrier.Angle) * 40.0;
+            var wing = SpawnShip(world, $"{carrier.Name} Wing-{activeWings + 1}", carrier.Team, "interceptor",
+                flankX, flankY, carrier.Angle, FleetOrder.Intercept, carrierParentId: carrier.Id);
+            carrier.FighterWingCooldown = 180;
+            world.Events.Add(new CombatEvent(world.Tick, "carrier_launch", $"{carrier.Name} launched {wing.Name}."));
         }
 
         // 3. Advance projectiles & resolve collisions
@@ -574,8 +592,14 @@ public static class CombatEngine
             s.Vy *= 0.90;
         }
 
-        var nearestEnemy = FindNearestEnemy(world, s);
-        FireTurrets(world, s, nearestEnemy, manualPrimaryFire: inp.Fire);
+        CombatShip? target = null;
+        if (s.LockedTargetId is int lid)
+        {
+            var locked = world.Ships.FirstOrDefault(x => x.Id == lid && x.Alive && !x.Retreated && x.Team != s.Team);
+            if (locked != null) target = locked;
+        }
+        target ??= FindNearestEnemy(world, s);
+        FireTurrets(world, s, target, manualPrimaryFire: inp.Fire, autofire: inp.Autofire);
     }
 
     static void StepAiShip(CombatWorld world, CombatShip s)
@@ -694,7 +718,7 @@ public static class CombatEngine
         FireTurrets(world, s, enemy, manualPrimaryFire: null);
     }
 
-    static void FireTurrets(CombatWorld world, CombatShip s, CombatShip? enemy, bool? manualPrimaryFire)
+    static void FireTurrets(CombatWorld world, CombatShip s, CombatShip? enemy, bool? manualPrimaryFire, bool autofire = false)
     {
         if (s.Venting || s.IsOverloaded || (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak))
         {
@@ -779,10 +803,14 @@ public static class CombatEngine
             if (turret.Cooldown > 0 || s.IsOverloaded) continue;
 
             bool shouldFire = manualPrimaryFire.HasValue
-                ? (manualPrimaryFire.Value && hp.WeaponKind != "pd")
+                ? manualPrimaryFire.Value && hp.WeaponKind != "pd"
                 : (enemy != null
                    && Dist(wx, wy, enemy.X, enemy.Y) <= hp.Range
                    && Math.Abs(WrapAngle(targetAngle - clamped)) <= 0.22);
+            if (manualPrimaryFire.HasValue && !manualPrimaryFire.Value && autofire && hp.WeaponKind != "pd")
+                shouldFire = enemy != null
+                    && Dist(wx, wy, enemy.X, enemy.Y) <= hp.Range
+                    && Math.Abs(WrapAngle(targetAngle - clamped)) <= 0.22;
 
             if (!shouldFire) continue;
 

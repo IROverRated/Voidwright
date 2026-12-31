@@ -1062,6 +1062,44 @@ Test("Visual Slice 46 BastionCarrier resolves in HullCatalog and spawns cleanly"
     Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==560 && ship.Armor==300 && ship.FrontShield+ship.RearShield==360,"BastionCarrier spawns cleanly");
 });
 
+Test("Phase 3 LockedTargetId directs player turrets to locked enemy instead of nearest",()=>{
+    var w=new CombatWorld{ ScenarioName="lock", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var player=CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    var near=CombatEngine.SpawnShip(w,"Near",1,"interceptor",150,0,Math.PI,FleetOrder.Hold);
+    var far=CombatEngine.SpawnShip(w,"Far",1,"patrol_frigate",300,0,Math.PI,FleetOrder.Hold);
+    player.LockedTargetId=far.Id;
+    for(int i=0;i<25;i++) CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true));
+    Assert(near.FrontShield==near.Hull.MaxShield*0.5,"Nearest enemy untouched when locked target is farther");
+    Assert(far.FrontShield<far.Hull.MaxShield*0.5 || far.HullHp<far.Hull.MaxHull,"Locked enemy took fire");
+});
+
+Test("Phase 3 Autofire fires non-PD turrets in range/arc without Fire; Autofire:false does not",()=>{
+    CombatWorld Mk(){ var w=new CombatWorld{ ScenarioName="autofire", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+        CombatEngine.SpawnShip(w,"Enemy",1,"interceptor",200,0,Math.PI,FleetOrder.Hold); return w; }
+    var on=Mk(); CombatEngine.Step(on,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Autofire:true));
+    Assert(on.Projectiles.Any(p=>p.SourceShipId==on.Ships[0].Id),"Autofire:true fires without Fire");
+    var off=Mk(); CombatEngine.Step(off,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Autofire:false));
+    Assert(!off.Projectiles.Any(p=>p.SourceShipId==off.Ships[0].Id),"Autofire:false + Fire:false fires nothing");
+});
+
+Test("Phase 3 BastionCarrier launches up to 2 interceptors with CarrierParentId and cooldown",()=>{
+    var w=new CombatWorld{ ScenarioName="carrier", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var carrier=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold);
+    CombatEngine.SpawnShip(w,"Raider",1,"raider_corvette",300,0,Math.PI,FleetOrder.Hold);
+    CombatEngine.Step(w);
+    var wings=w.Ships.Where(s=>s.CarrierParentId==carrier.Id).ToList();
+    Assert(wings.Count==1 && wings[0].Hull.Id=="interceptor" && wings[0].Name=="Bastion Wing-1" && wings[0].Order==FleetOrder.Intercept,"First wing launched");
+    Assert(carrier.FighterWingCooldown==180,"Cooldown set to 180 after launch");
+    Assert(w.Events.Any(e=>e.Kind=="carrier_launch"),"carrier_launch event logged");
+    CombatEngine.Step(w);
+    Assert(w.Ships.Count(s=>s.CarrierParentId==carrier.Id)==1,"Cooldown blocks second launch");
+    carrier.FighterWingCooldown=0; CombatEngine.Step(w);
+    Assert(w.Ships.Count(s=>s.CarrierParentId==carrier.Id)==2,"Second wing after cooldown reset");
+    carrier.FighterWingCooldown=0; CombatEngine.Step(w);
+    Assert(w.Ships.Count(s=>s.CarrierParentId==carrier.Id)==2,"Max 2 active wings enforced");
+});
+
 Test("Slice 15 BurnDrive boosts thrust and FortressShield halves hard flux from shield hits",()=>{
     CombatWorld Mk(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,isPlayer:true); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"BurnDrive activates"); CombatEngine.Step(w,new PlayerFlightInput(Thrust:true,Brake:false,TurnLeft:false,TurnRight:false,Fire:false)); return w; }
     var plain=Mk(false); var burned=Mk(true);

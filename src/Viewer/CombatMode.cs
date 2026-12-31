@@ -64,6 +64,40 @@ public partial class Atlas
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
 
+    void CycleTargetLock()
+    {
+        if (combatWorld == null) return;
+        var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        var hostiles = combatWorld.Ships
+            .Where(s => s.Team != player.Team && s.Alive && !s.Retreated)
+            .OrderBy(s => (s.X - player.X) * (s.X - player.X) + (s.Y - player.Y) * (s.Y - player.Y))
+            .ToList();
+        if (hostiles.Count == 0) return;
+        int idx = hostiles.FindIndex(s => s.Id == player.LockedTargetId);
+        var next = hostiles[(idx + 1) % hostiles.Count];
+        player.LockedTargetId = next.Id;
+        SpawnFloater(next.X, next.Y, $"LOCK: {next.Name}", cyan);
+    }
+
+    void LockTargetAtScreen(Vector2 screenPos)
+    {
+        if (combatWorld == null) return;
+        var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        CombatShip? best = null; float bestD = float.MaxValue;
+        foreach (var s in combatWorld.Ships)
+        {
+            if (s.Team == player.Team || !s.Alive || s.Retreated) continue;
+            float hitR = Math.Max(20f, (float)s.Hull.Radius * combatZoom + 10f);
+            float d = CombatToScreen(s.X, s.Y).DistanceTo(screenPos);
+            if (d <= hitR && d < bestD) { bestD = d; best = s; }
+        }
+        if (best == null) return;
+        player.LockedTargetId = best.Id;
+        SpawnFloater(best.X, best.Y, $"LOCK: {best.Name}", cyan);
+    }
+
     void SpawnFloater(double x, double y, string text, Color color)
     {
         if (fxFloaters.Count >= MaxFloaters) fxFloaters.RemoveAt(0);
@@ -284,11 +318,19 @@ public partial class Atlas
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
         if (player == null) return;
         CombatShip? target = null; double best = double.MaxValue;
-        foreach (var s in w.Ships)
+        if (player.LockedTargetId is int lid)
         {
-            if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
-            double d = Math.Sqrt((s.X - player.X) * (s.X - player.X) + (s.Y - player.Y) * (s.Y - player.Y));
-            if (d < best) { best = d; target = s; }
+            var lt = w.Ships.FirstOrDefault(s => s.Id == lid && s.Alive && !s.Retreated && s.Team != player.Team);
+            if (lt != null) { target = lt; best = Math.Sqrt((lt.X - player.X) * (lt.X - player.X) + (lt.Y - player.Y) * (lt.Y - player.Y)); }
+        }
+        if (target == null)
+        {
+            foreach (var s in w.Ships)
+            {
+                if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
+                double d = Math.Sqrt((s.X - player.X) * (s.X - player.X) + (s.Y - player.Y) * (s.Y - player.Y));
+                if (d < best) { best = d; target = s; }
+            }
         }
         if (target == null) return;
         var c = CombatToScreen(target.X, target.Y);
@@ -827,7 +869,7 @@ public partial class Atlas
         // Bottom hint strip: centered pill in the 32px strip below the
         // lifted HUD panels (panels now end at Size.Y - 32f), so it never
         // overlaps the Ship Status Console, hardpoint strip, or radar.
-        const string hint = "WASD fly  ·  E/Shift fire  ·  Tab switch ship  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause";
+        const string hint = "WASD fly  ·  E/Shift fire  ·  T target · G autofire  ·  Tab switch ship  ·  Wheel zoom  ·  Space pause";
         var hintFont = ThemeDB.FallbackFont;
         float hintW = hintFont.GetStringSize(hint, HorizontalAlignment.Left, -1, 12).X;
         float hintCenterX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;

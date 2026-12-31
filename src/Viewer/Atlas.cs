@@ -166,6 +166,7 @@ public partial class Atlas : Node2D
     bool combatShieldKeyPrev;
     bool combatSystemKeyPrev;
     bool _combatPaused; // Visual Slice 26: tactical pause freezes CombatEngine.Step only.
+    bool _combatAutofire = true;
 
     bool InCombat => campaign?.ActiveEncounter != null;
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
@@ -430,7 +431,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "intel" or "intel_factions" or "intel_market" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -448,7 +449,19 @@ public partial class Atlas : Node2D
                         if (campaign?.ActiveEncounter != null)
                         {
                             combatWorld = campaign.ActiveEncounter;
-                            for (int i = 0; i < 65; i++) CombatEngine.Step(combatWorld);
+                            var pl0 = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+                            var fireInp = new PlayerFlightInput(Thrust: false, Brake: false, TurnLeft: false, TurnRight: false, Fire: true, Autofire: true);
+                            for (int i = 0; i < 40; i++) CombatEngine.Step(combatWorld, pl0 != null ? fireInp : null);
+                            var pl = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+                            if (pl != null) combatCamPos = new Vector2((float)pl.X, (float)pl.Y);
+                        }
+                        break;
+                    case "combat_aar":
+                        ToggleEncounter();
+                        if (campaign?.ActiveEncounter != null)
+                        {
+                            combatWorld = campaign.ActiveEncounter;
+                            for (int i = 0; i < 1500 && !CombatEngine.IsBattleOver(combatWorld); i++) CombatEngine.Step(combatWorld);
                             var pl = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
                             if (pl != null) combatCamPos = new Vector2((float)pl.X, (float)pl.Y);
                         }
@@ -1208,7 +1221,8 @@ public partial class Atlas : Node2D
                     Fire: Input.IsKeyPressed(Key.E) || Input.IsKeyPressed(Key.Shift),
                     Vent: Input.IsKeyPressed(Key.V),
                     ToggleShield: shieldKey && !combatShieldKeyPrev,
-                    ActivateSystem: systemKey && !combatSystemKeyPrev);
+                    ActivateSystem: systemKey && !combatSystemKeyPrev,
+                    Autofire: _combatAutofire);
                 combatShieldKeyPrev = shieldKey;
                 combatSystemKeyPrev = systemKey;
                 combatAccum += delta;
@@ -1643,6 +1657,15 @@ public partial class Atlas : Node2D
         if (InCombat)
         {
             if (e is InputEventKey tk && tk.Pressed && !tk.Echo && tk.Keycode == Key.Tab) { CycleCombatShip(); QueueRedraw(); return; }
+            if (e is InputEventKey lk && lk.Pressed && !lk.Echo && lk.Keycode == Key.T) { CycleTargetLock(); QueueRedraw(); return; }
+            if (e is InputEventKey gk && gk.Pressed && !gk.Echo && gk.Keycode == Key.G)
+            {
+                _combatAutofire = !_combatAutofire;
+                var pl = combatWorld?.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+                if (pl != null) SpawnFloater(pl.X, pl.Y, _combatAutofire ? "AUTOFIRE ON" : "AUTOFIRE OFF", _combatAutofire ? emerald : amber);
+                QueueRedraw(); return;
+            }
+            if (e is InputEventMouseButton lb && lb.Pressed && lb.ButtonIndex == MouseButton.Left) { LockTargetAtScreen(lb.Position); QueueRedraw(); return; }
             if (e is InputEventKey fk && fk.Pressed && !fk.Echo)
             {
                 FleetOrder? order = fk.Keycode switch
