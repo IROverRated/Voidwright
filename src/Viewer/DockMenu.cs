@@ -828,22 +828,25 @@ public sealed partial class DockMenu : PanelContainer
             commCell.AddThemeConstantOverride("separation", 4);
             commCell.CustomMinimumSize = new Vector2(128, 0);
             SpriteBank.AddCommodityIcon(commCell, c, 20);
-            var commText = new VBoxContainer();
-            commText.AddThemeConstantOverride("separation", 0);
-            commText.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            var nameBox = new VBoxContainer();
+            nameBox.AddThemeConstantOverride("separation", 0);
+            nameBox.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            nameBox.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             var nameLbl = MakeLabel(c.ToString(), Primary, 12);
-            nameLbl.ClipText = true;
-            commText.AddChild(nameLbl);
+            nameLbl.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            nameLbl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            nameBox.AddChild(nameLbl);
             // Phase 79: gold CONTRACT badge for the active contract's commodity.
             // PlayerShip has no ActiveContract; ActiveJob is the player's
             // active delivery contract (its Commodity is the contract good).
             if (p.ActiveJob != null && p.ActiveJob.Commodity == c)
             {
                 var badge = MakeLabel("CONTRACT", Gold, 10);
-                badge.ClipText = true;
-                commText.AddChild(badge);
+                badge.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                badge.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+                nameBox.AddChild(badge);
             }
-            commCell.AddChild(commText);
+            commCell.AddChild(nameBox);
             card.AddChild(commCell);
             // Stock (115)
             var stockCell = new HBoxContainer();

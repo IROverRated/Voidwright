@@ -36,6 +36,8 @@ public sealed partial class IntelMenu : PanelContainer
     bool _dirStationsOnly = false;
     bool _dirBookmarkedOnly = false;
     Commodity? _marketFilterCommodity = null;
+    // Phase 81: Chronicle category filter. 0 = All, 1 = Combat, 2 = Economy, 3 = Politics, 4 = Player.
+    int _eventFilter = 0;
 
     /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
     public Action<int>? OnFocusSystem { get; set; }
@@ -46,6 +48,9 @@ public sealed partial class IntelMenu : PanelContainer
     public IntelMenu()
     {
         Visible = false;
+        // Reset the Chronicle filter on each modal open; preserve it across
+        // Refresh() calls while the modal stays open.
+        VisibilityChanged += () => { if (Visible) _eventFilter = 0; };
         MouseFilter = Control.MouseFilterEnum.Stop;
         AddThemeStyleboxOverride("panel", UiTheme.MakeModalStyle());
         _root.AddThemeConstantOverride("separation", 8);
@@ -764,6 +769,8 @@ public sealed partial class IntelMenu : PanelContainer
         AddStat("PATROLS LOST / SALVAGE", $"{world.PatrolsLost} lost · {world.TotalSalvageUnitsRecovered} salv", Amber);
         _body.AddChild(banner);
 
+        BuildChronicle(world);
+
         AddSection("GALAXY EVENTS", Amber);
         var active = world.ActiveGalaxyEvents.Where(ev => ev.IsActiveAt(world.Tick)).ToList();
         if (active.Count == 0) AddNote("No active galaxy events.");
@@ -818,6 +825,74 @@ public sealed partial class IntelMenu : PanelContainer
         };
         piracyToggleBtn.Pressed += OnPiracyCycle;
         _body.AddChild(piracyToggleBtn);
+    }
+
+    static bool ContainsAny(string text, string[] keywords)
+    {
+        foreach (var kw in keywords)
+            if (text.Contains(kw, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>Phase 81: classify a Chronicle event into 1=Combat, 2=Economy,
+    /// 3=Politics, 4=Player (0 = unclassified) from Kind/Detail keywords.</summary>
+    static int EventCategory(SimEvent ev)
+    {
+        string text = ev.Kind + " " + ev.Detail;
+        if (ContainsAny(text, new[] { "raider", "combat", "battle", "bounty", "patrol", "destroyed", "ambush", "attack", "pirate" })) return 1;
+        if (ContainsAny(text, new[] { "trade", "shortage", "market", "price", "factory", "mine", "refinery", "freighter", "hauler", "station", "shipyard", "production" })) return 2;
+        if (ContainsAny(text, new[] { "war", "truce", "treaty", "diplomacy", "faction", "alliance", "embargo", "standing", "border" })) return 3;
+        if (ContainsAny(text, new[] { "player", "commission", "stipend", "promoted", "captain", "flagship" })) return 4;
+        return 0;
+    }
+
+    void BuildChronicle(EconomyWorld world)
+    {
+        AddSection("CHRONICLE", Amber);
+        var filtered = world.Events
+            .Where(ev => _eventFilter == 0 || EventCategory(ev) == _eventFilter)
+            .Reverse().Take(30).ToList();
+        var filterRow = new HBoxContainer();
+        filterRow.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(filterRow);
+        string[] filterLabels = { "[All]", "[Combat]", "[Economy]", "[Politics]", "[Player]" };
+        for (int i = 0; i < filterLabels.Length; i++)
+        {
+            int filter = i;
+            var pill = new Button { Text = filterLabels[i], CustomMinimumSize = new Vector2(0, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            pill.AddThemeFontSizeOverride("font_size", 11);
+            if (filter == _eventFilter)
+            {
+                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.22f), Cyan, 1, 4, 8, 4));
+                pill.AddThemeColorOverride("font_color", Colors.White);
+            }
+            else
+            {
+                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(0.08f, 0.14f, 0.24f, 0.92f), UiTheme.BorderSubtle, 1, 4, 8, 4));
+                pill.AddThemeColorOverride("font_color", Muted);
+            }
+            pill.Pressed += () => { _eventFilter = filter; Rebuild(); };
+            filterRow.AddChild(pill);
+        }
+        var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        filterRow.AddChild(spacer);
+        var countLbl = MakeLabel($"Showing {filtered.Count} of {world.Events.Count} events", Muted, 11);
+        countLbl.HorizontalAlignment = HorizontalAlignment.Right;
+        countLbl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        filterRow.AddChild(countLbl);
+        if (filtered.Count == 0)
+        {
+            AddNote("No events recorded in this category yet.");
+            return;
+        }
+        foreach (var ev in filtered)
+        {
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", 2);
+            card.AddChild(MakeLabel($"[t={ev.Tick}] {ev.Kind}", Cyan, 11));
+            card.AddChild(MakeLabel(ev.Detail, Primary, 12, autowrap: true));
+            AddCard(card);
+        }
     }
 
     Label MakePill(string text, Color color, int size = 11)
