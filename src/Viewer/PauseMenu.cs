@@ -99,6 +99,7 @@ public sealed partial class PauseMenu : PanelContainer
             "Z / Click Shield — Shield Focus",
             "R — Call QRF",
             "B — Battle Scorecard",
+            "N — Range Rings Overlay",
             "[ / ] — Combat Speed (0.5×–1.5×)",
             "Middle-Drag / C — Free Cam / Follow",
             "Tab — Switch Ship",

@@ -190,6 +190,7 @@ public partial class Atlas : Node2D
     Dictionary<int, string>? _lastSkirmishFittedWeapons;
     bool _combatAutofire = true;
     bool _combatScorecardOpen; // Phase 68: live [B] battle scorecard overlay.
+    bool _combatRangeOverlay; // Phase 78: toggleable [N] tactical range-ring overlay.
     float _combatSpeedScale = 1.0f; // Phase 30: 0.5x / 1.0x / 1.5x tactical speed.
 
     bool InCombat => campaign?.ActiveEncounter != null;
@@ -1131,7 +1132,7 @@ public partial class Atlas : Node2D
         }
         combatWorld = null;
         _activeEncounterIsSkirmish = false;
-        _combatScorecardOpen = false;
+        _combatScorecardOpen = false; _combatRangeOverlay = false;
         RefreshUi();
         QueueRedraw();
     }
@@ -1155,7 +1156,7 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
         _combatPaused = false;
-        _combatScorecardOpen = false;
+        _combatScorecardOpen = false; _combatRangeOverlay = false;
         _combatSpeedScale = 1.0f;
         RefreshUi();
         QueueRedraw();
@@ -1198,7 +1199,7 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
         _combatPaused = false;
-        _combatScorecardOpen = false;
+        _combatScorecardOpen = false; _combatRangeOverlay = false;
         _combatSpeedScale = 1.0f;
         var pl = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         combatCamPos = pl != null ? new Vector2((float)pl.X, (float)pl.Y) : new Vector2((float)combatWorld.Ships.Average(s => s.X), (float)combatWorld.Ships.Average(s => s.Y));
@@ -1225,7 +1226,7 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = false;
         _combatPaused = false;
-        _combatScorecardOpen = false;
+        _combatScorecardOpen = false; _combatRangeOverlay = false;
         _combatSpeedScale = 1.0f;
         combatCamPos = new Vector2((float)campaign.ActiveEncounter.Ships.Average(s => s.X), (float)campaign.ActiveEncounter.Ships.Average(s => s.Y));
         campaign.LastStatus = "Capital Fleet Skirmish started.";
@@ -1668,7 +1669,7 @@ public partial class Atlas : Node2D
                     // Phase 60: keep a finished skirmish encounter alive so
                     // the AAR [Rematch]/[Change Setup]/[Return] buttons can
                     // resolve it cleanly; campaign battles resolve as before.
-                    _combatScorecardOpen = false;
+                    _combatScorecardOpen = false; _combatRangeOverlay = false;
                     if (_activeEncounterIsSkirmish) { QueueRedraw(); }
                     else
                     {
@@ -2143,6 +2144,7 @@ public partial class Atlas : Node2D
             }
             if (e is InputEventKey rk && rk.Pressed && !rk.Echo && rk.Keycode == Key.R) { TryCallPlayerQrfFromHud(); return; }
             if (e is InputEventKey bk && bk.Pressed && !bk.Echo && bk.Keycode == Key.B) { _combatScorecardOpen = !_combatScorecardOpen; QueueRedraw(); return; }
+            if (e is InputEventKey nk && nk.Pressed && !nk.Echo && nk.Keycode == Key.N) { _combatRangeOverlay = !_combatRangeOverlay; QueueRedraw(); return; }
             if (e is InputEventKey fk2 && fk2.Pressed && !fk2.Echo && fk2.Keycode is Key.F1 or Key.F2 or Key.F3 or Key.F4)
             {
                 int idx = (int)(fk2.Keycode - Key.F1);

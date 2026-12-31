@@ -864,6 +864,53 @@ public partial class Atlas
         if (pdRange > 0 && pdRange < maxRange) DrawArc(c, (float)pdRange * combatZoom, 0, MathF.Tau, 48, new Color(amber, 0.10f), 1.2f, true);
     }
 
+    // Phase 78: toggleable [N] tactical weapon-range rings + target vector.
+    void DrawTacticalRangeOverlay(CombatWorld w)
+    {
+        if (!_combatRangeOverlay) return;
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null || player.Turrets.Length == 0) return;
+        var active = player.Turrets.Where(t => !t.HoldFire).ToList();
+        if (active.Count == 0) active = player.Turrets.ToList();
+        double EffectiveRange(TurretState t) => t.Def.Range * (t.Def.WeaponKind != "pd" && player.InstalledHullMods.Contains("targeting_core") ? 1.15 : 1.0);
+        var distinct = active.Select(EffectiveRange).Distinct().OrderByDescending(r => r).ToList();
+        if (distinct.Count == 0) return;
+        double primary = distinct[0];
+        double secondary = active.Where(t => t.Def.WeaponKind == "pd").Select(EffectiveRange).OrderByDescending(r => r).FirstOrDefault();
+        if (secondary <= 0 || Math.Abs(secondary - primary) <= 30.0) secondary = distinct.FirstOrDefault(r => Math.Abs(r - primary) > 30.0);
+        var c = CombatToScreen(player.X, player.Y);
+        var font = ThemeDB.FallbackFont;
+        if (secondary > 0 && Math.Abs(secondary - primary) > 30.0)
+            DrawArc(c, (float)secondary * combatZoom, 0, MathF.Tau, 64, new Color(amber, 0.16f), 1.2f, true);
+        DrawArc(c, (float)primary * combatZoom, 0, MathF.Tau, 64, new Color(cyan, 0.22f), 1.5f, true);
+        string label = $"{primary:0}u";
+        float lw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 11).X;
+        DrawString(font, c + new Vector2(-lw / 2f, -(float)primary * combatZoom + 4f), label, fontSize: 11, modulate: new Color(cyan, 0.85f));
+        if (player.LockedTargetId is int lid)
+        {
+            var target = w.Ships.FirstOrDefault(s => s.Id == lid && s.Alive);
+            if (target != null)
+            {
+                var tc = CombatToScreen(target.X, target.Y);
+                double dist = Math.Sqrt((target.X - player.X) * (target.X - player.X) + (target.Y - player.Y) * (target.Y - player.Y));
+                bool inRange = dist <= primary;
+                Color vecCol = inRange ? emerald : coral;
+                Vector2 delta = tc - c;
+                float len = delta.Length();
+                if (len > 1f)
+                {
+                    Vector2 dir = delta / len;
+                    for (float d = 0f; d < len; d += 16f) DrawLine(c + dir * d, c + dir * Math.Min(d + 10f, len), new Color(vecCol, 0.55f), 1.2f, true);
+                }
+                string text = $"{dist:0}u · {(inRange ? "IN RANGE" : "OUT OF RANGE")}";
+                float tw = font.GetStringSize(text, HorizontalAlignment.Left, -1, 11).X;
+                var mid = (c + tc) / 2f + new Vector2(0f, -10f);
+                DrawRect(new Rect2(mid - new Vector2(6f, 13f), new Vector2(tw + 12f, 17f)), new Color(0.04f, 0.07f, 0.13f, 0.85f));
+                DrawString(font, mid + new Vector2(-tw / 2f, 1f), text, fontSize: 11, modulate: vecCol);
+            }
+        }
+    }
+
     // Phase 18: firing-arc cone preview for the hovered weapon slot.
     // Alt in Pilot zoom shows every non-PD turret arc lightly.
     void DrawHoveredWeaponArc(CombatWorld w)
@@ -1712,6 +1759,7 @@ public partial class Atlas
             else DrawCircle(pp, (float)p.Radius * (1f + t * 2.2f) * combatZoom, new Color(0.12f, 0.12f, 0.14f, (1f - t) * 0.35f));
         }
 
+        DrawTacticalRangeOverlay(w);
         DrawFloaters();
         DrawKillFeed();
         DrawOffscreenHostileIndicators(w);
@@ -1722,7 +1770,6 @@ public partial class Atlas
         DrawLockedThreatRing(w);
         DrawCallsignTags(w);
         DrawBattleHeader(w);
-        if (_combatScorecardOpen) DrawCombatScorecard(w);
         DrawTacticalPausePill();
         DrawBattleConcludedBanner(w);
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
@@ -1754,5 +1801,7 @@ public partial class Atlas
         DrawRect(hintRect, new Color(0.043f, 0.075f, 0.133f, 0.88f));
         DrawRect(hintRect, HudBorder, filled: false, width: 1f);
         DrawString(hintFont, new Vector2(hintCenterX - hintW / 2f, Size.Y - 10f), hint, fontSize: 12, modulate: dim);
+        // Phase 78: scorecard drawn LAST, over every other combat HUD overlay.
+        if (_combatScorecardOpen) DrawCombatScorecard(w);
     }
 }
