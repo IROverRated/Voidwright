@@ -691,7 +691,8 @@ public partial class Atlas
         double maxRange = 0, pdRange = 0;
         foreach (var t in player.Turrets)
         {
-            maxRange = Math.Max(maxRange, t.Def.Range);
+            double effectiveRange = t.Def.Range * (t.Def.WeaponKind != "pd" && player.InstalledHullMods.Contains("targeting_core") ? 1.15 : 1.0);
+            maxRange = Math.Max(maxRange, effectiveRange);
             if (t.Def.WeaponKind == "pd" && (pdRange == 0 || t.Def.Range < pdRange)) pdRange = t.Def.Range;
         }
         if (pdRange == 0) foreach (var t in player.Turrets) pdRange = pdRange == 0 ? t.Def.Range : Math.Min(pdRange, t.Def.Range);

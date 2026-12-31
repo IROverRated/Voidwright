@@ -12,7 +12,9 @@ public static class HullModCatalog
         new("heavy_armor", "Heavy Armor", 4, 2, 0, 250, "+35% starting Armor, -10% thrust"),
         new("flux_distributor", "Flux Distributor", 2, 0, 3, 300, "+20% flux dissipation"),
         new("auxiliary_thrusters", "Auxiliary Thrusters", 2, 2, 0, 200, "+20% thrust and turn rate"),
-        new("expanded_cargo_holds", "Expanded Cargo Holds", 3, 2, 0, 200, "+10 CargoCapacity")
+        new("expanded_cargo_holds", "Expanded Cargo Holds", 3, 2, 0, 200, "+10 CargoCapacity"),
+        new("targeting_core", "Advanced Targeting Core", 2, 1, 3, 350, "+15% weapon range on all non-PD hardpoints"),
+        new("missile_racks", "Expanded Missile Racks", 3, 2, 2, 380, "+1 extra missile per salvo on Missile hardpoints")
     ];
     public static HullModSpec? TryGet(string? id) => All.FirstOrDefault(m => m.Id == id);
 }

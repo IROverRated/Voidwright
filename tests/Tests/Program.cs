@@ -3486,4 +3486,25 @@ Test("Phase 35 SpawnPlayerEscorts assigns slots/formation and Escort AI steers t
     double after=Math.Sqrt((escort.X-slot.OffsetX)*(escort.X-slot.OffsetX)+(escort.Y-slot.OffsetY)*(escort.Y-slot.OffsetY));
     Assert(after<before, $"escort steers toward formation slot: before={before:0.0} after={after:0.0}");
 });
+Test("Phase 36 targeting_core extends non-PD range by 15%",()=>{
+    var tc=HullModCatalog.TryGet("targeting_core"); Assert(tc!=null && tc.Name=="Advanced Targeting Core" && tc.MetalCost==2 && tc.HullPartsCost==1 && tc.ElectronicsCost==3 && tc.CreditCost==350 && tc.Summary=="+15% weapon range on all non-PD hardpoints","targeting_core catalog entry");
+    double baseRange=HullCatalog.PatrolFrigate.Hardpoints.Max(h=>h.WeaponKind!="pd"?h.Range:0);
+    Assert(baseRange==460,"patrol_frigate max non-PD range is 460");
+    CombatWorld Make(string? mod){ var w=new CombatWorld{ScenarioName="targeting",Mode=CombatMode.Arena,Seed=7,RngState=7}; var s=CombatEngine.SpawnShip(w,"Shooter",0,"patrol_frigate",0,0,0,FleetOrder.Hold); if(mod!=null) CombatEngine.ApplyHullModsToShip(s,new[]{mod}); CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",1.10*baseRange,0,Math.PI,FleetOrder.Hold); return w; }
+    var plain=Make(null); for(int i=0;i<10;i++) CombatEngine.Step(plain);
+    Assert(plain.ShotsFired==0,$"without targeting_core, target at 1.10x range should not be engaged, got {plain.ShotsFired} shots");
+    var boosted=Make("targeting_core"); for(int i=0;i<10;i++) CombatEngine.Step(boosted);
+    Assert(boosted.ShotsFired>0,$"with targeting_core, target at 1.10x range should be engaged, got {boosted.ShotsFired} shots");
+});
+Test("Phase 36 missile_racks adds +1 missile per salvo",()=>{
+    var mr=HullModCatalog.TryGet("missile_racks"); Assert(mr!=null && mr.Name=="Expanded Missile Racks" && mr.MetalCost==3 && mr.HullPartsCost==2 && mr.ElectronicsCost==2 && mr.CreditCost==380 && mr.Summary=="+1 extra missile per salvo on Missile hardpoints","missile_racks catalog entry");
+    var salvo=HullCatalog.RaiderCorvette.Hardpoints.First(h=>h.WeaponKind=="missile"); Assert(salvo.Archetype==WeaponArchetype.MissileSalvo && salvo.BurstCount==2,"raider salvo hardpoint is MissileSalvo BurstCount 2");
+    CombatWorld Make(string? mod){ var w=new CombatWorld{ScenarioName="missile-racks",Mode=CombatMode.Arena,Seed=7,RngState=7}; var s=CombatEngine.SpawnShip(w,"Shooter",0,"raider_corvette",0,0,0,FleetOrder.Hold); if(mod!=null) CombatEngine.ApplyHullModsToShip(s,new[]{mod}); CombatEngine.SpawnShip(w,"Target",1,"interceptor",200,0,Math.PI,FleetOrder.Hold); return w; }
+    var plain=Make(null); CombatEngine.Step(plain);
+    var plainTurret=plain.Ships[0].Turrets.First(t=>t.Def.WeaponKind=="missile");
+    Assert(plain.Projectiles.Count(p=>p.Kind=="missile")==1 && plainTurret.BurstRemaining==1,$"without missile_racks, salvo fires 1 missile with 1 burst remaining, got {plain.Projectiles.Count(p=>p.Kind=="missile")} missiles / BurstRemaining {plainTurret.BurstRemaining}");
+    var boosted=Make("missile_racks"); CombatEngine.Step(boosted);
+    var boostedTurret=boosted.Ships[0].Turrets.First(t=>t.Def.WeaponKind=="missile");
+    Assert(boosted.Projectiles.Count(p=>p.Kind=="missile")==1 && boostedTurret.BurstRemaining==2,$"with missile_racks, salvo fires 1 missile with 2 burst remaining (+1), got {boosted.Projectiles.Count(p=>p.Kind=="missile")} missiles / BurstRemaining {boostedTurret.BurstRemaining}");
+});
 Console.WriteLine($"{passed} tests passed");

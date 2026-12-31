@@ -707,10 +707,14 @@ public sealed partial class FleetMenu : PanelContainer
             var (dmgLabel, dmgColor) = DamageBadge(hp.DamageType);
             top.AddChild(MakePill(dmgLabel, dmgColor));
             row.AddChild(top);
-            string stats = $"DMG {hp.Damage:0}×{hp.BurstCount} · RNG {hp.Range:0}u · CD {hp.CooldownTicks / 30.0:0.0}s · FLUX {hp.Damage * 0.55:0}";
+            bool hasTargetingCore = isFlagship && p.InstalledHullMods.Contains("targeting_core") && hp.WeaponKind != "pd";
+            bool hasMissileRacks = isFlagship && p.InstalledHullMods.Contains("missile_racks") && hp.WeaponKind == "missile";
+            double displayRange = hasTargetingCore ? hp.Range * 1.15 : hp.Range;
+            int displayBurst = hasMissileRacks ? hp.BurstCount + 1 : hp.BurstCount;
+            string stats = $"DMG {hp.Damage:0}×{displayBurst}" + (hasMissileRacks ? " (+1)" : "") + $" · RNG {displayRange:0}u" + (hasTargetingCore ? " (+15%)" : "") + $" · CD {hp.CooldownTicks / 30.0:0.0}s · FLUX {hp.Damage * 0.55:0}";
             if (hp.SplashRadius > 0) stats += $" · SPLASH {hp.SplashRadius:0}u";
             if (hp.BeamDurationTicks > 0) stats += " · BEAM";
-            row.AddChild(MakeLabel(stats, Muted, 11));
+            row.AddChild(MakeLabel(stats, hasTargetingCore || hasMissileRacks ? Emerald : Muted, 11));
             weapons.AddChild(row);
         }
         AddCardTo(right, weapons);

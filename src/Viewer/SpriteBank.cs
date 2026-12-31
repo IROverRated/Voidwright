@@ -62,6 +62,8 @@ public static class SpriteBank
         "flux_distributor" => "mod_flux_distributor",
         "auxiliary_thrusters" => "mod_auxiliary_thrusters",
         "expanded_cargo_holds" => "mod_expanded_cargo_holds",
+        "targeting_core" => "mod_flux_distributor",
+        "missile_racks" => "mod_expanded_cargo_holds",
         _ => $"mod_{modId}",
     };
 

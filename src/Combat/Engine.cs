@@ -75,6 +75,8 @@ public static class CombatEngine
     }
 
     static bool HasHullMod(CombatShip s, string id) => s.InstalledHullMods.Contains(id);
+    static double EffectiveHardpointRange(CombatShip s, HardpointDef hp) => hp.Range * (hp.WeaponKind != "pd" && HasHullMod(s, "targeting_core") ? 1.15 : 1.0);
+    static int EffectiveBurstCount(CombatShip s, HardpointDef hp) => hp.BurstCount + (hp.WeaponKind == "missile" && HasHullMod(s, "missile_racks") ? 1 : 0);
     static double ThrustMultiplier(CombatShip s) => (HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0) * (HasHullMod(s, "heavy_armor") ? 0.90 : 1.0);
     static double TurnMultiplier(CombatShip s) => HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0;
 
@@ -948,7 +950,7 @@ public static class CombatEngine
                     double ba = LeadAngle(wx, wy, enemy.X, enemy.Y, enemy.Vx, enemy.Vy, hp.ProjectileSpeed);
                     double bc = ClampToTraverse(s.Angle + hp.NeutralAngle, ba, hp.TraverseLimitRad);
                     turret.AimAngle = bc;
-                    if (Dist(wx, wy, enemy.X, enemy.Y) <= hp.Range)
+                    if (Dist(wx, wy, enemy.X, enemy.Y) <= EffectiveHardpointRange(s, hp))
                     {
                         FireProjectile(world, s, hp, wx, wy, bc, enemy);
                         turret.BurstRemaining--;
@@ -973,11 +975,11 @@ public static class CombatEngine
             bool shouldFire = manualPrimaryFire.HasValue
                 ? manualPrimaryFire.Value && hp.WeaponKind != "pd"
                 : (enemy != null
-                   && Dist(wx, wy, enemy.X, enemy.Y) <= hp.Range
+                   && Dist(wx, wy, enemy.X, enemy.Y) <= EffectiveHardpointRange(s, hp)
                    && Math.Abs(WrapAngle(targetAngle - clamped)) <= 0.22);
             if (manualPrimaryFire.HasValue && !manualPrimaryFire.Value && autofire && hp.WeaponKind != "pd")
                 shouldFire = enemy != null
-                    && Dist(wx, wy, enemy.X, enemy.Y) <= hp.Range
+                    && Dist(wx, wy, enemy.X, enemy.Y) <= EffectiveHardpointRange(s, hp)
                     && Math.Abs(WrapAngle(targetAngle - clamped)) <= 0.22;
 
             if (!shouldFire) continue;
@@ -992,9 +994,10 @@ public static class CombatEngine
             }
 
             FireProjectile(world, s, hp, wx, wy, clamped, enemy);
-            if (hp.BurstCount > 1)
+            int burstCount = EffectiveBurstCount(s, hp);
+            if (burstCount > 1)
             {
-                turret.BurstRemaining = hp.BurstCount - 1;
+                turret.BurstRemaining = burstCount - 1;
                 turret.BurstTimer = hp.BurstIntervalTicks;
             }
         }
@@ -1005,7 +1008,7 @@ public static class CombatEngine
         double angle = clamped + (world.NextRand() - 0.5) * hp.SpreadRad;
         bool isMissile = hp.WeaponKind == "missile";
         double speed = isMissile ? 0.45 * hp.ProjectileSpeed : hp.ProjectileSpeed;
-        int lifeTicks = Math.Max(8, (int)Math.Ceiling((hp.Range / hp.ProjectileSpeed) / CombatWorld.Dt));
+        int lifeTicks = Math.Max(8, (int)Math.Ceiling((EffectiveHardpointRange(s, hp) / hp.ProjectileSpeed) / CombatWorld.Dt));
         world.Projectiles.Add(new Projectile
         {
             Id = world.NextProjectileId++,
@@ -1031,9 +1034,10 @@ public static class CombatEngine
     static void FireBeam(CombatWorld world, CombatShip s, HardpointDef hp, double wx, double wy, double clamped, int turretIndex)
     {
         double dx = Math.Cos(clamped), dy = Math.Sin(clamped);
+        double maxRange = EffectiveHardpointRange(s, hp);
         CombatShip? best = null;
-        double bestT = hp.Range;
-        double hitX = wx + dx * hp.Range, hitY = wy + dy * hp.Range;
+        double bestT = maxRange;
+        double hitX = wx + dx * maxRange, hitY = wy + dy * maxRange;
         // Nearest asteroid along the ray blocks the beam before any ship.
         double obsBestT = double.PositiveInfinity;
         foreach (var obs in world.Obstacles)
@@ -1047,7 +1051,7 @@ public static class CombatEngine
             if (t < 0 || t >= obsBestT) continue;
             obsBestT = t;
         }
-        bool obsBlocked = obsBestT <= hp.Range;
+        bool obsBlocked = obsBestT <= maxRange;
         foreach (var other in world.Ships)
         {
             if (!other.Alive || other.Retreated || other.Team == s.Team) continue;
@@ -1399,7 +1403,7 @@ public static class CombatEngine
     static double EffectiveWeaponRange(CombatShip s)
     {
         double max = 0;
-        foreach (var t in s.Turrets) max = Math.Max(max, t.Def.Range);
+        foreach (var t in s.Turrets) max = Math.Max(max, EffectiveHardpointRange(s, t.Def));
         return max > 0 ? max : 280;
     }
 
