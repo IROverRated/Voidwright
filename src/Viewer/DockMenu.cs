@@ -33,6 +33,7 @@ public sealed partial class DockMenu : PanelContainer
     readonly Button[] _tabButtons = new Button[8];
 
     public Action<int>? OnFlyToStation { get; set; }
+    public Action<int>? OnPlotRouteSystem { get; set; }
 
     EconomyWorld? _world;
     int _activeTab;
@@ -727,6 +728,8 @@ public sealed partial class DockMenu : PanelContainer
         top.AddChild(spacer);
         top.AddChild(MakeLabel($"{world.GetFirm(p.FirmId).Credits:N0} cr", Gold, 13));
 
+        BuildBestExportBanner(world, station);
+
         // Aligned header
         var header = new HBoxContainer();
         header.AddThemeConstantOverride("separation", 6);
@@ -827,6 +830,57 @@ public sealed partial class DockMenu : PanelContainer
         }
         if (!any) AddNote("No commodities are traded at this station.");
         BuildCargoHoldCard(world, station);
+    }
+
+    /// <summary>Phase 56: single most profitable local export from this
+    /// station, rendered as a 1-row emerald banner above the commodity
+    /// table. Hidden when no destination beats the local buy price.</summary>
+    void BuildBestExportBanner(EconomyWorld world, Station station)
+    {
+        Commodity bestCommodity = default;
+        Station? bestDest = null;
+        int bestBuyPrice = 0;
+        int bestSellPrice = 0;
+        int bestProfit = 0;
+        foreach (var c in CommodityCatalog.All)
+        {
+            if (station.GetStock(c) <= 0) continue;
+            int buyPrice = PlayerActions.GetStationSellPrice(station, c);
+            foreach (var dest in world.Stations)
+            {
+                if (dest.Id == station.Id || dest.GetCapacity(c) <= 0) continue;
+                int sellPrice = PlayerActions.GetStationBuyPrice(dest, c);
+                int profit = sellPrice - buyPrice;
+                if (profit > bestProfit)
+                {
+                    bestProfit = profit;
+                    bestCommodity = c;
+                    bestDest = dest;
+                    bestBuyPrice = buyPrice;
+                    bestSellPrice = sellPrice;
+                }
+            }
+        }
+        if (bestProfit <= 0 || bestDest == null) return;
+        var banner = new PanelContainer();
+        banner.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(Emerald.R, Emerald.G, Emerald.B, 0.12f), Emerald, 1, 5, 10, 6));
+        _body.AddChild(banner);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 6);
+        banner.AddChild(row);
+        SpriteBank.AddCommodityIcon(row, bestCommodity, 18);
+        var heading = MakeLabel("BEST EXPORT:", Emerald, 12);
+        heading.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        row.AddChild(heading);
+        var detail = MakeLabel($"Buy {bestCommodity} ({bestBuyPrice} cr) \u2192 Sell at {bestDest.Name} ({SystemName(world, bestDest.SystemId)}) for {bestSellPrice} cr (+{bestProfit} cr/u)", Primary, 12);
+        detail.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        detail.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        row.AddChild(detail);
+        var plot = new Button { Text = "[Plot Route]", CustomMinimumSize = new Vector2(88, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        UiTheme.StyleAccentButton(plot, Mint);
+        int destSystemId = bestDest.SystemId;
+        plot.Pressed += () => { Visible = false; OnPlotRouteSystem?.Invoke(destSystemId); };
+        row.AddChild(plot);
     }
 
     /// <summary>Phase 38: quick-sell strip for the player's cargo hold,

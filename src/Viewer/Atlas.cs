@@ -428,6 +428,7 @@ public partial class Atlas : Node2D
             RefreshUi();
             QueueRedraw();
         };
+        dockMenu.OnPlotRouteSystem = EngageAutopilotToSystem;
         dockMenu.Layout(Size);
         AddChild(dockMenu);
         skirmishMenu = new SkirmishMenu();
