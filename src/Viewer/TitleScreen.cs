@@ -26,6 +26,49 @@ public sealed partial class TitleScreen : Control
 
     void OnResize() => Layout(GetViewportRect().Size);
 
+    /// <summary>Procedural starfield + nebula glow drawn behind the
+    /// vignette and card, plus subtle cyan corner brackets framing the
+    /// viewport. Deterministic hash-based, so it is stable per size.</summary>
+    public override void _Draw()
+    {
+        if (Size.X <= 0f || Size.Y <= 0f) return;
+        // Nebula glows (indigo / teal / rose), soft concentric falloff.
+        var glows = new[]
+        {
+            (new Vector2(Size.X * 0.18f, Size.Y * 0.22f), 300f, new Color(0.23f, 0.20f, 0.55f)),
+            (new Vector2(Size.X * 0.85f, Size.Y * 0.30f), 260f, new Color(0.15f, 0.45f, 0.45f)),
+            (new Vector2(Size.X * 0.70f, Size.Y * 0.85f), 280f, new Color(0.55f, 0.25f, 0.35f)),
+        };
+        foreach (var (pos, radius, tint) in glows)
+        {
+            DrawCircle(pos, radius, new Color(tint, 0.035f));
+            DrawCircle(pos, radius * 0.55f, new Color(tint, 0.05f));
+        }
+        // Deterministic starfield: 12px grid, hash-gated density.
+        for (int gx = 0; gx < (int)(Size.X / 12f) + 1; gx++)
+        for (int gy = 0; gy < (int)(Size.Y / 12f) + 1; gy++)
+        {
+            uint h = unchecked((uint)(gx * 374761393 + gy * 668265263 + 42));
+            h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+            if (h % 100u >= 34u) continue; // ~1/3 of cells hold a star
+            float fx = ((h >> 8) & 0xFFu) / 255f * 12f;
+            float fy = ((h >> 16) & 0xFFu) / 255f * 12f;
+            float alpha = 0.25f + ((h >> 24) & 0xFFu) / 255f * 0.45f;
+            DrawCircle(new Vector2(gx * 12f + fx, gy * 12f + fy), 1.1f, new Color(0.85f, 0.88f, 0.95f, alpha));
+        }
+        // Cyan corner brackets, inset from the viewport edges.
+        const float inset = 18f, len = 36f, width = 2f;
+        var bracket = new Color(UiTheme.BorderAccent, 0.65f);
+        DrawLine(new Vector2(inset, inset), new Vector2(inset + len, inset), bracket, width, true);
+        DrawLine(new Vector2(inset, inset), new Vector2(inset, inset + len), bracket, width, true);
+        DrawLine(new Vector2(Size.X - inset - len, inset), new Vector2(Size.X - inset, inset), bracket, width, true);
+        DrawLine(new Vector2(Size.X - inset, inset), new Vector2(Size.X - inset, inset + len), bracket, width, true);
+        DrawLine(new Vector2(inset, Size.Y - inset - len), new Vector2(inset, Size.Y - inset), bracket, width, true);
+        DrawLine(new Vector2(inset, Size.Y - inset), new Vector2(inset + len, Size.Y - inset), bracket, width, true);
+        DrawLine(new Vector2(Size.X - inset, Size.Y - inset - len), new Vector2(Size.X - inset, Size.Y - inset), bracket, width, true);
+        DrawLine(new Vector2(Size.X - inset - len, Size.Y - inset), new Vector2(Size.X - inset, Size.Y - inset), bracket, width, true);
+    }
+
     /// <summary>Fill the whole viewport. The parent (<see cref="Atlas"/>) is
     /// a Node2D, not a Control, so FullRect anchors do nothing — size and
     /// position must be set explicitly, and the CenterContainer must be
@@ -34,6 +77,7 @@ public sealed partial class TitleScreen : Control
     {
         Position = Vector2.Zero;
         Size = viewSize;
+        QueueRedraw();
         if (vignette != null)
         {
             vignette.Position = Vector2.Zero;
@@ -54,7 +98,7 @@ public sealed partial class TitleScreen : Control
 
         vignette = new ColorRect
         {
-            Color = new Color(0.02f, 0.04f, 0.08f, 0.72f),
+            Color = new Color(0.02f, 0.04f, 0.08f, 0.55f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         AddChild(vignette);
@@ -82,6 +126,8 @@ public sealed partial class TitleScreen : Control
         };
         title.AddThemeFontSizeOverride("font_size", 32);
         title.AddThemeColorOverride("font_color", UiTheme.TextPrimary);
+        var accent = new ColorRect { Color = UiTheme.BorderAccent, CustomMinimumSize = new Vector2(0, 2) };
+        root.AddChild(accent);
         root.AddChild(title);
 
         var tagline = new Label
@@ -143,7 +189,7 @@ public sealed partial class TitleScreen : Control
 
         var footer = new Label
         {
-            Text = "Voidwright · Prototype v0.4",
+            Text = "Voidwright · Tactical Space Sim",
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         footer.AddThemeFontSizeOverride("font_size", 10);

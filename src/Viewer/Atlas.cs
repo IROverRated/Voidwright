@@ -151,6 +151,7 @@ public partial class Atlas : Node2D
     Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdFittingsBtn, cmdCargoBtn, cmdStationBtn, cmdMenuBtn;
     LineEdit? nuSeedEdit;
     OptionButton? nuSizeOpt, nuShapeOpt, nuPresetOpt;
+    Label? nuBriefLine1, nuBriefLine2;
     bool NewUniverseOpen => newUniverseBackdrop != null && newUniverseBackdrop.Visible;
     readonly OptionButton speedOpt = new();
     readonly Label layerLabel = new(), dossierLabel = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart },
@@ -465,7 +466,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "system" or "pause" or "galaxy_hover")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "system" or "pause" or "galaxy_hover" or "new_universe")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -544,6 +545,7 @@ public partial class Atlas : Node2D
                             PlayerActions.Undock(campaign.World.Economy);
                         ZoomToShip(); RefreshUi(); break;
                     case "skirmish": if (skirmishMenu != null) { skirmishMenu.Layout(Size); skirmishMenu.Visible = true; } break;
+                    case "new_universe": OpenNewUniverseModal(); break;
                     case "pause": TogglePauseMenu(); RefreshUi(); break;
                     case "galaxy_hover": SetupGalaxyHoverCapture(); break;
                 }
@@ -661,7 +663,7 @@ public partial class Atlas : Node2D
     {
         var row = new HBoxContainer();
         parent.AddChild(row);
-        row.AddChild(new Label { Text = name, CustomMinimumSize = new(82, 0) });
+        row.AddChild(new Label { Text = name, CustomMinimumSize = new(118, 0) });
         control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         control.CustomMinimumSize = new(0, 22);
         row.AddChild(control);
@@ -715,8 +717,8 @@ public partial class Atlas : Node2D
 
         newUniverseCard = new Panel
         {
-            Size = new Vector2(360, 290),
-            Position = (Size - new Vector2(360, 290)) * 0.5f,
+            Size = new Vector2(460, 478),
+            Position = (Size - new Vector2(460, 478)) * 0.5f,
             Theme = theme
         };
         newUniverseCard.AddThemeStyleboxOverride("panel", UiTheme.MakeModalStyle());
@@ -724,29 +726,32 @@ public partial class Atlas : Node2D
 
         var pad = new VBoxContainer
         {
-            Position = new Vector2(18, 16),
-            Size = new Vector2(324, 258)
+            Position = new Vector2(20, 18),
+            Size = new Vector2(420, 442)
         };
-        pad.AddThemeConstantOverride("separation", 8);
+        pad.AddThemeConstantOverride("separation", 9);
         newUniverseCard.AddChild(pad);
 
-        AddTitle(pad, "NEW UNIVERSE", 18, pale);
-        var sub = new Label { Text = "Configure galaxy scale, shape, and seed for a fresh campaign.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        var header = new Label { Text = "NEW UNIVERSE GENERATOR" };
+        header.AddThemeFontSizeOverride("font_size", 18);
+        header.AddThemeColorOverride("font_color", cyan);
+        pad.AddChild(header);
+        var accent = new ColorRect { Color = cyan, CustomMinimumSize = new(0, 2) };
+        pad.AddChild(accent);
+        var sub = new Label { Text = "Configure procedural star sector and living economy", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        sub.AddThemeFontSizeOverride("font_size", 11);
         sub.AddThemeColorOverride("font_color", dim);
         pad.AddChild(sub);
 
-        nuPresetOpt = new OptionButton();
-        nuPresetOpt.AddItem("Custom");
-        foreach (var prName in Presets.Names) nuPresetOpt.AddItem(prName);
-        nuPresetOpt.Selected = 0;
-        nuPresetOpt.ItemSelected += idx =>
-        {
-            if (idx <= 0 || nuShapeOpt == null) return;
-            var pr = Presets.Create(Presets.Names[(int)idx - 1], 42);
-            int si = Array.IndexOf(UniverseShapes, pr.Shape);
-            if (si >= 0) nuShapeOpt.Selected = si;
-        };
-        AddField(pad, "Preset", nuPresetOpt);
+        // Seed first (with a [Random] roll), then size, shape, preset.
+        var seedRow = new HBoxContainer();
+        seedRow.AddThemeConstantOverride("separation", 6);
+        nuSeedEdit = new LineEdit { Text = "42", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var rndBtn = new Button { Text = "[Random]", CustomMinimumSize = new(84, 22) };
+        rndBtn.Pressed += () => { if (nuSeedEdit != null) nuSeedEdit.Text = Random.Shared.Next(1, 999999).ToString(); };
+        seedRow.AddChild(nuSeedEdit);
+        seedRow.AddChild(rndBtn);
+        AddField(pad, "Seed", seedRow);
 
         nuSizeOpt = new OptionButton();
         nuSizeOpt.AddItem("15 (Skirmish)");
@@ -755,33 +760,95 @@ public partial class Atlas : Node2D
         nuSizeOpt.AddItem("250 (Large)");
         nuSizeOpt.AddItem("400 (Vast)");
         nuSizeOpt.Selected = 2; // 150 default
-        AddField(pad, "Systems", nuSizeOpt);
+        nuSizeOpt.ItemSelected += _ => RefreshNewUniverseBriefing();
+        AddField(pad, "Galaxy Size", nuSizeOpt);
 
         nuShapeOpt = new OptionButton();
         foreach (var sh in UniverseShapes) nuShapeOpt.AddItem(sh);
         nuShapeOpt.Selected = 0;
+        nuShapeOpt.ItemSelected += _ => RefreshNewUniverseBriefing();
         AddField(pad, "Shape", nuShapeOpt);
 
-        var seedRow = new HBoxContainer();
-        nuSeedEdit = new LineEdit { Text = "42", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        var rndBtn = new Button { Text = "Random", CustomMinimumSize = new(68, 22) };
-        rndBtn.Pressed += () => { if (nuSeedEdit != null) nuSeedEdit.Text = Random.Shared.Next(1, 999999).ToString(); };
-        seedRow.AddChild(nuSeedEdit);
-        seedRow.AddChild(rndBtn);
-        AddField(pad, "Seed", seedRow);
+        nuPresetOpt = new OptionButton();
+        nuPresetOpt.AddItem("Custom");
+        foreach (var prName in Presets.Names) nuPresetOpt.AddItem(prName);
+        nuPresetOpt.Selected = 0;
+        nuPresetOpt.ItemSelected += idx =>
+        {
+            if (idx > 0 && nuShapeOpt != null)
+            {
+                var pr = Presets.Create(Presets.Names[(int)idx - 1], 42);
+                int si = Array.IndexOf(UniverseShapes, pr.Shape);
+                if (si >= 0) nuShapeOpt.Selected = si; // programmatic: no ItemSelected, refresh below
+            }
+            RefreshNewUniverseBriefing();
+        };
+        AddField(pad, "Campaign Preset", nuPresetOpt);
+
+        // Live PRESET BRIEFING preview card.
+        var briefCard = new PanelContainer();
+        briefCard.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderAccent, 1, 6, 12, 10));
+        var brief = new VBoxContainer();
+        brief.AddThemeConstantOverride("separation", 4);
+        briefCard.AddChild(brief);
+        var briefTitle = new Label { Text = "PRESET BRIEFING" };
+        briefTitle.AddThemeFontSizeOverride("font_size", 11);
+        briefTitle.AddThemeColorOverride("font_color", cyan);
+        brief.AddChild(briefTitle);
+        nuBriefLine1 = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        nuBriefLine1.AddThemeFontSizeOverride("font_size", 12);
+        nuBriefLine1.AddThemeColorOverride("font_color", pale);
+        brief.AddChild(nuBriefLine1);
+        nuBriefLine2 = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        nuBriefLine2.AddThemeFontSizeOverride("font_size", 12);
+        nuBriefLine2.AddThemeColorOverride("font_color", dim);
+        brief.AddChild(nuBriefLine2);
+        pad.AddChild(briefCard);
 
         var spacer = new Control { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         pad.AddChild(spacer);
 
+        var sep = new HSeparator();
+        pad.AddChild(sep);
         var actRow = new HBoxContainer();
         actRow.AddThemeConstantOverride("separation", 8);
-        var cancelBtn = new Button { Text = "Cancel", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 28) };
+        var cancelBtn = new Button { Text = "[Cancel]", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 32) };
         cancelBtn.Pressed += () => { if (newUniverseBackdrop != null) newUniverseBackdrop.Visible = false; };
-        var launchBtn = new Button { Text = "Launch Universe", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 28) };
+        var launchBtn = new Button { Text = "[Generate Universe]", CustomMinimumSize = new(190, 32) };
+        UiTheme.StyleAccentButton(launchBtn, UiTheme.MintAccent);
         launchBtn.Pressed += LaunchFromModal;
         actRow.AddChild(cancelBtn);
         actRow.AddChild(launchBtn);
         pad.AddChild(actRow);
+
+        RefreshNewUniverseBriefing();
+    }
+
+    // Per-preset starting posture preview. Galaxy Presets only shape the
+    // starfield; ship/credits/posture describe the campaign start the
+    // briefing advertises (mirrors CampaignEngine's default start).
+    static readonly Dictionary<string, (string Ship, int Credits, string Posture, string Flavor)> PresetBriefings = new()
+    {
+        ["Custom"] = ("Patrol Frigate", 3800, "Balanced patrol", "Open-ended sector, no preset shaping"),
+        ["classic"] = ("Patrol Frigate", 3800, "Balanced patrol", "Classic spiral sector, standard routing"),
+        ["islands"] = ("Kestrel Freighter", 3200, "Prospector", "Six isolated clusters, long hauls between islands"),
+        ["rift"] = ("Patrol Frigate", 3400, "Escort", "Two-armed spiral split by void rifts"),
+        ["bar"] = ("Patrol Frigate", 3800, "Balanced patrol", "Dense barred core, compact trade lanes"),
+        ["halo"] = ("Kestrel Freighter", 3500, "Courier", "Ring halo with scattered cluster outposts"),
+        ["cloud"] = ("Kestrel Freighter", 3200, "Prospector", "Irregular cloud with four void pockets"),
+        ["frontier"] = ("Patrol Frigate", 3400, "Escort", "Three-armed frontier, hybrid routing, contested lanes"),
+        ["archipelago"] = ("Kestrel Freighter", 3500, "Courier", "Disconnected archipelago, Delaunay lanes, extra links"),
+    };
+
+    void RefreshNewUniverseBriefing()
+    {
+        if (nuBriefLine1 == null || nuBriefLine2 == null) return;
+        string key = nuPresetOpt != null && nuPresetOpt.Selected > 0 ? Presets.Names[nuPresetOpt.Selected - 1] : "Custom";
+        var b = PresetBriefings.GetValueOrDefault(key, PresetBriefings["Custom"]);
+        int sysCount = UniverseSizes[Math.Clamp(nuSizeOpt?.Selected ?? 2, 0, UniverseSizes.Length - 1)];
+        string shape = UniverseShapes[Math.Clamp(nuShapeOpt?.Selected ?? 0, 0, UniverseShapes.Length - 1)];
+        nuBriefLine1.Text = $"Ship: {b.Ship}  ·  Credits: {b.Credits:N0}  ·  Posture: {b.Posture}";
+        nuBriefLine2.Text = $"Sector: {sysCount} systems · {shape} · {b.Flavor}";
     }
 
     void OpenNewUniverseModal()
