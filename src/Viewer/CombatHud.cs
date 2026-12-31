@@ -77,6 +77,7 @@ public partial class Atlas
         else if (player.IsCrippled) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "CRIPPLED", fontSize: 10, modulate: coral);
         y += 18f;
         var sysRect = new Rect2(new Vector2(origin.X + 10f, y - 11f), new Vector2(panelW - 20f, 16f));
+        _lastSysBtnRect = sysRect;
         DrawRect(sysRect, new Color(0.09f, 0.14f, 0.22f, 0.95f));
         DrawRect(sysRect, HudBorder, filled: false, width: 1f);
         if (player.Hull.ShipSystem == ShipSystemKind.None)
@@ -144,6 +145,10 @@ public partial class Atlas
     }
 
     Rect2[] _lastWeaponSlotRects = Array.Empty<Rect2>();
+    readonly (Rect2 Rect, FleetOrder Order)[] _lastOrderPillRects = new (Rect2, FleetOrder)[5];
+    Rect2 _lastSysBtnRect;
+    Rect2 _lastAutofirePillRect;
+    readonly List<(Rect2 Rect, int ShipId)> _lastRosterCardRects = new();
 
     // Shared geometry for the weapon strip so input hit-testing matches _Draw.
     Rect2 GetWeaponSlotRect(int index, int count, Vector2 viewSize)
@@ -172,7 +177,7 @@ public partial class Atlas
     void DrawWeaponHardpointStrip(CanvasItem canvas, CombatWorld world, Vector2 viewSize)
     {
         var player = world.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
-        if (player == null || player.Turrets.Length == 0) { _lastWeaponSlotRects = Array.Empty<Rect2>(); return; }
+        if (player == null || player.Turrets.Length == 0) { _lastWeaponSlotRects = Array.Empty<Rect2>(); _lastAutofirePillRect = default; return; }
         const float slotW = 200f, slotH = 26f, gap = 4f;
         float x = LeftWidth + 16f + 300f + 12f; // 12px gap right of the 300px console
         float bottom = viewSize.Y - 32f; // bottom-aligned with the console
@@ -185,6 +190,7 @@ public partial class Atlas
         // Autofire indicator pill above the strip.
         {
             var pill = new Rect2(new Vector2(x, top - 20f), new Vector2(64f, 16f));
+            _lastAutofirePillRect = pill;
             Color pillCol = _combatAutofire ? emerald : amber;
             canvas.DrawRect(pill, new Color(pillCol, 0.25f));
             canvas.DrawRect(pill, pillCol, filled: false, width: 1f);
@@ -366,6 +372,7 @@ public partial class Atlas
             .Where(s => s.Team == 0 && s.Alive && !s.Retreated)
             .OrderByDescending(s => s.IsPlayerControlled).ThenBy(s => s.Id)
             .ToList();
+        _lastRosterCardRects.Clear();
         if (friendly.Count == 0) return;
         int shown = Math.Min(6, friendly.Count);
         int remaining = friendly.Count - shown;
@@ -381,8 +388,10 @@ public partial class Atlas
             var ship = friendly[i];
             var origin = new Vector2(x, top + i * (cardH + gap));
             var rect = new Rect2(origin, new Vector2(cardW, cardH));
+            _lastRosterCardRects.Add((rect, ship.Id));
+            bool rosterHovered = !ship.IsPlayerControlled && rect.HasPoint(GetViewport().GetMousePosition());
             canvas.DrawRect(rect, new Color(0.043f, 0.075f, 0.133f, 0.88f));
-            canvas.DrawRect(rect, ship.IsPlayerControlled ? cyan : HudBorder, filled: false, width: 1f);
+            canvas.DrawRect(rect, rosterHovered ? new Color(cyan, 0.9f) : ship.IsPlayerControlled ? cyan : HudBorder, filled: false, width: rosterHovered ? 2f : 1f);
             var thumb = new Rect2(origin + new Vector2(4f, 5f), new Vector2(24f, 24f));
             canvas.DrawRect(thumb, new Color(0.09f, 0.14f, 0.22f, 0.95f));
             if (SpriteBank.Get(SpriteBank.HullSpriteName(ship.Hull.Id)) is Texture2D tex)
@@ -545,11 +554,14 @@ public partial class Atlas
         DrawString(font, rect.Position + new Vector2(12f, 16f), line1, fontSize: 12, modulate: pale);
         float x = rect.Position.X + 12f;
         float pillY = rect.Position.Y + 26f;
+        int pillIndex = 0;
         foreach (var (key, label, order) in orders)
         {
             string text = $"[{key}] {label}";
             float pillW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 11).X + pillPadX * 2f;
             var pill = new Rect2(new Vector2(x, pillY), new Vector2(pillW, pillH));
+            if (pillIndex < _lastOrderPillRects.Length) _lastOrderPillRects[pillIndex] = (pill, order);
+            pillIndex++;
             if (active == order)
             {
                 // Bright cyan-gold active highlight with a crisp border.
@@ -560,9 +572,10 @@ public partial class Atlas
             }
             else
             {
+                bool hovered = pill.HasPoint(GetViewport().GetMousePosition());
                 DrawRect(pill, new Color(0.09f, 0.14f, 0.22f, 0.95f));
-                DrawRect(pill, HudBorder, filled: false, width: 1f);
-                DrawString(font, pill.Position + new Vector2(pillPadX, 13f), text, fontSize: 11, modulate: dim);
+                DrawRect(pill, hovered ? new Color(cyan, 0.9f) : HudBorder, filled: false, width: hovered ? 2f : 1f);
+                DrawString(font, pill.Position + new Vector2(pillPadX, 13f), text, fontSize: 11, modulate: hovered ? pale : dim);
             }
             x += pillW + pillGap;
         }
@@ -640,6 +653,37 @@ public partial class Atlas
         DrawRect(rect, new Color(amber, 0.22f));
         DrawRect(rect, amber, filled: false, width: 1.5f);
         DrawString(font, rect.Position + new Vector2(14f, 17f), text, fontSize: 13, modulate: amber);
+    }
+
+    // Phase 22: single hit-test entry for combat HUD clicks, called before
+    // target-locking in space. Uses only rects stored during _Draw.
+    bool TryHandleCombatHudClick(Vector2 screenPos)
+    {
+        if (combatWorld == null) return false;
+        foreach (var (rect, order) in _lastOrderPillRects)
+            if (rect.HasPoint(screenPos)) { IssueFleetOrder(order); QueueRedraw(); return true; }
+        if (_lastSysBtnRect.HasPoint(screenPos))
+        {
+            var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+            if (player != null) CombatEngine.TryActivateSystem(combatWorld, player);
+            QueueRedraw(); return true;
+        }
+        if (_lastAutofirePillRect.HasPoint(screenPos))
+        {
+            _combatAutofire = !_combatAutofire;
+            var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+            if (player != null) SpawnFloater(player.X, player.Y, _combatAutofire ? "AUTOFIRE ON" : "AUTOFIRE OFF", _combatAutofire ? emerald : amber);
+            QueueRedraw(); return true;
+        }
+        foreach (var (rect, shipId) in _lastRosterCardRects)
+        {
+            if (!rect.HasPoint(screenPos)) continue;
+            if (!CombatEngine.SwitchPlayerShip(combatWorld, shipId)) return true;
+            var ship = combatWorld.Ships.FirstOrDefault(s => s.Id == shipId);
+            if (ship != null) SpawnFloater(ship.X, ship.Y, $"CONTROL: {ship.Name}", cyan);
+            QueueRedraw(); return true;
+        }
+        return false;
     }
 
     // Keys 1-5: order all non-player friendly ships (Team 0, !IsPlayerControlled).

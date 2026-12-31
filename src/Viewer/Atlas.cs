@@ -1843,6 +1843,7 @@ public partial class Atlas : Node2D
             }
             if (e is InputEventMouseButton lb && lb.Pressed && lb.ButtonIndex == MouseButton.Left)
             {
+                if (TryHandleCombatHudClick(lb.Position)) return;
                 for (int i = 0; i < _lastWeaponSlotRects.Length; i++)
                     if (_lastWeaponSlotRects[i].HasPoint(lb.Position)) { ToggleWeaponHoldFire(i); QueueRedraw(); return; }
                 LockTargetAtScreen(lb.Position); QueueRedraw(); return;

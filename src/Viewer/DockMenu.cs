@@ -909,9 +909,9 @@ public sealed partial class DockMenu : PanelContainer
         parent.AddChild(strip);
         var presets = new[]
         {
-            ("Brawler Fit", "light_autocannon", "plasma_cannon", "flak_cannon"),
-            ("Long-Range Rail", "railgun_mk1", "missile_salvo", "pd_laser"),
-            ("Beam & Lance", "plasma_lance", "pulse_laser", "pd_laser"),
+            ("Brawler", "light_autocannon", "plasma_cannon", "flak_cannon"),
+            ("Rail", "railgun_mk1", "missile_salvo", "pd_laser"),
+            ("Beam", "plasma_lance", "pulse_laser", "pd_laser"),
         };
         foreach (var (presetName, primaryId, secondaryId, pdId) in presets)
         {
@@ -919,7 +919,7 @@ public sealed partial class DockMenu : PanelContainer
             long total = changes.Sum(c => c.Weapon.CreditCost);
             var btn = new Button
             {
-                Text = total > 0 ? $"[{presetName}] · {total:N0} cr" : $"[{presetName}] · Fitted",
+                Text = total > 0 ? $"{presetName} ({total:N0}cr)" : $"{presetName} (Fitted)",
                 CustomMinimumSize = new(0, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 TooltipText = changes.Count == 0
                     ? $"{shipName} already has the {presetName} preset fitted."
@@ -932,7 +932,7 @@ public sealed partial class DockMenu : PanelContainer
         }
         var reset = new Button
         {
-            Text = "[Factory Reset] · Free",
+            Text = "Factory Reset",
             CustomMinimumSize = new(0, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             TooltipText = $"Clear custom fits on {shipName} and restore factory hull mounts (0 cr)."
         };
