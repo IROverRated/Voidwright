@@ -45,6 +45,11 @@ public partial class Atlas : Node2D
     int inspectedSystemId = -1;
     int focusedSystemId = -1;
     int hoveredSystemId = -1;
+    // Phase 19: cached hover jump-route. Recomputed only when the
+    // hovered target or the player's current system changes.
+    int _hoverRouteTargetId = -1;
+    int _hoverRouteStartId = -1;
+    int[]? _hoverRoutePath;
     bool isSmokeMode;
     bool captureMode;
     string captureOut = "";
@@ -170,6 +175,7 @@ public partial class Atlas : Node2D
     bool _combatAutofire = true;
 
     bool InCombat => campaign?.ActiveEncounter != null;
+    bool AnyModalOpen => NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || titleScreen?.Visible == true || poiMenu?.Visible == true;
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
     string CurrentLayerName => InCombat ? "COMBAT" : InSystemLayer ? "SYSTEM / PILOT" : "GALACTIC";
 
@@ -458,7 +464,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "system" or "pause")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "system" or "pause" or "galaxy_hover")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -538,6 +544,7 @@ public partial class Atlas : Node2D
                         ZoomToShip(); RefreshUi(); break;
                     case "skirmish": if (skirmishMenu != null) { skirmishMenu.Layout(Size); skirmishMenu.Visible = true; } break;
                     case "pause": TogglePauseMenu(); RefreshUi(); break;
+                    case "galaxy_hover": SetupGalaxyHoverCapture(); break;
                 }
                 if (userArgs.Contains("--capture-pick"))
                 {
@@ -1128,7 +1135,8 @@ public partial class Atlas : Node2D
 
     void OnPoiActionPressed()
     {
-        if (poiActionKind == "Jump") TryJump(poiActionTargetSys);
+        if (poiActionKind == "PlotAutopilot") EngageAutopilotToSystem(poiActionTargetSys);
+        else if (poiActionKind == "Jump") TryJump(poiActionTargetSys);
         else if (poiActionKind == "Dock") ToggleDock();
         else if (poiActionKind == "SetDestination" && poiPick != null) { autoDest = poiPick; campaign!.LastStatus = $"Destination set: {poiPick.Label}. Press P for Auto Pilot."; RefreshUi(); }
     }
@@ -1909,8 +1917,9 @@ public partial class Atlas : Node2D
                 {
                     var nearest = econ.Map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(m.Position));
                     hoveredSystemId = nearest != null && Pos(nearest).DistanceTo(m.Position) < 22f ? nearest.Id : -1;
+                    RefreshHoverRouteCache(econ);
                 }
-                else hoveredSystemId = -1;
+                else { hoveredSystemId = -1; RefreshHoverRouteCache(econ); }
             }
         }
         else if (e is InputEventMouseButton b)
@@ -2058,6 +2067,20 @@ public partial class Atlas : Node2D
         obsTelemetryLabel.Text = BuildObsTelemetry(econ);
 
         chronicleLabel.Text = string.Join("\n", w.History.TakeLast(5).Reverse().Select(h => $"[{h.Year}] {h.Summary}"));
+
+        // Phase 19: inspected non-current system on the galactic map gets
+        // a Plot Autopilot action in the POINT OF INTEREST card.
+        if (!InCombat && !InSystemLayer && inspectedSystemId >= 0 && inspectedSystemId < econ.Map.Systems.Length && inspectedSystemId != p.CurrentSystemId)
+        {
+            var targetSys = econ.Map.Systems[inspectedSystemId];
+            string targetName = string.IsNullOrEmpty(targetSys.Name) ? $"VW-{targetSys.Id:D5}" : targetSys.Name;
+            if (poiInfoLabel != null) poiInfoLabel.Text = $"Inspected: {targetName}\nPlot autopilot to this system from the galactic map.";
+            if (poiActionButton != null) { poiActionKind = "PlotAutopilot"; poiActionTargetSys = inspectedSystemId; poiActionButton.Text = $"[Plot Autopilot -> {targetName}]"; poiActionButton.Visible = true; }
+        }
+        else if (poiActionKind == "PlotAutopilot" && poiActionButton != null)
+        {
+            poiActionKind = ""; poiActionButton.Visible = false;
+        }
 
         // Remote system view is intel-only: never show station services
         // for a system the player is not in.
@@ -2311,6 +2334,63 @@ public partial class Atlas : Node2D
         }
     }
 
+    // Phase 19: recompute the hovered jump-route only when the target
+    // or the player's current system changes. Safe to call from _Draw:
+    // the guard makes repeat calls with unchanged ids a no-op.
+    void RefreshHoverRouteCache(EconomyWorld econ)
+    {
+        var p = econ.Player;
+        if (p == null || InCombat || InSystemLayer || AnyModalOpen || hoveredSystemId < 0 || hoveredSystemId >= econ.Map.Systems.Length || hoveredSystemId == p.CurrentSystemId)
+        {
+            if (_hoverRouteTargetId != -1 || _hoverRoutePath != null) { _hoverRouteTargetId = -1; _hoverRouteStartId = -1; _hoverRoutePath = null; }
+            return;
+        }
+        if (_hoverRouteTargetId == hoveredSystemId && _hoverRouteStartId == p.CurrentSystemId && _hoverRoutePath != null) return;
+        _hoverRouteTargetId = hoveredSystemId;
+        _hoverRouteStartId = p.CurrentSystemId;
+        _hoverRoutePath = Pathfinding.ShortestSafePath(econ, p.CurrentSystemId, hoveredSystemId)?.Systems;
+    }
+
+    void DrawHoverRoute(EconomyWorld econ)
+    {
+        if (InCombat || InSystemLayer || AnyModalOpen || hoveredSystemId < 0 || _hoverRoutePath == null || _hoverRoutePath.Length < 2) return;
+        var pts = new Vector2[_hoverRoutePath.Length];
+        for (int i = 0; i < pts.Length; i++)
+        {
+            int id = _hoverRoutePath[i];
+            if (id < 0 || id >= econ.Map.Systems.Length) return;
+            pts[i] = Pos(econ.Map.Systems[id]);
+        }
+        var glow = new Color(0.396f, 0.878f, 0.761f, 0.30f);
+        var inner = new Color(0.396f, 0.878f, 0.761f, 0.85f);
+        for (int i = 0; i + 1 < pts.Length; i++) DrawLine(pts[i], pts[i + 1], glow, 5.5f, true);
+        for (int i = 0; i + 1 < pts.Length; i++) DrawLine(pts[i], pts[i + 1], inner, 2.0f, true);
+        for (int i = 1; i + 1 < pts.Length; i++) DrawArc(pts[i], 6f, 0, MathF.Tau, 20, inner, 1.5f, true);
+    }
+
+    void SetupGalaxyHoverCapture()
+    {
+        if (campaign?.World.Economy.Player == null) return;
+        var econ = campaign.World.Economy;
+        var p = econ.Player;
+        zoom = 0.88f; sysPan = Vector2.Zero; cameraLocked = true;
+        inspectedSystemId = p.CurrentSystemId; focusedSystemId = p.CurrentSystemId;
+        var start = econ.Map.Systems[p.CurrentSystemId];
+        pan = -new Vector2((float)start.X, (float)start.Y) * ScaleFactor;
+        _panGlideTarget = null;
+        int target = -1;
+        foreach (var sys in econ.Map.Systems)
+        {
+            if (sys.Id == p.CurrentSystemId) continue;
+            int hops = Pathfinding.ShortestSafePath(econ, p.CurrentSystemId, sys.Id)?.Systems.Length - 1 ?? -1;
+            if (hops is 2 or 3) { target = sys.Id; break; }
+        }
+        hoveredSystemId = target;
+        RefreshHoverRouteCache(econ);
+        RefreshUi();
+        QueueRedraw();
+    }
+
     void DrawGalacticLayer()
     {
         var w = campaign!.World;
@@ -2546,6 +2626,8 @@ public partial class Atlas : Node2D
                 mint, UiTheme.BorderSubtle, 11);
         DrawStatusTicker();
 
+        RefreshHoverRouteCache(econ);
+        DrawHoverRoute(econ);
         DrawFactionTerritoryLegend(econ);
         DrawSystemTooltip(econ, w);
     }
@@ -2631,85 +2713,44 @@ public partial class Atlas : Node2D
 
     void DrawSystemTooltip(EconomyWorld econ, AutonomyWorld w)
     {
-        if (hoveredSystemId < 0 || hoveredSystemId >= econ.Map.Systems.Length) return;
-        if (NewUniverseOpen || poiMenu?.Visible == true || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true) return;
+        if (InCombat || InSystemLayer || AnyModalOpen || hoveredSystemId < 0 || hoveredSystemId >= econ.Map.Systems.Length) return;
+        var p = econ.Player;
+        if (p == null) return;
         var sys = econ.Map.Systems[hoveredSystemId];
         var font = ThemeDB.FallbackFont;
         string displayName = string.IsNullOrEmpty(sys.Name) ? "VW-" + sys.Id.ToString("D5") : sys.Name;
-        string spectral = sys.Stars.Length > 0 ? sys.Stars[0].Type : "?";
         int ownerId = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
         var faction = ownerId > 0 ? econ.Factions.FirstOrDefault(f => f.Id == ownerId) : null;
-        Color accent = faction != null ? FactionColor(econ, ownerId) : dim;
-        string? emblemName = faction != null ? SpriteBank.FactionEmblemName(ownerId) : null;
-        Texture2D? emblem = emblemName != null ? SpriteBank.Get(emblemName) : null;
-        var rows = new List<(string Text, Color Color, int Size)>();
-        string header = displayName + " - " + spectral;
-        rows.Add((header, pale, 13));
-        string factionLine = faction != null ? faction.Name : "Unclaimed Frontier";
-        rows.Add((factionLine, faction != null ? accent : dim, 11));
+        string badge = "[" + (faction != null ? faction.Code : "UNCLAIMED") + "]";
+        string line2 = faction != null ? faction.Name : "Unclaimed Frontier";
+        Color line2Color = faction != null ? FactionColor(econ, ownerId) : UiTheme.TextMuted;
         var stations = econ.Stations.Where(st => st.SystemId == sys.Id).OrderBy(st => st.Id).ToList();
-        foreach (var st in stations.Take(3))
+        string line3 = stations.Count == 0 ? "Uninhabited system"
+            : $"{stations.Count} station(s): {string.Join(", ", stations.Select(st => st.Role).Distinct())}";
+        string line4; Color line4Color;
+        if (hoveredSystemId == p.CurrentSystemId) { line4 = "CURRENT SYSTEM"; line4Color = emerald; }
+        else if (_hoverRoutePath != null && _hoverRoutePath.Length >= 2)
         {
-            string stationLine = st.Name + " (" + st.Role + ")";
-            rows.Add((stationLine, dim, 11));
+            int hops = _hoverRoutePath.Length - 1;
+            int fuelNeeded = 0;
+            for (int i = 0; i + 1 < _hoverRoutePath.Length; i++) fuelNeeded += PlayerActions.JumpFuelCost(econ, _hoverRoutePath[i], _hoverRoutePath[i + 1]);
+            line4 = $"Route: {hops} jump(s) \u00B7 Fuel est: {hops}";
+            line4Color = p.Fuel >= fuelNeeded ? cyan : coral;
         }
-        if (stations.Count > 3)
-        {
-            string moreLine = "+" + (stations.Count - 3) + " more";
-            rows.Add((moreLine, dim, 11));
-        }
-        long population = stations.Sum(st => (long)st.Population);
-        if (population > 0)
-        {
-            string popLine = "Population: " + population.ToString("N0");
-            rows.Add((popLine, dim, 11));
-        }
-        int patrolCount = econ.Patrols.Count(pt => pt.CurrentSystemId == sys.Id);
-        if (patrolCount > 0)
-        {
-            string patrolLine = "PATROLLED (" + patrolCount + ")";
-            rows.Add((patrolLine, cyan, 11));
-        }
-        if (stations.Any(st => st.RationingActive)) rows.Add(("RATIONING", amber, 11));
-        foreach (var ev in econ.ActiveGalaxyEvents.Where(ev => ev.SystemId == sys.Id && ev.IsActiveAt(w.Tick)))
-        {
-            string eventLine = "EVENT: " + ev.Kind;
-            rows.Add((eventLine, ev.Kind == "pirate_surge" ? coral : new Color("ffd166"), 11));
-        }
-        float pad = 10f, headerGap = 4f;
-        float textW = 0f;
-        foreach (var (text, _, size) in rows)
-            textW = Math.Max(textW, font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X);
-        float cardW = textW + pad * 2f + (emblem != null ? 20f : 0f);
-        float cardH = pad * 2f + rows.Sum(r => font.GetStringSize(r.Text, HorizontalAlignment.Left, -1, r.Size).Y + 3f) + headerGap;
-        Vector2 mouse = GetViewport().GetMousePosition();
-        Vector2 origin = mouse + new Vector2(16f, 16f);
-        if (origin.X + cardW > Size.X - 12f) origin.X = mouse.X - 16f - cardW;
-        if (origin.Y + cardH > Size.Y - 12f) origin.Y = mouse.Y - 16f - cardH;
-        origin.X = Math.Clamp(origin.X, 12f, Math.Max(12f, Size.X - 12f - cardW));
-        origin.Y = Math.Clamp(origin.Y, 12f, Math.Max(12f, Size.Y - 12f - cardH));
+        else { line4 = "Route: no safe route"; line4Color = coral; }
+        const float cardW = 220f, cardH = 84f, pad = 10f;
+        Vector2 origin = Pos(sys) + new Vector2(18f, -16f);
+        origin.X = Math.Clamp(origin.X, LeftWidth + 12f, Math.Max(LeftWidth + 12f, Size.X - ActiveRightWidth - 12f - cardW));
+        origin.Y = Math.Clamp(origin.Y, 56f, Math.Max(56f, Size.Y - 96f - cardH));
         var rect = new Rect2(origin, new Vector2(cardW, cardH));
-        DrawRect(rect, new Color(0.039f, 0.067f, 0.122f, 0.88f));
-        DrawRect(rect, new Color(accent, 0.65f), filled: false, width: 1f);
-        float y = origin.Y + pad;
-        for (int i = 0; i < rows.Count; i++)
-        {
-            var (text, color, size) = rows[i];
-            float lineH = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).Y;
-            float tx = origin.X + pad;
-            if (i == 0 && emblem != null)
-            {
-                DrawTextureRect(emblem, new Rect2(origin.X + pad, y - 1f, 16f, 16f), tile: false);
-                tx += 20f;
-            }
-            else if (i == 0 && faction != null)
-            {
-                DrawCircle(new Vector2(origin.X + pad + 5f, y + lineH * 0.5f), 4f, accent);
-                tx += 14f;
-            }
-            DrawString(font, new Vector2(tx, y + lineH), text, fontSize: size, modulate: color);
-            y += lineH + 3f + (i == 0 ? headerGap : 0f);
-        }
+        DrawRect(rect, UiTheme.PanelBg);
+        DrawRect(rect, UiTheme.BorderAccent, filled: false, width: 1f);
+        float nameW = font.GetStringSize(displayName, HorizontalAlignment.Left, -1, 13).X;
+        DrawString(font, new Vector2(origin.X + pad, origin.Y + 23f), displayName, fontSize: 13, modulate: Colors.White);
+        DrawString(font, new Vector2(origin.X + pad + nameW + 8f, origin.Y + 23f), badge, fontSize: 13, modulate: faction != null ? FactionColor(econ, ownerId) : UiTheme.TextMuted);
+        DrawString(font, new Vector2(origin.X + pad, origin.Y + 39f), line2, fontSize: 11, modulate: line2Color);
+        DrawString(font, new Vector2(origin.X + pad, origin.Y + 55f), line3, fontSize: 11, modulate: UiTheme.TextMuted);
+        DrawString(font, new Vector2(origin.X + pad, origin.Y + 71f), line4, fontSize: 11, modulate: line4Color);
     }
 
     void RefreshTradeArcsCache(EconomyWorld econ)
