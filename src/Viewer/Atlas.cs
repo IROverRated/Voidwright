@@ -72,6 +72,7 @@ public partial class Atlas : Node2D
     // fleet freighters are NPC haulers on the conserved ledger.
     bool autoPilot;
     AutoPilotDest? autoDest;
+    Rect2 _lastAutopilotCancelRect;
     PopupMenu? poiMenu;
     Label? poiInfoLabel;
     Button? poiActionButton;
@@ -1889,6 +1890,17 @@ public partial class Atlas : Node2D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey esc && esc.Pressed && !esc.Echo && esc.Keycode == Key.Escape) { HandleEscape(); return; }
+        if (e is InputEventMouseButton cancelClick && cancelClick.Pressed && cancelClick.ButtonIndex == MouseButton.Left
+            && autoPilot && autoDest != null && !InCombat && !TitleVisible && !AnyModalOpen
+            && _lastAutopilotCancelRect.HasPoint(cancelClick.Position))
+        {
+            autoPilot = false;
+            autoDest = null;
+            _lastAutopilotCancelRect = default;
+            if (campaign != null) campaign.LastStatus = "Auto Pilot disengaged.";
+            QueueRedraw();
+            return;
+        }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
         if (AnyModalOpen) return; // Modals (incl. SkirmishMenu) block map zoom/pan and shortcuts.
 
@@ -2308,6 +2320,7 @@ public partial class Atlas : Node2D
         }
         DrawArrivalOverlay();
         DrawMilestoneToast();
+        DrawAutopilotPill();
     }
 
     // Visual Slice 42: poll newly appended EconomyWorld.Events for milestone
@@ -2353,6 +2366,41 @@ public partial class Atlas : Node2D
         }
         _lastMilestoneEventCount = econ.Events.Count;
         if (_toastTimer > 0f) QueueRedraw();
+    }
+
+    // Phase 50: diegetic autopilot status pill. Pure _Draw, zero Controls.
+    // Centered between the side panels; y=50f on the galactic map, y=72f
+    // in System view so it sits below the SYSTEM / PILOT header pill.
+    void DrawAutopilotPill()
+    {
+        if (!autoPilot || autoDest == null || InCombat || TitleVisible || AnyModalOpen || campaign == null)
+        {
+            _lastAutopilotCancelRect = default;
+            return;
+        }
+        var player = campaign.World.Economy.Player;
+        if (player == null) { _lastAutopilotCancelRect = default; return; }
+        string text = $"AUTOPILOT \u2192 {autoDest.Label}";
+        if (autoDest.DestSystemId != player.CurrentSystemId)
+        {
+            int hops = Pathfinding.ShortestSafePath(campaign.World.Economy, player.CurrentSystemId, autoDest.DestSystemId)?.Systems.Length - 1 ?? -1;
+            if (hops >= 0) text += $"  \u00B7  {hops} jump(s)";
+        }
+        text += "  \u00B7  [WASD] Override";
+        var font = ThemeDB.FallbackFont;
+        float textW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 12).X;
+        const float cancelW = 28f;
+        float w = textW + 24f + cancelW;
+        const float h = 26f;
+        float cx = (LeftWidth + (Size.X - ActiveRightWidth)) * 0.5f;
+        float y = InSystemLayer ? 72f : 50f;
+        var rect = new Rect2(cx - w * 0.5f, y, w, h);
+        DrawRect(rect, new Color(mint, 0.14f));
+        DrawRect(rect, new Color(mint, 0.65f), filled: false, width: 1f);
+        DrawString(font, new Vector2(rect.Position.X + 12f, y + 17f), text, fontSize: 12, modulate: new Color(mint, 0.95f));
+        _lastAutopilotCancelRect = new Rect2(rect.Position.X + w - cancelW, y, cancelW, h);
+        DrawLine(new Vector2(_lastAutopilotCancelRect.Position.X, y), new Vector2(_lastAutopilotCancelRect.Position.X, y + h), new Color(mint, 0.45f), 1f, true);
+        DrawString(font, new Vector2(_lastAutopilotCancelRect.Position.X + 9f, y + 17f), "\u00D7", fontSize: 14, modulate: coral);
     }
 
     // Dark-glass pill near top-center, below the arrival banner when it is
@@ -2632,6 +2680,15 @@ public partial class Atlas : Node2D
             DrawCircle(sp, r * 0.48f, new Color(1f, 1f, 1f, 0.85f));
             if (s.Id == hoveredSystemId)
                 DrawArc(sp, 11f, 0, MathF.Tau, 20, pale, 1.5f, true);
+            if (p.ActiveBounty is { } bounty && s.Id == bounty.TargetSystemId)
+            {
+                float pulse = 0.5f + 0.5f * MathF.Sin((float)galTime * 4f);
+                var bountyCol = new Color(1f, 0.65f, 0.35f);
+                DrawArc(sp, r + 7f + 2f * pulse, 0, MathF.Tau, 32, new Color(bountyCol, 0.9f), 2.2f, true);
+                var bountyFont = ThemeDB.FallbackFont;
+                float tagW = bountyFont.GetStringSize("BOUNTY", HorizontalAlignment.Left, -1, 11).X;
+                DrawString(bountyFont, sp + new Vector2(-tagW * 0.5f, -r - 16f), "BOUNTY", fontSize: 11, modulate: amber);
+            }
             if (p.BookmarkedSystems.Contains(s.Id))
             {
                 var gold = new Color("ffd75e");
