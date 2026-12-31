@@ -275,6 +275,7 @@ public sealed class CombatWorld
     public bool Team0QrfCalled { get; set; }
     public bool Team0AutoRetreatCrippled { get; set; }
     public bool OutcomeAppliedToEconomy { get; set; }
+    public List<string> PromotedEscorts { get; } = new();
     public ulong RngState { get; set; }
 
     public double NextRand()

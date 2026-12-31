@@ -849,21 +849,7 @@ public partial class Atlas
         bool defeat = friendlyRem == 0 && hostileRem > 0;
         string title = victory ? "VICTORY" : defeat ? "DEFEAT" : "BATTLE CONCLUDED";
         Color accent = victory ? emerald : defeat ? coral : amber;
-        const float panelW = 540f, panelH = 232f;
-        var origin = new Vector2((LeftWidth + (Size.X - ActiveRightWidth)) / 2f - panelW / 2f, Size.Y * 0.5f - panelH / 2f);
-        var rect = new Rect2(origin, new Vector2(panelW, panelH));
-        DrawRect(rect, new Color(0.04f, 0.07f, 0.13f, 0.92f));
-        DrawRect(rect, accent, filled: false, width: 2f);
-        var font = ThemeDB.FallbackFont;
-        float tw = font.GetStringSize(title, HorizontalAlignment.Left, -1, 28).X;
-        DrawString(font, origin + new Vector2((panelW - tw) / 2f, 34f), title, fontSize: 28, modulate: accent);
-        string sub = $"{w.ScenarioName}  ·  Duration {w.Tick / 30.0:0.0}s  ({w.Tick} ticks)";
-        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(sub, HorizontalAlignment.Left, -1, 12).X) / 2f, 54f), sub, fontSize: 12, modulate: pale);
-        DrawLine(origin + new Vector2(16f, 62f), origin + new Vector2(panelW - 16f, 62f), HudBorder, 1f, true);
-        float lx = origin.X + 20f, rx = origin.X + 275f;
-        DrawLine(origin + new Vector2(262f, 70f), origin + new Vector2(262f, panelH - 48f), new Color(HudBorder, 0.5f), 1f, true);
-        DrawString(font, new Vector2(lx, origin.Y + 80f), "FLEET STATUS", fontSize: 11, modulate: cyan);
-        DrawString(font, new Vector2(rx, origin.Y + 80f), "COMBAT TELEMETRY", fontSize: 11, modulate: cyan);
+        const float panelW = 540f;
         var leftLines = new List<(string Text, Color Color)>
         {
             ($"Friendly: {friendlyRem}/{w.Team0Started} alive · {friendlyLost} lost · {friendlyRet} ret", pale),
@@ -893,6 +879,28 @@ public partial class Atlas
         var mvp = w.Ships.Where(s => s.Team == 0 && s.BattleDamageDealt > 0).OrderByDescending(s => s.BattleDamageDealt).ThenBy(s => s.Id).FirstOrDefault();
         if (mvp != null)
             rightLines.Add(( $"MVP: {mvp.Name} ({mvp.BattleDamageDealt:0} dmg · {mvp.BattleKills} kills)", new Color(1f, 0.82f, 0.3f)));
+        // Phase 89: escort promotion celebration, up to 2 gold lines + overflow.
+        var promoGold = new Color(1f, 0.85f, 0.30f);
+        for (int i = 0; i < Math.Min(2, w.PromotedEscorts.Count); i++)
+            rightLines.Add(( $"★ PROMOTED: {w.PromotedEscorts[i]}", promoGold));
+        if (w.PromotedEscorts.Count > 2)
+            rightLines.Add(( $"+{w.PromotedEscorts.Count - 2} more promoted", promoGold));
+        // Grow panel so the longest column clears the footer buttons (top at panelH-38).
+        float panelH = Math.Max(232f, 146f + (Math.Max(leftLines.Count, rightLines.Count) - 1) * 16f);
+        var origin = new Vector2((LeftWidth + (Size.X - ActiveRightWidth)) / 2f - panelW / 2f, Size.Y * 0.5f - panelH / 2f);
+        var rect = new Rect2(origin, new Vector2(panelW, panelH));
+        DrawRect(rect, new Color(0.04f, 0.07f, 0.13f, 0.92f));
+        DrawRect(rect, accent, filled: false, width: 2f);
+        var font = ThemeDB.FallbackFont;
+        float tw = font.GetStringSize(title, HorizontalAlignment.Left, -1, 28).X;
+        DrawString(font, origin + new Vector2((panelW - tw) / 2f, 34f), title, fontSize: 28, modulate: accent);
+        string sub = $"{w.ScenarioName}  ·  Duration {w.Tick / 30.0:0.0}s  ({w.Tick} ticks)";
+        DrawString(font, origin + new Vector2((panelW - font.GetStringSize(sub, HorizontalAlignment.Left, -1, 12).X) / 2f, 54f), sub, fontSize: 12, modulate: pale);
+        DrawLine(origin + new Vector2(16f, 62f), origin + new Vector2(panelW - 16f, 62f), HudBorder, 1f, true);
+        float lx = origin.X + 20f, rx = origin.X + 275f;
+        DrawLine(origin + new Vector2(262f, 70f), origin + new Vector2(262f, panelH - 48f), new Color(HudBorder, 0.5f), 1f, true);
+        DrawString(font, new Vector2(lx, origin.Y + 80f), "FLEET STATUS", fontSize: 11, modulate: cyan);
+        DrawString(font, new Vector2(rx, origin.Y + 80f), "COMBAT TELEMETRY", fontSize: 11, modulate: cyan);
         for (int i = 0; i < leftLines.Count; i++) DrawString(font, new Vector2(lx, origin.Y + 100f + i * 16f), leftLines[i].Text, fontSize: 11, modulate: leftLines[i].Color);
         for (int i = 0; i < rightLines.Count; i++) DrawString(font, new Vector2(rx, origin.Y + 100f + i * 16f), rightLines[i].Text, fontSize: 11, modulate: rightLines[i].Color);
         // Phase 60: skirmish AAR gets three footer buttons; campaign keeps

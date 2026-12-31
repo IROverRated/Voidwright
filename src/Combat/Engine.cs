@@ -499,8 +499,13 @@ public static class CombatEngine
                     escort.Kills += s.BattleKills;
                     escort.BattlesSurvived++;
                     if (escort.VeteranRank > rankBefore)
+                    {
                         economy.Events.Add(new SimEvent(economy.Tick, "escort_promoted",
                             $"Escort {escort.Name} promoted to {escort.VeteranLabel} ({escort.Kills} kills, {escort.BattlesSurvived} battles survived)."));
+                        string promo = $"{escort.Name} → {escort.VeteranLabel}";
+                        if (!battle.PromotedEscorts.Contains(promo))
+                            battle.PromotedEscorts.Add(promo);
+                    }
                     escort.HullFraction = Math.Clamp(s.Hull.MaxHull > 0 ? s.HullHp / s.Hull.MaxHull : 1.0, 0.05, 1.0);
                     escort.CombatReadiness = Math.Max(0.0, escort.CombatReadiness - 0.12);
                 }

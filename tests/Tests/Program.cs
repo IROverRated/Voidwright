@@ -1105,6 +1105,29 @@ Test("P4 combat handoff accounts cargo when linked hauler has not loaded yet and
     EconomyChecks.Reconcile(econ);
 });
 
+Test("Phase 89 escort Veteran/Ace promotion recorded in PromotedEscorts, idempotent on re-apply",()=>{
+    var econ=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(econ,"Capt. Promo",startingCredits:4000);
+    // Rank 0 (1 kill / 1 battle): +1 kill crosses to VETERAN (rank 1).
+    var vet=new PlayerEscortShip{ Id=1, Name="Vigil", HullId="interceptor", Kills=1, BattlesSurvived=1 };
+    // Rank 1 (4 kills): +1 kill crosses to ACE (rank 2).
+    var ace=new PlayerEscortShip{ Id=2, Name="Bulwark", HullId="patrol_frigate", Kills=4, BattlesSurvived=1 };
+    p.Escorts.Add(vet); p.Escorts.Add(ace);
+    Assert(vet.VeteranRank==0 && ace.VeteranRank==1,"Pre-battle ranks should be REGULAR and VETERAN");
+    var battle=new CombatWorld{ ScenarioName="promo-test", Mode=CombatMode.Arena, Seed=89, RngState=89 };
+    var vetShip=CombatEngine.SpawnShip(battle,"Vigil",0,"interceptor",0,0,0,FleetOrder.Attack,linkedPlayerEscortId:1);
+    var aceShip=CombatEngine.SpawnShip(battle,"Bulwark",0,"patrol_frigate",0,80,0,FleetOrder.Attack,linkedPlayerEscortId:2);
+    vetShip.BattleKills=1; aceShip.BattleKills=1;
+    CombatEngine.ApplyOutcomeToEconomy(battle,econ);
+    Assert(vet.VeteranRank==1 && vet.VeteranLabel=="VETERAN","Vigil should promote to VETERAN");
+    Assert(ace.VeteranRank==2 && ace.VeteranLabel=="ACE","Bulwark should promote to ACE");
+    Assert(battle.PromotedEscorts.Count==2,$"Expected 2 promotions, got {battle.PromotedEscorts.Count}");
+    Assert(battle.PromotedEscorts.Contains("Vigil → VETERAN"),"PromotedEscorts should contain Vigil → VETERAN");
+    Assert(battle.PromotedEscorts.Contains("Bulwark → ACE"),"PromotedEscorts should contain Bulwark → ACE");
+    Assert(CombatEngine.ApplyOutcomeToEconomy(battle,econ)==0,"Second ApplyOutcomeToEconomy should be a no-op");
+    Assert(battle.PromotedEscorts.Count==2,"Second ApplyOutcomeToEconomy must not duplicate promotions");
+});
+
 Test("P4 45-ship and 120-ship fleet skirmish scalability and determinism",()=>{
     var o45=CombatEngine.Run(CombatScenarios.FleetSkirmish(42,45,CombatMode.Continuous),600);
     var o120=CombatEngine.Run(CombatScenarios.FleetSkirmish(42,120,CombatMode.Continuous),400);
