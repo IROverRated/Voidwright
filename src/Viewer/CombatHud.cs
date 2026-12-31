@@ -169,6 +169,8 @@ public partial class Atlas
     Rect2 _lastCombatSpeedPillRect;
     Rect2 _lastFreeCamPillRect;
     Rect2 _lastAarReturnBtnRect; // Phase 55: clickable [Return to System] button on the AAR banner
+    Rect2 _lastAarRematchBtnRect; // Phase 60: skirmish AAR [Rematch]
+    Rect2 _lastAarSetupBtnRect; // Phase 60: skirmish AAR [Change Setup]
     readonly List<(Rect2 Rect, int ShipId)> _lastRosterCardRects = new();
 
     // Shared geometry for the weapon strip so input hit-testing matches _Draw.
@@ -690,7 +692,7 @@ public partial class Atlas
 
     void DrawBattleConcludedBanner(CombatWorld w)
     {
-        if (!CombatEngine.IsBattleOver(w)) { _lastAarReturnBtnRect = default; return; }
+        if (!CombatEngine.IsBattleOver(w)) { _lastAarReturnBtnRect = default; _lastAarRematchBtnRect = default; _lastAarSetupBtnRect = default; return; }
         int friendlyRem = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
         int hostileRem = w.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
         int friendlyRet = w.Ships.Count(s => s.Team == 0 && s.Retreated);
@@ -743,7 +745,32 @@ public partial class Atlas
             rightLines.Add(( $"Est. Salvage: +{hostileLost * 2} Metal · +{hostileLost * 2} Fuel · +{hostileLost} Supplies", emerald));
         for (int i = 0; i < leftLines.Count; i++) DrawString(font, new Vector2(lx, origin.Y + 100f + i * 16f), leftLines[i].Text, fontSize: 11, modulate: leftLines[i].Color);
         for (int i = 0; i < rightLines.Count; i++) DrawString(font, new Vector2(rx, origin.Y + 100f + i * 16f), rightLines[i].Text, fontSize: 11, modulate: rightLines[i].Color);
-        // Phase 55: crisp centered clickable return button (replaces the plain hint line).
+        // Phase 60: skirmish AAR gets three footer buttons; campaign keeps
+        // the single Phase 55 return button.
+        if (_activeEncounterIsSkirmish)
+        {
+            _lastAarReturnBtnRect = default;
+            var specs = new (string Text, Color Accent)[] { ("[Rematch]", cyan), ("[Change Setup]", amber), ("[Return]", emerald) };
+            float[] widths = specs.Select(s => Math.Max(84f, font.GetStringSize(s.Text, HorizontalAlignment.Left, -1, 11).X + 16f)).ToArray();
+            float totalW = widths.Sum() + 16f; // two 8px gaps
+            float x = origin.X + (panelW - totalW) / 2f;
+            float y = origin.Y + panelH - 38f;
+            for (int i = 0; i < specs.Length; i++)
+            {
+                var r = new Rect2(new Vector2(x, y), new Vector2(widths[i], 26f));
+                if (i == 0) _lastAarRematchBtnRect = r;
+                else if (i == 1) _lastAarSetupBtnRect = r;
+                else _lastAarReturnBtnRect = r;
+                bool hov = r.HasPoint(GetViewport().GetMousePosition());
+                DrawRect(r, hov ? new Color(specs[i].Accent, 0.45f) : new Color(specs[i].Accent, 0.22f));
+                DrawRect(r, hov ? specs[i].Accent : new Color(specs[i].Accent, 0.7f), filled: false, width: hov ? 2f : 1f);
+                float btnTw2 = font.GetStringSize(specs[i].Text, HorizontalAlignment.Left, -1, 11).X;
+                DrawString(font, r.Position + new Vector2((r.Size.X - btnTw2) / 2f, 17f), specs[i].Text, fontSize: 11, modulate: hov ? pale : specs[i].Accent);
+                x += widths[i] + 8f;
+            }
+            return;
+        }
+        _lastAarRematchBtnRect = default; _lastAarSetupBtnRect = default;
         string btnText = defeat ? "[Return to System]" : "[Return to System & Collect Salvage]";
         float btnW = Math.Max(220f, font.GetStringSize(btnText, HorizontalAlignment.Left, -1, 11).X + 16f);
         var btnRect = new Rect2(new Vector2(origin.X + (panelW - btnW) / 2f, origin.Y + panelH - 38f), new Vector2(btnW, 26f));
@@ -775,7 +802,23 @@ public partial class Atlas
     bool TryHandleCombatHudClick(Vector2 screenPos)
     {
         if (combatWorld == null) return false;
-        if (_lastAarReturnBtnRect.HasArea() && _lastAarReturnBtnRect.HasPoint(screenPos)) { ToggleEncounter(); return true; }
+        if (_activeEncounterIsSkirmish && _lastAarRematchBtnRect.HasArea() && _lastAarRematchBtnRect.HasPoint(screenPos))
+        {
+            if (!string.IsNullOrEmpty(_lastSkirmishScenario))
+                StartSkirmish(_lastSkirmishScenario, _lastSkirmishMode, _lastSkirmishHull, _lastSkirmishSeed + 1, _lastSkirmishFittedWeapons);
+            return true;
+        }
+        if (_activeEncounterIsSkirmish && _lastAarSetupBtnRect.HasArea() && _lastAarSetupBtnRect.HasPoint(screenPos))
+        {
+            EndSkirmishEncounter();
+            OpenSkirmishMenu();
+            return true;
+        }
+        if (_lastAarReturnBtnRect.HasArea() && _lastAarReturnBtnRect.HasPoint(screenPos))
+        {
+            if (_activeEncounterIsSkirmish) EndSkirmishEncounter(); else ToggleEncounter();
+            return true;
+        }
         if (_lastCombatSpeedPillRect.HasPoint(screenPos)) { CycleCombatSpeed(1); QueueRedraw(); return true; }
         if (_lastFreeCamPillRect.HasPoint(screenPos)) { combatFollowPlayer = true; QueueRedraw(); return true; }
         foreach (var (rect, order) in _lastOrderPillRects)

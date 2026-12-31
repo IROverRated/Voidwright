@@ -179,6 +179,13 @@ public partial class Atlas : Node2D
     bool combatSystemKeyPrev;
     bool combatShieldFocusKeyPrev;
     bool _combatPaused; // Visual Slice 26: tactical pause freezes CombatEngine.Step only.
+    // Phase 60: last SkirmishMenu launch, for AAR [Rematch] / [Change Setup].
+    bool _activeEncounterIsSkirmish;
+    string _lastSkirmishScenario = "";
+    CombatMode _lastSkirmishMode;
+    string _lastSkirmishHull = "";
+    int _lastSkirmishSeed;
+    Dictionary<int, string>? _lastSkirmishFittedWeapons;
     bool _combatAutofire = true;
     float _combatSpeedScale = 1.0f; // Phase 30: 0.5x / 1.0x / 1.5x tactical speed.
 
@@ -913,6 +920,8 @@ public partial class Atlas : Node2D
 
     void StartNewGame(int gameSeed, int systems = 150, string shape = "spiral", Settings? customSettings = null)
     {
+        _activeEncounterIsSkirmish = false;
+        combatWorld = null;
         campaign = CampaignEngine.StartNew(gameSeed, systems: systems, hardCap: 18, shape: shape, galaxySettings: customSettings);
         simRunning = true;
         tickAccum = 0;
@@ -1053,17 +1062,35 @@ public partial class Atlas : Node2D
         QueueRedraw();
     }
 
+    // Phase 60: end a sandbox skirmish without campaign cargo/succession
+    // side-effects (unlike CampaignEngine.ResolveEncounter).
+    void EndSkirmishEncounter()
+    {
+        if (campaign != null)
+        {
+            campaign.ActiveEncounter = null;
+            campaign.EncounterSystemId = null;
+        }
+        combatWorld = null;
+        _activeEncounterIsSkirmish = false;
+        RefreshUi();
+        QueueRedraw();
+    }
+
     void ToggleEncounter()
     {
         if (campaign == null) return;
         if (InCombat)
         {
-            CampaignEngine.ResolveEncounter(campaign);
+            if (_activeEncounterIsSkirmish) EndSkirmishEncounter();
+            else CampaignEngine.ResolveEncounter(campaign);
+            _activeEncounterIsSkirmish = false;
             PlaceShipAtCurrentSystem();
             RefreshUi();
             QueueRedraw();
             return;
         }
+        _activeEncounterIsSkirmish = false;
         CampaignEngine.StartEncounter(campaign, "Sector raider distress call", raiderCount: 3);
         combatZoom = 0.85f;
         _targetCombatZoom = combatZoom;
@@ -1086,7 +1113,17 @@ public partial class Atlas : Node2D
     {
         if (campaign == null) StartNewGame(42, systems: 150, shape: "spiral");
         if (campaign == null) return;
-        if (InCombat) CampaignEngine.ResolveEncounter(campaign);
+        if (InCombat)
+        {
+            if (_activeEncounterIsSkirmish) EndSkirmishEncounter();
+            else CampaignEngine.ResolveEncounter(campaign);
+        }
+        _activeEncounterIsSkirmish = true;
+        _lastSkirmishScenario = scenarioId;
+        _lastSkirmishMode = mode;
+        _lastSkirmishHull = playerHullId;
+        _lastSkirmishSeed = seed;
+        _lastSkirmishFittedWeapons = fittedWeapons?.ToDictionary(kv => kv.Key, kv => kv.Value);
         if (skirmishMenu != null) skirmishMenu.Visible = false;
         if (titleScreen != null) titleScreen.Visible = false;
         campaign.ActiveEncounter = CombatScenarios.CreateById(scenarioId, seed, mode, playerHullId);
@@ -1115,7 +1152,9 @@ public partial class Atlas : Node2D
         if (campaign == null) return;
         if (InCombat)
         {
-            CampaignEngine.ResolveEncounter(campaign);
+            if (_activeEncounterIsSkirmish) EndSkirmishEncounter();
+            else CampaignEngine.ResolveEncounter(campaign);
+            _activeEncounterIsSkirmish = false;
             PlaceShipAtCurrentSystem();
         }
         campaign.ActiveEncounter = CombatScenarios.CapitalFleetBattle(campaign.Seed ^ campaign.World.Tick);
@@ -1564,9 +1603,17 @@ public partial class Atlas : Node2D
                 }
                 if (CombatEngine.IsBattleOver(battle))
                 {
-                    CampaignEngine.ResolveEncounter(campaign);
-                    PlaceShipAtCurrentSystem();
-                    RefreshUi();
+                    // Phase 60: keep a finished skirmish encounter alive so
+                    // the AAR [Rematch]/[Change Setup]/[Return] buttons can
+                    // resolve it cleanly; campaign battles resolve as before.
+                    if (_activeEncounterIsSkirmish) { QueueRedraw(); }
+                    else
+                    {
+                        _activeEncounterIsSkirmish = false;
+                        CampaignEngine.ResolveEncounter(campaign);
+                        PlaceShipAtCurrentSystem();
+                        RefreshUi();
+                    }
                 }
             }
             var pl = battle.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
