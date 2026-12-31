@@ -808,6 +808,36 @@ Test("P4 directional front vs rear shields absorb damage on correct hemisphere",
     Assert(ship.RearShield<rearBefore-10 && ship.FrontShield>=frontAfterFront,"Rear hit should drain rear shield only");
 });
 
+Test("Phase 53 shield focus: CycleShieldFocus preserves total, shifts 70/30, 30/70, 50/50 caps and recharge respects caps",()=>{
+    var w=new CombatWorld{ ScenarioName="shield-focus-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ship=CombatEngine.SpawnShip(w,"FocusTarget",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    double maxShield=ship.Hull.MaxShield;
+    Assert(ship.ShieldFocus==ShieldFocus.Balanced,"Default focus should be Balanced");
+    Assert(Math.Abs(CombatEngine.FrontShieldCap(ship)-maxShield*0.5)<0.001 && Math.Abs(CombatEngine.RearShieldCap(ship)-maxShield*0.5)<0.001,"Balanced caps should be 50/50");
+    ship.FrontShield=maxShield*0.5; ship.RearShield=maxShield*0.5;
+    CombatEngine.CycleShieldFocus(ship);
+    Assert(ship.ShieldFocus==ShieldFocus.Front,"First cycle should be Front");
+    Assert(Math.Abs(ship.FrontShield+ship.RearShield-maxShield)<0.01,$"Front cycle should preserve total, got {ship.FrontShield}+{ship.RearShield}");
+    Assert(Math.Abs(ship.FrontShield-maxShield*0.70)<0.01 && Math.Abs(ship.RearShield-maxShield*0.30)<0.01,"Front cycle should split 70/30");
+    Assert(Math.Abs(CombatEngine.FrontShieldCap(ship)-maxShield*0.70)<0.001 && Math.Abs(CombatEngine.RearShieldCap(ship)-maxShield*0.30)<0.001,"Front caps should be 70/30");
+    CombatEngine.CycleShieldFocus(ship);
+    Assert(ship.ShieldFocus==ShieldFocus.Rear,"Second cycle should be Rear");
+    Assert(Math.Abs(ship.FrontShield+ship.RearShield-maxShield)<0.01,"Rear cycle should preserve total");
+    Assert(Math.Abs(ship.FrontShield-maxShield*0.30)<0.01 && Math.Abs(ship.RearShield-maxShield*0.70)<0.01,"Rear cycle should split 30/70");
+    CombatEngine.CycleShieldFocus(ship);
+    Assert(ship.ShieldFocus==ShieldFocus.Balanced,"Third cycle should return to Balanced");
+    Assert(Math.Abs(ship.FrontShield-maxShield*0.5)<0.01 && Math.Abs(ship.RearShield-maxShield*0.5)<0.01,"Balanced cycle should split 50/50");
+    // Recharge rates: Front-focused hemisphere recharges 1.4x, deprioritised 0.6x.
+    ship.ShieldFocus=ShieldFocus.Front; ship.FrontShield=0; ship.RearShield=0;
+    CombatEngine.Step(w);
+    Assert(Math.Abs(ship.FrontShield-ship.Hull.ShieldRechargePerTick*1.4)<0.001,$"Front recharge should be 1.4x, got {ship.FrontShield}");
+    Assert(Math.Abs(ship.RearShield-ship.Hull.ShieldRechargePerTick*0.6)<0.001,$"Rear recharge should be 0.6x, got {ship.RearShield}");
+    // Recharge never exceeds focused caps.
+    for(int i=0;i<400;i++) CombatEngine.Step(w);
+    Assert(ship.FrontShield<=CombatEngine.FrontShieldCap(ship)+0.001 && ship.RearShield<=CombatEngine.RearShieldCap(ship)+0.001,"Recharge should respect focused caps");
+    Assert(Math.Abs(ship.FrontShield-maxShield*0.70)<0.001 && Math.Abs(ship.RearShield-maxShield*0.30)<0.001,"Recharge should fill to focused caps");
+});
+
 Test("P4 flux: firing builds soft flux, shield hits build hard flux, hard flux persists up and bleeds down",()=>{
     var w=new CombatWorld{ ScenarioName="flux-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var ship=CombatEngine.SpawnShip(w,"FluxTarget",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);

@@ -29,6 +29,7 @@ public partial class Atlas
         DrawRect(rect, HudBorder, filled: false, width: 1f);
         var font = ThemeDB.FallbackFont;
         var thumb = new Rect2(origin + new Vector2(8f, 8f), new Vector2(36f, 36f));
+        _lastShieldFocusRect = thumb;
         DrawRect(thumb, new Color(0.09f, 0.14f, 0.22f, 0.95f));
         DrawRect(thumb, HudBorder, filled: false, width: 1f);
         if (SpriteBank.Get(SpriteBank.HullSpriteName(player.Hull.Id)) is Texture2D tex)
@@ -36,9 +37,10 @@ public partial class Atlas
         // Phase 7: front/rear shield hemisphere arcs wrapping the thumbnail.
         if (player.Hull.MaxShield > 0)
         {
-            double halfMax = player.Hull.MaxShield * 0.5;
-            float frontFrac = (float)Math.Clamp(player.FrontShield / halfMax, 0.0, 1.0);
-            float rearFrac = (float)Math.Clamp(player.RearShield / halfMax, 0.0, 1.0);
+            double frontCap = CombatEngine.FrontShieldCap(player);
+            double rearCap = CombatEngine.RearShieldCap(player);
+            float frontFrac = frontCap > 0 ? (float)Math.Clamp(player.FrontShield / frontCap, 0.0, 1.0) : 0f;
+            float rearFrac = rearCap > 0 ? (float)Math.Clamp(player.RearShield / rearCap, 0.0, 1.0) : 0f;
             DrawArc(thumb.GetCenter(), 22f, -MathF.PI, 0f, 16, new Color(cyan, 0.25f + 0.75f * frontFrac), 1.5f + 2f * frontFrac, true);
             DrawArc(thumb.GetCenter(), 22f, 0f, MathF.PI, 16, new Color(violet, 0.25f + 0.75f * rearFrac), 1.5f + 2f * rearFrac, true);
         }
@@ -48,6 +50,10 @@ public partial class Atlas
         string spdText = $"SPD {Math.Sqrt(player.Vx * player.Vx + player.Vy * player.Vy):0}/{player.Hull.MaxSpeed:0}";
         float spdW = font.GetStringSize(spdText, HorizontalAlignment.Left, -1, 10).X;
         DrawString(font, origin + new Vector2(panelW - spdW - 8f, 22f), spdText, fontSize: 10, modulate: cyan);
+        string focusTag = player.ShieldFocus switch { ShieldFocus.Front => "FWD", ShieldFocus.Rear => "AFT", _ => "BAL" };
+        Color focusTagCol = player.ShieldFocus switch { ShieldFocus.Front => cyan, ShieldFocus.Rear => violet, _ => dim };
+        float tagW = font.GetStringSize(focusTag, HorizontalAlignment.Left, -1, 9).X;
+        DrawString(font, origin + new Vector2(panelW - tagW - 8f, 38f), focusTag, fontSize: 9, modulate: focusTagCol);
         float y = origin.Y + 56f;
         double shieldFrac = player.Hull.MaxShield > 0 ? Math.Clamp((player.FrontShield + player.RearShield) / player.Hull.MaxShield, 0.0, 1.0) : 0.0;
         DrawHudBar(new Vector2(origin.X + 10f, y), panelW - 20f, (float)shieldFrac, new Color(0.36f, 0.78f, 1f), "SHIELD", $"{player.FrontShield + player.RearShield:0}/{player.Hull.MaxShield:0}");
@@ -156,6 +162,7 @@ public partial class Atlas
 
     Rect2[] _lastWeaponSlotRects = Array.Empty<Rect2>();
     readonly (Rect2 Rect, FleetOrder Order)[] _lastOrderPillRects = new (Rect2, FleetOrder)[6];
+    Rect2 _lastShieldFocusRect;
     Rect2 _lastSysBtnRect;
     Rect2 _lastAutofirePillRect;
     Rect2 _lastQrfPillRect;
@@ -763,6 +770,17 @@ public partial class Atlas
         if (_lastFreeCamPillRect.HasPoint(screenPos)) { combatFollowPlayer = true; QueueRedraw(); return true; }
         foreach (var (rect, order) in _lastOrderPillRects)
             if (rect.HasPoint(screenPos)) { IssueFleetOrder(order); QueueRedraw(); return true; }
+        if (_lastShieldFocusRect.HasPoint(screenPos))
+        {
+            var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+            if (player != null)
+            {
+                CombatEngine.CycleShieldFocus(player);
+                string label = player.ShieldFocus switch { ShieldFocus.Front => "SHIELDS: FRONT", ShieldFocus.Rear => "SHIELDS: REAR", _ => "SHIELDS: BALANCED" };
+                SpawnFloater(player.X, player.Y, label, cyan);
+            }
+            QueueRedraw(); return true;
+        }
         if (_lastSysBtnRect.HasPoint(screenPos))
         {
             var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);

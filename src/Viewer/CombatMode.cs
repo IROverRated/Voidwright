@@ -1293,7 +1293,8 @@ public partial class Atlas
                 if (s.IsPlayerControlled) DrawArc(sp, 370f * combatZoom, 0, MathF.Tau, 48, new Color(mint, 0.22f), 1f, true);
             }
 
-            float halfMax = (float)(s.Hull.MaxShield * 0.5);
+            float frontCap = (float)CombatEngine.FrontShieldCap(s);
+            float rearCap = (float)CombatEngine.RearShieldCap(s);
             // Visual Slice 18: hemispheres below 25% of MaxShield flicker fast
             // (deterministic sine seeded by ship id) so failing shields sputter.
             double flickT = Time.GetTicksMsec() / 1000.0;
@@ -1301,9 +1302,9 @@ public partial class Atlas
                 ? 0.45f + 0.55f * (0.5f + 0.5f * MathF.Sin((float)(flickT * 28.0 + s.Id * 2.399)))
                 : 1f;
             if (s.FrontShield > 1f)
-                DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(cyan, (0.15f + 0.65f * (float)(s.FrontShield / halfMax)) * FrontFlicker(s.FrontShield)), 2.0f, true);
+                DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(cyan, (0.15f + 0.65f * (frontCap > 0 ? (float)(s.FrontShield / frontCap) : 0f)) * FrontFlicker(s.FrontShield)), 2.0f + 1.0f * (frontCap > 0 ? (float)(s.FrontShield / frontCap) : 0f), true);
             if (s.RearShield > 1f)
-                DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, (0.15f + 0.55f * (float)(s.RearShield / halfMax)) * FrontFlicker(s.RearShield)), 1.6f, true);
+                DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, (0.15f + 0.55f * (rearCap > 0 ? (float)(s.RearShield / rearCap) : 0f)) * FrontFlicker(s.RearShield)), 1.6f + 0.8f * (rearCap > 0 ? (float)(s.RearShield / rearCap) : 0f), true);
             if (fxShips.TryGetValue(s.Id, out var fxSt))
             {
                 if (fxSt.FrontFlash > 0) DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(0.8f, 0.95f, 1f, fxSt.FrontFlash / 0.2f), 3.5f, true);

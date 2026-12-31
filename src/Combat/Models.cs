@@ -8,6 +8,13 @@ public enum CombatMode
     Arena       // Option A: bounded tactical arena box
 }
 
+public enum ShieldFocus
+{
+    Balanced,
+    Front,
+    Rear
+}
+
 public enum DamageType
 {
     Energy,
@@ -87,6 +94,7 @@ public sealed class CombatShip
     public double Angle { get; set; }
     public double FrontShield { get; set; }
     public double RearShield { get; set; }
+    public ShieldFocus ShieldFocus { get; set; } = ShieldFocus.Balanced;
     public double Armor { get; set; }
     public double HullHp { get; set; }
     public double Heat { get; set; }

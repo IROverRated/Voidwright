@@ -173,6 +173,7 @@ public partial class Atlas : Node2D
     float _targetCombatZoom = 0.85f; // Visual Slice 40: wheel target; combatZoom lerps toward it in _Process.
     bool combatShieldKeyPrev;
     bool combatSystemKeyPrev;
+    bool combatShieldFocusKeyPrev;
     bool _combatPaused; // Visual Slice 26: tactical pause freezes CombatEngine.Step only.
     bool _combatAutofire = true;
     float _combatSpeedScale = 1.0f; // Phase 30: 0.5x / 1.0x / 1.5x tactical speed.
@@ -1467,6 +1468,18 @@ public partial class Atlas : Node2D
                     Autofire: _combatAutofire);
                 combatShieldKeyPrev = shieldKey;
                 combatSystemKeyPrev = systemKey;
+                bool focusKey = Input.IsKeyPressed(Key.Z);
+                if (focusKey && !combatShieldFocusKeyPrev)
+                {
+                    var focusPlayer = battle.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+                    if (focusPlayer != null)
+                    {
+                        CombatEngine.CycleShieldFocus(focusPlayer);
+                        string label = focusPlayer.ShieldFocus switch { ShieldFocus.Front => "SHIELDS: FRONT", ShieldFocus.Rear => "SHIELDS: REAR", _ => "SHIELDS: BALANCED" };
+                        SpawnFloater(focusPlayer.X, focusPlayer.Y, label, cyan);
+                    }
+                }
+                combatShieldFocusKeyPrev = focusKey;
                 combatAccum += delta * _combatSpeedScale;
                 int steps = 0;
                 while (combatAccum >= CombatWorld.Dt && steps < 3)

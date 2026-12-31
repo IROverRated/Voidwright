@@ -55,6 +55,34 @@ public static class CombatEngine
         return ship;
     }
 
+    public static double FrontShieldCap(CombatShip s) => s.ShieldFocus switch
+    {
+        ShieldFocus.Front => s.Hull.MaxShield * 0.70,
+        ShieldFocus.Rear => s.Hull.MaxShield * 0.30,
+        _ => s.Hull.MaxShield * 0.50,
+    };
+
+    public static double RearShieldCap(CombatShip s) => s.Hull.MaxShield - FrontShieldCap(s);
+
+    public static void CycleShieldFocus(CombatShip ship)
+    {
+        ship.ShieldFocus = ship.ShieldFocus switch
+        {
+            ShieldFocus.Balanced => ShieldFocus.Front,
+            ShieldFocus.Front => ShieldFocus.Rear,
+            _ => ShieldFocus.Balanced,
+        };
+        double total = Math.Clamp(ship.FrontShield + ship.RearShield, 0.0, ship.Hull.MaxShield);
+        double frontFrac = ship.ShieldFocus switch { ShieldFocus.Front => 0.70, ShieldFocus.Rear => 0.30, _ => 0.50 };
+        double front = Math.Min(FrontShieldCap(ship), total * frontFrac);
+        double rear = Math.Min(RearShieldCap(ship), total - front);
+        // Preserve total exactly (within caps): any remainder from clamping goes to the other hemisphere.
+        if (front + rear < total) front = Math.Min(FrontShieldCap(ship), total - rear);
+        if (front + rear < total) rear = Math.Min(RearShieldCap(ship), total - front);
+        ship.FrontShield = front;
+        ship.RearShield = rear;
+    }
+
     public static void ApplyFittedWeapons(CombatShip ship, IReadOnlyDictionary<int, string> fittedWeapons)
     {
         if (fittedWeapons == null) return;
@@ -241,9 +269,10 @@ public static class CombatEngine
             // Recharge directional shields only while raised (not venting/overloaded)
             if (s.ShieldsUp && !s.Venting && !s.IsOverloaded)
             {
-                double halfShield = s.Hull.MaxShield * 0.5;
-                s.FrontShield = Math.Min(halfShield, s.FrontShield + s.Hull.ShieldRechargePerTick);
-                s.RearShield = Math.Min(halfShield, s.RearShield + s.Hull.ShieldRechargePerTick);
+                double frontMult = s.ShieldFocus switch { ShieldFocus.Front => 1.4, ShieldFocus.Rear => 0.6, _ => 1.0 };
+                double rearMult = s.ShieldFocus switch { ShieldFocus.Rear => 1.4, ShieldFocus.Front => 0.6, _ => 1.0 };
+                s.FrontShield = Math.Min(FrontShieldCap(s), s.FrontShield + s.Hull.ShieldRechargePerTick * frontMult);
+                s.RearShield = Math.Min(RearShieldCap(s), s.RearShield + s.Hull.ShieldRechargePerTick * rearMult);
             }
 
             if (s.IsPlayerControlled && playerInput != null)
