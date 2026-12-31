@@ -38,10 +38,15 @@ public sealed partial class DockMenu : PanelContainer
     EconomyWorld? _world;
     int _activeTab;
     int _refitShipIndex = 0;
+    // Phase 79: market quick-filter. 0 = All, 1 = In Cargo, 2 = Deals (<= base price).
+    int _marketFilter = 0;
 
     public DockMenu()
     {
         Visible = false;
+        // Reset the market filter on each modal open; preserve it across
+        // Refresh() calls (trades, tab rebuilds) while the modal stays open.
+        VisibilityChanged += () => { if (Visible) _marketFilter = 0; };
         MouseFilter = Control.MouseFilterEnum.Stop;
         AddThemeStyleboxOverride("panel", UiTheme.MakeModalStyle());
         _root.AddThemeConstantOverride("separation", 8);
@@ -762,6 +767,30 @@ public sealed partial class DockMenu : PanelContainer
 
         BuildBestExportBanner(world, station);
 
+        // Phase 79: quick-filter pills directly below the best-export banner.
+        var filterRow = new HBoxContainer();
+        filterRow.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(filterRow);
+        string[] filterLabels = { "[All]", "[In Cargo]", "[Deals \u2264avg]" };
+        for (int i = 0; i < filterLabels.Length; i++)
+        {
+            int filter = i;
+            var pill = new Button { Text = filterLabels[i], CustomMinimumSize = new Vector2(0, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            pill.AddThemeFontSizeOverride("font_size", 11);
+            if (filter == _marketFilter)
+            {
+                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.22f), Cyan, 1, 4, 8, 4));
+                pill.AddThemeColorOverride("font_color", Colors.White);
+            }
+            else
+            {
+                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(0.08f, 0.14f, 0.24f, 0.92f), UiTheme.BorderSubtle, 1, 4, 8, 4));
+                pill.AddThemeColorOverride("font_color", Muted);
+            }
+            pill.Pressed += () => { _marketFilter = filter; Refresh(world); };
+            filterRow.AddChild(pill);
+        }
+
         // Aligned header
         var header = new HBoxContainer();
         header.AddThemeConstantOverride("separation", 6);
@@ -777,10 +806,20 @@ public sealed partial class DockMenu : PanelContainer
         header.AddChild(tradeHead);
 
         bool any = false;
+        int shown = 0;
         foreach (var c in CommodityCatalog.All)
         {
             if (station.GetCapacity(c) <= 0 && !station.Quotes.Any(q => q.Commodity == c)) continue;
             any = true;
+            // Phase 79: quick-filter predicates.
+            if (_marketFilter == 1 && p.GetCargo(c) <= 0) continue;
+            if (_marketFilter == 2)
+            {
+                int baseP = CommodityCatalog.BasePrice(c);
+                if (station.AvailableToSell(c) <= 0 || baseP <= 0
+                    || PlayerActions.GetStationSellPrice(station, c) > baseP) continue;
+            }
+            shown++;
             var card = new HBoxContainer();
             card.AddThemeConstantOverride("separation", 6);
             AddCard(card);
@@ -789,7 +828,22 @@ public sealed partial class DockMenu : PanelContainer
             commCell.AddThemeConstantOverride("separation", 4);
             commCell.CustomMinimumSize = new Vector2(128, 0);
             SpriteBank.AddCommodityIcon(commCell, c, 20);
-            commCell.AddChild(MakeLabel(c.ToString(), Primary, 12));
+            var commText = new VBoxContainer();
+            commText.AddThemeConstantOverride("separation", 0);
+            commText.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            var nameLbl = MakeLabel(c.ToString(), Primary, 12);
+            nameLbl.ClipText = true;
+            commText.AddChild(nameLbl);
+            // Phase 79: gold CONTRACT badge for the active contract's commodity.
+            // PlayerShip has no ActiveContract; ActiveJob is the player's
+            // active delivery contract (its Commodity is the contract good).
+            if (p.ActiveJob != null && p.ActiveJob.Commodity == c)
+            {
+                var badge = MakeLabel("CONTRACT", Gold, 10);
+                badge.ClipText = true;
+                commText.AddChild(badge);
+            }
+            commCell.AddChild(commText);
             card.AddChild(commCell);
             // Stock (115)
             var stockCell = new HBoxContainer();
@@ -860,7 +914,11 @@ public sealed partial class DockMenu : PanelContainer
             allBtn.Pressed += () => { var (ok, msg) = PlayerActions.SellCommodity(world, ac, ha); SetStatus(msg, ok); Refresh(world); };
             trade.AddChild(allBtn);
         }
-        if (!any) AddNote("No commodities are traded at this station.");
+        if (shown == 0)
+        {
+            if (_marketFilter != 0) AddNote("No commodities match the active filter.");
+            else if (!any) AddNote("No commodities are traded at this station.");
+        }
         BuildCargoHoldCard(world, station);
     }
 
