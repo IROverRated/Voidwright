@@ -93,6 +93,7 @@ public sealed class CombatShip
     public double Vx { get; set; }
     public double Vy { get; set; }
     public double Angle { get; set; }
+    public double AngularVel { get; set; }
     public double FrontShield { get; set; }
     public double RearShield { get; set; }
     public ShieldFocus ShieldFocus { get; set; } = ShieldFocus.Balanced;

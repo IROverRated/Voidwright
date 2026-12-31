@@ -103,7 +103,9 @@ public sealed record HullDef(
     ShipSystemKind ShipSystem = ShipSystemKind.None,
     int SystemDurationTicks = 60,
     int SystemCooldownTicks = 200,
-    double SystemFluxCost = 15.0);
+    double SystemFluxCost = 15.0,
+    double Mass = 100.0,
+    double TurnAccel = 4.0);
 
 public static class HullCatalog
 {
@@ -112,16 +114,16 @@ public static class HullCatalog
         DisplayName: "Dart Interceptor",
         Role: "fighter",
         Radius: 10,
-        MaxSpeed: 215,
-        Accel: 290,
-        TurnRate: 4.2,
-        MaxShield: 45,
+        MaxSpeed: 235,
+        Accel: 340,
+        TurnRate: 4.8,
+        MaxShield: 35,
         ShieldRechargePerTick: 0.35,
-        MaxArmor: 35,
-        MaxHull: 70,
+        MaxArmor: 25,
+        MaxHull: 55,
         MaxHeat: 60,
         HeatDissipationPerTick: 0.75,
-        MaxFlux: 120,
+        MaxFlux: 110,
         FluxDissipation: 18,
         ShieldEfficiency: 0.9,
         ShieldUpkeep: 2.0,
@@ -130,24 +132,24 @@ public static class HullCatalog
             new("Port Autocannon", 8, -5, 0, 0.35, "ballistic", 7, 320, 560, 10, 5, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.05),
             new("Starboard Autocannon", 8, 5, 0, 0.35, "ballistic", 7, 320, 560, 10, 5, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.05)
         ],
-        ShipSystem: ShipSystemKind.PhaseCloak, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 12.0);
+        ShipSystem: ShipSystemKind.PhaseCloak, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 12.0, Mass: 15, TurnAccel: 14.0);
 
     public static readonly HullDef PatrolFrigate = new(
         Id: "patrol_frigate",
         DisplayName: "Aegis Patrol Frigate",
         Role: "frigate",
-        Radius: 17,
-        MaxSpeed: 155,
-        Accel: 175,
-        TurnRate: 2.5,
-        MaxShield: 140,
+        Radius: 16,
+        MaxSpeed: 175,
+        Accel: 220,
+        TurnRate: 3.1,
+        MaxShield: 95,
         ShieldRechargePerTick: 0.75,
-        MaxArmor: 110,
-        MaxHull: 190,
+        MaxArmor: 70,
+        MaxHull: 130,
         MaxHeat: 110,
         HeatDissipationPerTick: 1.2,
-        MaxFlux: 220,
-        FluxDissipation: 30,
+        MaxFlux: 200,
+        FluxDissipation: 28,
         ShieldEfficiency: 1.0,
         ShieldUpkeep: 4.0,
         Hardpoints:
@@ -156,19 +158,19 @@ public static class HullCatalog
             new("Forward Pulse", 14, 0, 0, 0.45, "ballistic", 9, 370, 580, 12, 7, DamageType.Kinetic, WeaponArchetype.PulseLaser, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.03),
             new("Point-Defense Laser", -6, 0, Math.PI, Math.PI, "pd", 12, 230, 900, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
-        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 18.0);
+        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 18.0, Mass: 45, TurnAccel: 7.5);
 
     public static readonly HullDef KestrelFreighter = new(
         Id: "kestrel_freighter",
         DisplayName: "Kestrel Light Freighter",
         Role: "freighter",
         Radius: 21,
-        MaxSpeed: 115,
-        Accel: 110,
-        TurnRate: 1.7,
-        MaxShield: 95,
+        MaxSpeed: 95,
+        Accel: 85,
+        TurnRate: 1.3,
+        MaxShield: 90,
         ShieldRechargePerTick: 0.45,
-        MaxArmor: 120,
+        MaxArmor: 115,
         MaxHull: 240,
         MaxHeat: 75,
         HeatDissipationPerTick: 0.9,
@@ -181,24 +183,24 @@ public static class HullCatalog
             new("Defense PD Turret", -4, 0, Math.PI, Math.PI, "pd", 10, 210, 880, 8, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4),
             new("Light Escort Gun", 10, 0, 0, 1.4, "ballistic", 5, 280, 500, 14, 5, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 3, SpreadRad: 0.05)
         ],
-        ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0);
+        ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0, Mass: 130, TurnAccel: 2.6);
 
     public static readonly HullDef RaiderCorvette = new(
         Id: "raider_corvette",
         DisplayName: "Corsair Raider Corvette",
         Role: "corvette",
-        Radius: 18,
-        MaxSpeed: 165,
-        Accel: 190,
-        TurnRate: 2.7,
-        MaxShield: 120,
+        Radius: 17,
+        MaxSpeed: 185,
+        Accel: 235,
+        TurnRate: 3.2,
+        MaxShield: 90,
         ShieldRechargePerTick: 0.65,
-        MaxArmor: 95,
-        MaxHull: 175,
+        MaxArmor: 65,
+        MaxHull: 125,
         MaxHeat: 120,
         HeatDissipationPerTick: 1.15,
-        MaxFlux: 240,
-        FluxDissipation: 32,
+        MaxFlux: 210,
+        FluxDissipation: 30,
         ShieldEfficiency: 1.05,
         ShieldUpkeep: 4.5,
         Hardpoints:
@@ -207,24 +209,24 @@ public static class HullCatalog
             new("Salvo Missile Pod", 2, 10, 0, 1.1, "missile", 22, 560, 290, 44, 12, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 2, BurstIntervalTicks: 4, SpreadRad: 0.16, SplashRadius: 24),
             new("Flank Repeater", -2, -9, -0.5, 1.9, "ballistic", 6, 340, 540, 10, 6, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.05)
         ],
-        ShipSystem: ShipSystemKind.FlareLauncher, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 10.0);
+        ShipSystem: ShipSystemKind.FlareLauncher, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 10.0, Mass: 55, TurnAccel: 8.0);
 
     public static readonly HullDef HeavyCruiser = new(
         Id: "cruiser_heavy",
         DisplayName: "Vanguard Heavy Cruiser",
         Role: "cruiser",
-        Radius: 28,
-        MaxSpeed: 95,
-        Accel: 85,
-        TurnRate: 1.2,
-        MaxShield: 320,
-        ShieldRechargePerTick: 1.2,
-        MaxArmor: 260,
-        MaxHull: 480,
+        Radius: 30,
+        MaxSpeed: 64,
+        Accel: 42,
+        TurnRate: 0.65,
+        MaxShield: 460,
+        ShieldRechargePerTick: 1.5,
+        MaxArmor: 380,
+        MaxHull: 680,
         MaxHeat: 160,
         HeatDissipationPerTick: 1.4,
-        MaxFlux: 480,
-        FluxDissipation: 52,
+        MaxFlux: 640,
+        FluxDissipation: 62,
         ShieldEfficiency: 0.95,
         ShieldUpkeep: 8.0,
         Hardpoints:
@@ -234,24 +236,24 @@ public static class HullCatalog
             new("Arc Beam", 12, -10, 0, 0.5, "energy", 30, 460, 680, 16, 13, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 10),
             new("Point-Defense Turret", -10, 0, Math.PI, Math.PI, "pd", 14, 260, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
-        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0);
+        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0, Mass: 480, TurnAccel: 1.15);
 
     public static readonly HullDef LancerDestroyer = new(
         Id: "destroyer_lancer",
         DisplayName: "Lancer Strike Destroyer",
         Role: "destroyer",
         Radius: 22,
-        MaxSpeed: 130,
-        Accel: 135,
-        TurnRate: 1.9,
-        MaxShield: 210,
+        MaxSpeed: 120,
+        Accel: 115,
+        TurnRate: 1.65,
+        MaxShield: 220,
         ShieldRechargePerTick: 0.8,
-        MaxArmor: 165,
-        MaxHull: 310,
+        MaxArmor: 180,
+        MaxHull: 330,
         MaxHeat: 120,
         HeatDissipationPerTick: 1.2,
-        MaxFlux: 320,
-        FluxDissipation: 40,
+        MaxFlux: 340,
+        FluxDissipation: 42,
         ShieldEfficiency: 0.95,
         ShieldUpkeep: 5.5,
         Hardpoints:
@@ -261,24 +263,24 @@ public static class HullCatalog
             new("HE Missile Launcher", 2, 12, 0, 1.1, "missile", 26, 600, 300, 46, 13, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 2, BurstIntervalTicks: 4, SpreadRad: 0.16, SplashRadius: 28),
             new("Point-Defense Turret", -8, 0, Math.PI, Math.PI, "pd", 13, 250, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
-        ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0);
+        ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0, Mass: 165, TurnAccel: 3.4);
 
     public static readonly HullDef BastionCarrier = new(
         Id: "carrier_bastion",
         DisplayName: "Bastion Fleet Carrier",
         Role: "carrier",
-        Radius: 32,
-        MaxSpeed: 80,
-        Accel: 70,
-        TurnRate: 0.95,
-        MaxShield: 360,
-        ShieldRechargePerTick: 1.2,
-        MaxArmor: 300,
-        MaxHull: 560,
+        Radius: 36,
+        MaxSpeed: 46,
+        Accel: 28,
+        TurnRate: 0.42,
+        MaxShield: 620,
+        ShieldRechargePerTick: 1.8,
+        MaxArmor: 480,
+        MaxHull: 920,
         MaxHeat: 160,
         HeatDissipationPerTick: 1.4,
-        MaxFlux: 520,
-        FluxDissipation: 56,
+        MaxFlux: 780,
+        FluxDissipation: 72,
         ShieldEfficiency: 0.90,
         ShieldUpkeep: 9.0,
         Hardpoints:
@@ -288,7 +290,7 @@ public static class HullCatalog
             new("HE Missile Battery", 4, 18, 0, 1.1, "missile", 24, 640, 300, 50, 14, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 3, BurstIntervalTicks: 4, SpreadRad: 0.20, SplashRadius: 32),
             new("Point-Defense Turret", -12, 0, Math.PI, Math.PI, "pd", 15, 260, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
-        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0);
+        ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0, Mass: 850, TurnAccel: 0.72);
 
     public static HullDef Get(string id) => id switch
     {

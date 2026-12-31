@@ -119,6 +119,7 @@ public static class CombatEngine
     static int EffectiveBurstCount(CombatShip s, HardpointDef hp) => hp.BurstCount + (hp.WeaponKind == "missile" && HasHullMod(s, "missile_racks") ? 1 : 0);
     static double ThrustMultiplier(CombatShip s) => (HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0) * (HasHullMod(s, "heavy_armor") ? 0.90 : 1.0);
     static double TurnMultiplier(CombatShip s) => HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0;
+    static double CoastDrag(CombatShip s) => s.Hull.Mass >= 400 ? 0.985 : 0.95;
 
     public static (double OffsetX, double OffsetY) ComputeFormationOffset(FleetFormation formation, int slotIndex, double wardHeading)
     {
@@ -343,6 +344,8 @@ public static class CombatEngine
             }
         }
 
+        ResolveShipCollisions(world);
+
         // 2b. Carrier strike-craft launching (max 2 active wings per carrier).
         foreach (var carrier in world.Ships.ToArray())
         {
@@ -385,6 +388,43 @@ public static class CombatEngine
             if (world.Impacts[i].RemainingTicks <= 0) world.Impacts.RemoveAt(i);
         }
         while (world.Impacts.Count > 64) world.Impacts.RemoveAt(0);
+    }
+
+    static void ResolveShipCollisions(CombatWorld world)
+    {
+        for (int i = 0; i < world.Ships.Count; i++)
+        {
+            var a = world.Ships[i];
+            if (!a.Alive || a.Retreated) continue;
+            for (int j = i + 1; j < world.Ships.Count; j++)
+            {
+                var b = world.Ships[j];
+                if (!b.Alive || b.Retreated) continue;
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                double minDist = a.Hull.Radius + b.Hull.Radius;
+                double d2 = dx * dx + dy * dy;
+                if (d2 >= minDist * minDist || d2 < 1e-12) continue;
+                double d = Math.Sqrt(d2);
+                double nx = dx / d, ny = dy / d;
+                double overlap = minDist - d;
+                double invMassA = 1.0 / Math.Max(1.0, a.Hull.Mass);
+                double invMassB = 1.0 / Math.Max(1.0, b.Hull.Mass);
+                double invSum = invMassA + invMassB;
+                a.X -= nx * overlap * (invMassA / invSum);
+                a.Y -= ny * overlap * (invMassA / invSum);
+                b.X += nx * overlap * (invMassB / invSum);
+                b.Y += ny * overlap * (invMassB / invSum);
+                double relVn = (b.Vx - a.Vx) * nx + (b.Vy - a.Vy) * ny;
+                if (relVn < 0)
+                {
+                    double impulse = -relVn * 1.4;
+                    a.Vx -= impulse * invMassA / invSum * nx;
+                    a.Vy -= impulse * invMassA / invSum * ny;
+                    b.Vx += impulse * invMassB / invSum * nx;
+                    b.Vy += impulse * invMassB / invSum * ny;
+                }
+            }
+        }
     }
 
     static void AddImpact(CombatWorld world, CombatImpact impact)
@@ -798,8 +838,20 @@ public static class CombatEngine
     {
         if (inp.ActivateSystem) TryActivateSystem(world, s);
         double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
-        if (inp.TurnLeft) s.Angle -= s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * CombatWorld.Dt;
-        if (inp.TurnRight) s.Angle += s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * CombatWorld.Dt;
+        double maxTurnRate = s.Hull.TurnRate * helmFactor * TurnMultiplier(s);
+        double turnAccel = s.Hull.TurnAccel * helmFactor * TurnMultiplier(s);
+        if (inp.TurnLeft || inp.TurnRight)
+        {
+            double desired = (inp.TurnLeft ? -1.0 : 1.0) * maxTurnRate;
+            s.AngularVel = Math.Clamp(s.AngularVel + Math.Sign(desired - s.AngularVel) * turnAccel * CombatWorld.Dt, -maxTurnRate, maxTurnRate);
+            if (Math.Abs(desired - s.AngularVel) <= turnAccel * CombatWorld.Dt) s.AngularVel = desired;
+        }
+        else
+        {
+            double step = turnAccel * CombatWorld.Dt;
+            s.AngularVel = Math.Abs(s.AngularVel) <= step ? 0.0 : s.AngularVel - Math.Sign(s.AngularVel) * step;
+        }
+        s.Angle = WrapAngle(s.Angle + s.AngularVel * CombatWorld.Dt);
         s.Thrusting = inp.Thrust;
         if (inp.Thrust)
         {
@@ -861,8 +913,8 @@ public static class CombatEngine
                 else
                 {
                     SteerTowardsAngle(world, s, ward.Angle, thrust: false);
-                    s.Vx *= 0.95;
-                    s.Vy *= 0.95;
+                    s.Vx *= CoastDrag(s);
+                    s.Vy *= CoastDrag(s);
                 }
                 FireTurrets(world, s, enemy, manualPrimaryFire: null);
                 return;
@@ -880,8 +932,8 @@ public static class CombatEngine
                 }
                 else
                 {
-                    s.Vx *= 0.95;
-                    s.Vy *= 0.95;
+                    s.Vx *= CoastDrag(s);
+                    s.Vy *= CoastDrag(s);
                 }
                 FireTurrets(world, s, enemy, manualPrimaryFire: null);
                 return;
@@ -935,7 +987,7 @@ public static class CombatEngine
                     SteerTowardsAngle(world, s, heading, thrust: true);
                 }
             }
-            else { s.Vx *= 0.95; s.Vy *= 0.95; }
+            else { s.Vx *= CoastDrag(s); s.Vy *= CoastDrag(s); }
             FireTurrets(world, s, flankTarget, manualPrimaryFire: null);
             return;
         }
@@ -945,7 +997,7 @@ public static class CombatEngine
             var interceptTarget = PickTarget(world, s);
             if (interceptTarget != null)
                 SteerTowardsAngle(world, s, Math.Atan2(interceptTarget.Y - s.Y, interceptTarget.X - s.X), thrust: true);
-            else { s.Vx *= 0.95; s.Vy *= 0.95; }
+            else { s.Vx *= CoastDrag(s); s.Vy *= CoastDrag(s); }
             FireTurrets(world, s, interceptTarget, manualPrimaryFire: null);
             return;
         }
@@ -1011,8 +1063,8 @@ public static class CombatEngine
         }
         else
         {
-            s.Vx *= 0.95;
-            s.Vy *= 0.95;
+            s.Vx *= CoastDrag(s);
+            s.Vy *= CoastDrag(s);
         }
 
         FireTurrets(world, s, enemy, manualPrimaryFire: null);
@@ -1631,8 +1683,17 @@ public static class CombatEngine
         }
         double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
         double diff = WrapAngle(targetAngle - s.Angle);
-        double maxStep = s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * CombatWorld.Dt;
-        s.Angle = WrapAngle(s.Angle + Math.Clamp(diff, -maxStep, maxStep));
+        double maxTurnRate = s.Hull.TurnRate * helmFactor * TurnMultiplier(s);
+        double turnAccel = s.Hull.TurnAccel * helmFactor * TurnMultiplier(s);
+        double stopDist = (s.AngularVel * s.AngularVel) / Math.Max(0.1, 2.0 * turnAccel);
+        double desiredVel = Math.Abs(diff) <= stopDist
+            ? Math.Sign(diff) * Math.Min(maxTurnRate, Math.Sqrt(Math.Max(0.0, 2.0 * turnAccel * Math.Abs(diff))))
+            : Math.Sign(diff) * maxTurnRate;
+        double accelStep = turnAccel * CombatWorld.Dt;
+        s.AngularVel = Math.Abs(desiredVel - s.AngularVel) <= accelStep ? desiredVel
+            : s.AngularVel + Math.Sign(desiredVel - s.AngularVel) * accelStep;
+        s.AngularVel = Math.Clamp(s.AngularVel, -maxTurnRate, maxTurnRate);
+        s.Angle = WrapAngle(s.Angle + s.AngularVel * CombatWorld.Dt);
         if (thrust && Math.Abs(diff) < 1.35)
         {
             s.Thrusting = true;

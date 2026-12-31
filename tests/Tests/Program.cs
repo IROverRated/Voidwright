@@ -934,7 +934,7 @@ Test("P4 flux: active venting doubles dissipation, drops shields, disables weapo
     CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Vent:true));
     Assert(ship.Venting && !ship.ShieldsUp,"Venting should drop shields");
     Assert(w.VentsPerformed==1,"VentsPerformed should increment");
-    Assert(Math.Abs(ship.TotalFlux-148)<0.01,$"Venting should dissipate 2x (2.0/tick), got total {ship.TotalFlux}");
+    Assert(Math.Abs(ship.TotalFlux-(150-2*ship.Hull.FluxDissipation*CombatWorld.Dt))<0.01,$"Venting should dissipate 2x, got total {ship.TotalFlux}");
     int shotsBefore=w.ShotsFired;
     CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true));
     Assert(w.ShotsFired==shotsBefore,"Weapons should be disabled while venting");
@@ -948,20 +948,21 @@ Test("Phase 74 vent-complete: +15% MaxShield split by ShieldFocus (Balanced/Fron
         var ship=CombatEngine.SpawnShip(w,"VentReward",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
         ship.ShieldFocus=focus; ship.FrontShield=front0; ship.RearShield=rear0; ship.SoftFlux=2; ship.HardFlux=0;
         CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Vent:true));
+        CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false));
         return (ship.FrontShield, ship.RearShield, ship.Venting, ship.ShieldsUp, ship.TotalFlux);
     }
-    double maxShield=140; // patrol_frigate MaxShield; bonus = 21
+    double maxShield=95; // patrol_frigate MaxShield; bonus = 14.25
     var balanced=RunVent(ShieldFocus.Balanced,0,0);
     Assert(!balanced.Venting && balanced.ShieldsUp && balanced.TotalFlux<=0.001,$"Balanced vent should complete cleanly, venting={balanced.Venting} shields={balanced.ShieldsUp} total={balanced.TotalFlux}");
-    // Same Step also applies one recharge tick (0.75 * 1.0 Balanced): 10.5 + 0.75 = 11.25 each.
-    Assert(Math.Abs(balanced.Front-(maxShield*0.15*0.5+0.75))<0.001 && Math.Abs(balanced.Rear-(maxShield*0.15*0.5+0.75))<0.001,$"Balanced bonus+recharge should be 11.25/11.25, got {balanced.Front}/{balanced.Rear}");
+    // Completing Step also applies one recharge tick (0.75 * 1.0 Balanced): 7.125 + 0.75 = 7.875 each.
+    Assert(Math.Abs(balanced.Front-(maxShield*0.15*0.5+0.75))<0.001 && Math.Abs(balanced.Rear-(maxShield*0.15*0.5+0.75))<0.001,$"Balanced bonus+recharge should be 7.875/7.875, got {balanced.Front}/{balanced.Rear}");
     var front=RunVent(ShieldFocus.Front,0,0);
     Assert(!front.Venting && front.ShieldsUp && front.TotalFlux<=0.001,$"Front vent should complete cleanly, venting={front.Venting} shields={front.ShieldsUp} total={front.TotalFlux}");
-    // Same Step also applies one recharge tick (0.75 * 1.4 front / 0.6 rear): 14.7+1.05=15.75, 6.3+0.45=6.75.
-    Assert(Math.Abs(front.Front-(maxShield*0.15*0.70+0.75*1.4))<0.001 && Math.Abs(front.Rear-(maxShield*0.15*0.30+0.75*0.6))<0.001,$"Front bonus+recharge should be 15.75/6.75, got {front.Front}/{front.Rear}");
-    var clampBalanced=RunVent(ShieldFocus.Balanced,69,69);
-    Assert(Math.Abs(clampBalanced.Front-maxShield*0.5)<0.001 && Math.Abs(clampBalanced.Rear-maxShield*0.5)<0.001,$"Balanced bonus should clamp to 70/70 caps, got {clampBalanced.Front}/{clampBalanced.Rear}");
-    var clampFront=RunVent(ShieldFocus.Front,97,41);
+    // Completing Step also applies one recharge tick (0.75 * 1.4 front / 0.6 rear): 9.975+1.05=10.975, 4.275+0.45=4.725.
+    Assert(Math.Abs(front.Front-(maxShield*0.15*0.70+0.75*1.4))<0.001 && Math.Abs(front.Rear-(maxShield*0.15*0.30+0.75*0.6))<0.001,$"Front bonus+recharge should be 10.975/4.725, got {front.Front}/{front.Rear}");
+    var clampBalanced=RunVent(ShieldFocus.Balanced,47,47);
+    Assert(Math.Abs(clampBalanced.Front-maxShield*0.5)<0.001 && Math.Abs(clampBalanced.Rear-maxShield*0.5)<0.001,$"Balanced bonus should clamp to 47.5/47.5 caps, got {clampBalanced.Front}/{clampBalanced.Rear}");
+    var clampFront=RunVent(ShieldFocus.Front,66,28);
     Assert(Math.Abs(clampFront.Front-maxShield*0.70)<0.001 && Math.Abs(clampFront.Rear-maxShield*0.30)<0.001,$"Front bonus should clamp to 98/42 caps, got {clampFront.Front}/{clampFront.Rear}");
 });
 
@@ -1159,16 +1160,16 @@ Test("Slice 14 Kinetic deals 2x shield damage and hard flux vs Energy, HE deals 
     (double front,double hard) HitShield(DamageType type){
         var w=new CombatWorld{ ScenarioName="dt-shield", Mode=CombatMode.Arena, Seed=1, RngState=1 };
         var ship=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
-        ship.FrontShield=70; ship.RearShield=70; ship.HardFlux=0; ship.SoftFlux=0; ship.ShieldsUp=true;
+        ship.ShieldFocus=ShieldFocus.Front; ship.FrontShield=66.5; ship.RearShield=28.5; ship.HardFlux=0; ship.SoftFlux=0; ship.ShieldsUp=true;
         w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=25, Radius=4, RemainingTicks=10, DamageType=type });
         CombatEngine.Step(w);
         return (ship.FrontShield, ship.HardFlux);
     }
     var kin=HitShield(DamageType.Kinetic); var en=HitShield(DamageType.Energy); var he=HitShield(DamageType.HighExplosive);
-    Assert(Math.Abs(kin.front-20)<0.01 && Math.Abs(kin.hard-50)<0.01,$"Kinetic shield 70->20, hard flux 50, got {kin.front}/{kin.hard}");
-    Assert(Math.Abs(en.front-45)<0.01 && Math.Abs(en.hard-25)<0.01,$"Energy shield 70->45, hard flux 25, got {en.front}/{en.hard}");
-    Assert(Math.Abs(he.front-57.5)<0.01 && Math.Abs(he.hard-12.5)<0.01,$"HE shield 70->57.5, hard flux 12.5, got {he.front}/{he.hard}");
-    Assert(70-kin.front==2*(70-en.front) && kin.hard==2*en.hard,"Kinetic is exactly 2x Energy vs shields");
+    Assert(Math.Abs(kin.front-16.5)<0.01 && Math.Abs(kin.hard-50)<0.01,$"Kinetic shield 66.5->16.5, hard flux 50, got {kin.front}/{kin.hard}");
+    Assert(Math.Abs(en.front-41.5)<0.01 && Math.Abs(en.hard-25)<0.01,$"Energy shield 66.5->41.5, hard flux 25, got {en.front}/{en.hard}");
+    Assert(Math.Abs(he.front-54)<0.01 && Math.Abs(he.hard-12.5)<0.01,$"HE shield 66.5->54, hard flux 12.5, got {he.front}/{he.hard}");
+    Assert(66.5-kin.front==2*(66.5-en.front) && kin.hard==2*en.hard,"Kinetic is exactly 2x Energy vs shields");
 });
 
 Test("Slice 14 HE strips armor far faster than Kinetic (0.5x armor multiplier)",()=>{
@@ -1493,41 +1494,73 @@ Test("Visual Slice 2 HeavyCruiser resolves in HullCatalog and spawns cleanly",()
     var def=HullCatalog.Get("cruiser_heavy");
     Assert(ReferenceEquals(def,HullCatalog.HeavyCruiser),"HullCatalog resolves cruiser_heavy");
     Assert(def.Id=="cruiser_heavy" && def.DisplayName=="Vanguard Heavy Cruiser" && def.Role=="cruiser","HeavyCruiser identity");
-    Assert(def.Radius==28 && def.MaxSpeed==95 && def.Accel==85 && def.TurnRate==1.2,"HeavyCruiser mobility");
-    Assert(def.MaxShield==320 && def.MaxArmor==260 && def.MaxHull==480 && def.MaxFlux==480 && def.FluxDissipation==52 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==8.0,"HeavyCruiser defenses/flux");
+    Assert(def.Radius==30 && def.MaxSpeed==64 && def.Accel==42 && def.TurnRate==0.65 && def.TurnAccel==1.15 && def.Mass==480,"HeavyCruiser mobility");
+    Assert(def.MaxShield==460 && def.MaxArmor==380 && def.MaxHull==680 && def.MaxFlux==640 && def.FluxDissipation==62 && def.ShieldRechargePerTick==1.5 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==8.0,"HeavyCruiser defenses/flux");
     Assert(def.ShipSystem==ShipSystemKind.FortressShield,"HeavyCruiser FortressShield");
     Assert(def.Hardpoints.Any(h=>h.DamageType==DamageType.Kinetic) && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Energy) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"HeavyCruiser hardpoint damage types");
     var w=new CombatWorld{ ScenarioName="cruiser-heavy", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var ship=CombatEngine.SpawnShip(w,"Vanguard",0,"cruiser_heavy",0,0,0,FleetOrder.Hold);
-    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==480 && ship.Armor==260 && ship.FrontShield+ship.RearShield==320,"HeavyCruiser spawns cleanly");
+    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==680 && ship.Armor==380 && ship.FrontShield+ship.RearShield==460,"HeavyCruiser spawns cleanly");
 });
 
 Test("Visual Slice 45 LancerDestroyer resolves in HullCatalog and spawns cleanly",()=>{
     var def=HullCatalog.Get("destroyer_lancer");
     Assert(ReferenceEquals(def,HullCatalog.LancerDestroyer),"HullCatalog resolves destroyer_lancer");
     Assert(def.Id=="destroyer_lancer" && def.DisplayName=="Lancer Strike Destroyer" && def.Role=="destroyer","LancerDestroyer identity");
-    Assert(def.Radius==22 && def.MaxSpeed==130 && def.Accel==135 && def.TurnRate==1.9,"LancerDestroyer mobility");
-    Assert(def.MaxShield==210 && def.MaxArmor==165 && def.MaxHull==310 && def.MaxFlux==320 && def.FluxDissipation==40 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==5.5,"LancerDestroyer defenses/flux");
+    Assert(def.Radius==22 && def.MaxSpeed==120 && def.Accel==115 && def.TurnRate==1.65 && def.TurnAccel==3.4 && def.Mass==165,"LancerDestroyer mobility");
+    Assert(def.MaxShield==220 && def.MaxArmor==180 && def.MaxHull==330 && def.MaxFlux==340 && def.FluxDissipation==42 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==5.5,"LancerDestroyer defenses/flux");
     Assert(def.ShipSystem==ShipSystemKind.BurnDrive,"LancerDestroyer BurnDrive");
     Assert(def.Hardpoints.Count(h=>h.DamageType==DamageType.Kinetic)==2 && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"LancerDestroyer hardpoints");
     var w=new CombatWorld{ ScenarioName="lancer-destroyer", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var ship=CombatEngine.SpawnShip(w,"Lancer",0,"destroyer_lancer",0,0,0,FleetOrder.Hold);
-    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==310 && ship.Armor==165 && ship.FrontShield+ship.RearShield==210,"LancerDestroyer spawns cleanly");
+    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==330 && ship.Armor==180 && ship.FrontShield+ship.RearShield==220,"LancerDestroyer spawns cleanly");
 });
 
 Test("Visual Slice 46 BastionCarrier resolves in HullCatalog and spawns cleanly",()=>{
     var def=HullCatalog.Get("carrier_bastion");
     Assert(ReferenceEquals(def,HullCatalog.BastionCarrier),"HullCatalog resolves carrier_bastion");
     Assert(def.Id=="carrier_bastion" && def.DisplayName=="Bastion Fleet Carrier" && def.Role=="carrier","BastionCarrier identity");
-    Assert(def.Radius==32 && def.MaxSpeed==80 && def.Accel==70 && def.TurnRate==0.95,"BastionCarrier mobility");
-    Assert(def.MaxShield==360 && def.MaxArmor==300 && def.MaxHull==560 && def.MaxFlux==520 && def.FluxDissipation==56 && def.ShieldEfficiency==0.90 && def.ShieldUpkeep==9.0,"BastionCarrier defenses/flux");
+    Assert(def.Radius==36 && def.MaxSpeed==46 && def.Accel==28 && def.TurnRate==0.42 && def.TurnAccel==0.72 && def.Mass==850,"BastionCarrier mobility");
+    Assert(def.MaxShield==620 && def.MaxArmor==480 && def.MaxHull==920 && def.MaxFlux==780 && def.FluxDissipation==72 && def.ShieldRechargePerTick==1.8 && def.ShieldEfficiency==0.90 && def.ShieldUpkeep==9.0,"BastionCarrier defenses/flux");
     Assert(def.ShipSystem==ShipSystemKind.FortressShield,"BastionCarrier FortressShield");
     Assert(def.Hardpoints.Count(h=>h.DamageType==DamageType.Energy)==2 && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"BastionCarrier hardpoints");
     var w=new CombatWorld{ ScenarioName="bastion-carrier", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var ship=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold);
-    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==560 && ship.Armor==300 && ship.FrontShield+ship.RearShield==360,"BastionCarrier spawns cleanly");
+    Assert(ship!=null && ReferenceEquals(ship.Hull,def) && ship.HullHp==920 && ship.Armor==480 && ship.FrontShield+ship.RearShield==620,"BastionCarrier spawns cleanly");
 });
 
+Test("Phase W1 ShipClass_MobilityMassAndDurabilityHierarchy",()=>{
+    var chain=new[]{HullCatalog.Interceptor,HullCatalog.RaiderCorvette,HullCatalog.PatrolFrigate,HullCatalog.LancerDestroyer,HullCatalog.HeavyCruiser,HullCatalog.BastionCarrier};
+    for(int i=1;i<chain.Length;i++){
+        Assert(chain[i-1].MaxSpeed>chain[i].MaxSpeed,$"MaxSpeed strictly decreases {chain[i-1].Id} > {chain[i].Id}");
+        Assert(chain[i-1].TurnRate>chain[i].TurnRate,$"TurnRate strictly decreases {chain[i-1].Id} > {chain[i].Id}");
+    }
+    var massChain=new[]{HullCatalog.Interceptor,HullCatalog.PatrolFrigate,HullCatalog.RaiderCorvette,HullCatalog.LancerDestroyer,HullCatalog.HeavyCruiser,HullCatalog.BastionCarrier};
+    for(int i=1;i<massChain.Length;i++) Assert(massChain[i-1].Mass<massChain[i].Mass,$"Mass strictly increases {massChain[i-1].Id} < {massChain[i].Id}");
+    var hullChain=new[]{HullCatalog.Interceptor,HullCatalog.RaiderCorvette,HullCatalog.PatrolFrigate,HullCatalog.LancerDestroyer,HullCatalog.HeavyCruiser,HullCatalog.BastionCarrier};
+    for(int i=1;i<hullChain.Length;i++) Assert(hullChain[i-1].MaxHull<hullChain[i].MaxHull,$"MaxHull strictly increases {hullChain[i-1].Id} < {hullChain[i].Id}");
+    Assert(HullCatalog.Interceptor.Mass==15 && HullCatalog.BastionCarrier.Mass==850,"W1 mass endpoints");
+});
+Test("Phase W1 AngularInertia_CapitalTurnsSlowerThanFighter",()=>{
+    int TicksToHeading(string hullId){
+        var w=new CombatWorld{ ScenarioName="w1-inertia", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var ship=CombatEngine.SpawnShip(w,"Turner",0,hullId,0,0,0,FleetOrder.Hold);
+        CombatEngine.SpawnShip(w,"Target",1,"interceptor",0,1000,Math.PI,FleetOrder.Hold);
+        double maxAngularVel=0;
+        for(int tick=1;tick<=300;tick++){
+            CombatEngine.Step(w);
+            maxAngularVel=Math.Max(maxAngularVel,Math.Abs(ship.AngularVel));
+            if(tick==1) Assert(ship.AngularVel>0 && ship.AngularVel<ship.Hull.TurnRate,$"{hullId} AngularVel ramps up smoothly, not snapped (got {ship.AngularVel})");
+            if(Math.Abs(Math.Atan2(Math.Sin(Math.PI/2-ship.Angle),Math.Cos(Math.PI/2-ship.Angle)))<0.05) return tick;
+        }
+        Assert(false,$"{hullId} never reached pi/2 heading (maxAngularVel={maxAngularVel})");
+        return -1;
+    }
+    int fighterTicks=TicksToHeading("interceptor");
+    int carrierTicks=TicksToHeading("carrier_bastion");
+    Assert(fighterTicks<60,$"fighter reaches 90deg quickly ({fighterTicks} ticks)");
+    Assert(carrierTicks>60 && carrierTicks>fighterTicks*3,$"carrier turns far slower ({carrierTicks} vs {fighterTicks} ticks)");
+});
 Test("Phase 3 LockedTargetId directs player turrets to locked enemy instead of nearest",()=>{
     var w=new CombatWorld{ ScenarioName="lock", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var player=CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
@@ -2997,8 +3030,8 @@ Test("Slice 16 SpawnPlayerEscorts and ApplyOutcomeToEconomy sync hull/CR and los
     var spawned=battle.Ships.Where(s=>s.LinkedPlayerEscortId.HasValue).ToList();
     Assert(spawned.Count==2,"both escorts spawned");
     Assert(spawned.All(s=>s.Team==0 && s.Order==FleetOrder.Escort && s.EscortTargetId==flagship.Id),"escorts on Team 0 escorting flagship");
-    Assert(Math.Abs(spawned.First(s=>s.LinkedPlayerEscortId==1).HullHp-190*0.8)<0.001,"escort hull scaled by HullFraction");
-    spawned.First(s=>s.LinkedPlayerEscortId==1).HullHp=95; // half hull
+    Assert(Math.Abs(spawned.First(s=>s.LinkedPlayerEscortId==1).HullHp-130*0.8)<0.001,"escort hull scaled by HullFraction");
+    spawned.First(s=>s.LinkedPlayerEscortId==1).HullHp=65; // half hull
     spawned.First(s=>s.LinkedPlayerEscortId==2).Alive=false;
     CombatEngine.ApplyOutcomeToEconomy(battle,w);
     Assert(p.Escorts.Count==1 && p.Escorts[0].Id==1,"destroyed escort removed");
@@ -3465,8 +3498,8 @@ Test("Slice 24 Intercept picks lightest hull over closer heavier hull",()=>{
     var light=CombatEngine.SpawnShip(w,"Light",1,"interceptor",0,400,Math.PI,FleetOrder.Hold);
     Assert(light.Hull.MaxHull<heavy.Hull.MaxHull,"light hull is lighter");
     Assert(CombatEngine.PickTarget(w,attacker)==light,"Intercept prefers lightest hull despite greater distance");
-    CombatEngine.Step(w);
-    Assert(attacker.Angle>0.05,$"Intercept steers toward light hull (angle {attacker.Angle:F3})");
+    for(int i=0;i<5;i++) CombatEngine.Step(w);
+    Assert(attacker.Angle>0.05 && attacker.AngularVel>0,$"Intercept steers toward light hull (angle {attacker.Angle:F3}, angularVel {attacker.AngularVel:F3})");
 });
 Test("Slice 24 HighExplosive attacker prefers overloaded/unshielded enemy at equal distance",()=>{
     var w=new CombatWorld{ScenarioName="he-role",Mode=CombatMode.Arena,Seed=1,RngState=1};
