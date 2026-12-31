@@ -1330,6 +1330,18 @@ public sealed partial class DockMenu : PanelContainer
     {
         var p = world.Player!;
         bool owns = p.FirmId == station.OwnerFirmId;
+        var owner = world.GetFirm(station.OwnerFirmId);
+        var banner = new PanelContainer();
+        banner.AddThemeStyleboxOverride("panel", owns
+            ? UiTheme.MakeBox(new Color(Emerald.R, Emerald.G, Emerald.B, 0.12f), Emerald, 1, 5, 10, 6)
+            : UiTheme.MakeBox(new Color(Amber.R, Amber.G, Amber.B, 0.10f), Amber, 1, 5, 10, 6));
+        _body.AddChild(banner);
+        var bannerLabel = MakeLabel(owns
+            ? $"PLAYER-OWNED FACILITY \u00B7 {station.InstalledModules.Count}/4 modules installed \u00B7 Build upgrades below using station stock & credits."
+            : $"OWNED BY {owner.Name.ToUpperInvariant()} \u00B7 Module construction requires station ownership. Build your own Mine (3,200 cr) or Refinery (3,200 cr) via the right sidebar ENTERPRISE panel.",
+            owns ? Colors.White : Primary, 12, autowrap: true);
+        bannerLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        banner.AddChild(bannerLabel);
         AddSection("STATION MODULES", Cyan);
         foreach (var mod in StationModules.All)
         {
@@ -1339,7 +1351,12 @@ public sealed partial class DockMenu : PanelContainer
             var info = new VBoxContainer();
             info.AddThemeConstantOverride("separation", 2);
             info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            info.AddChild(MakeLabel(ModuleDisplayName(mod.Id), Primary, 12));
+            var nameRow = new HBoxContainer();
+            nameRow.AddThemeConstantOverride("separation", 6);
+            nameRow.AddChild(MakeLabel(ModuleDisplayName(mod.Id), Primary, 12));
+            var statPill = ModuleStatPill(mod.Id);
+            if (statPill != null) nameRow.AddChild(statPill);
+            info.AddChild(nameRow);
             info.AddChild(MakeLabel(ModuleDescription(mod.Id), Muted, 12, autowrap: true));
             info.AddChild(CostCheckLabel(world, station, mod.MetalCost, mod.HullPartsCost, mod.ElectronicsCost, mod.CreditCost));
             card.AddChild(info);
@@ -1363,7 +1380,20 @@ public sealed partial class DockMenu : PanelContainer
             }
             AddCard(card);
         }
-        if (!owns) AddNote("You do not own this station, so module construction is disabled.");
+    }
+
+    Label? ModuleStatPill(string id)
+    {
+        Label? pill = id switch
+        {
+            "storage_bay" => MakePill("+40% CAPACITY", Cyan),
+            "production_wing" => MakePill("+25% OUTPUT", Emerald),
+            "solar_array" => MakePill("-30% FUEL OVERHEAD", Amber),
+            "defense_turret" => MakePill("+SECURITY / RAID DEFENSE", Violet),
+            _ => null
+        };
+        if (pill != null) pill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        return pill;
     }
 
     // ---- Tab 6: Faction Desk ----
