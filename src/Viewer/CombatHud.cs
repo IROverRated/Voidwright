@@ -587,17 +587,40 @@ public partial class Atlas
                 DrawColoredPolygon(tri, new Color(0.85f, 0.98f, 1f));
                 DrawPolyline([tri[0], tri[1], tri[2], tri[0]], new Color(0.36f, 0.78f, 1f), 1.2f, true);
             }
-            else if (s.Hull.Role is "cruiser" or "carrier" or "destroyer")
+            else if (s.Hull.Role is "carrier" or "cruiser")
             {
+                // Phase W6: capital anchor — bold 4.5px diamond + bright outer ring.
                 Color col = s.Team == 0 ? emerald : coral;
                 var dia = new Vector2[] { p + new Vector2(0, -4.5f), p + new Vector2(4.5f, 0), p + new Vector2(0, 4.5f), p + new Vector2(-4.5f, 0), p + new Vector2(0, -4.5f) };
+                DrawColoredPolygon(dia, new Color(col, 0.85f));
                 DrawPolyline(dia, col, 1.6f, true);
+                DrawArc(p, 6.5f, 0, MathF.Tau, 20, new Color(col, 0.9f), 1.4f, true);
                 DrawCircle(p, 1.5f, col);
             }
+            else if (s.Hull.Role == "destroyer")
+            {
+                // Phase W6: medium 3.2px directional triangle.
+                Color col = s.Team == 0 ? emerald : coral;
+                var fwd = new Vector2((float)Math.Cos(s.Angle), (float)Math.Sin(s.Angle));
+                var perp = new Vector2(-fwd.Y, fwd.X);
+                var tri = new Vector2[] { p + fwd * 3.2f, p - fwd * 2.4f + perp * 3.2f, p - fwd * 2.4f - perp * 3.2f };
+                DrawColoredPolygon(tri, new Color(col, 0.85f));
+                DrawPolyline([tri[0], tri[1], tri[2], tri[0]], col, 1.2f, true);
+            }
             else if (s.Hull.Role == "freighter")
-                DrawRect(new Rect2(p - new Vector2(3f, 3f), new Vector2(6f, 6f)), s.Team == 0 ? emerald : coral);
-            else
-                DrawCircle(p, 2.5f, s.Team == 0 ? emerald : coral);
+                DrawRect(new Rect2(p - new Vector2(3.2f, 3.2f), new Vector2(6.4f, 6.4f)), s.Team == 0 ? emerald : coral);
+            else if (s.Hull.Role is "frigate" or "corvette")
+            {
+                // Phase W6: crisp 2.4px directional chevron + pip.
+                Color col = s.Team == 0 ? emerald : coral;
+                var fwd = new Vector2((float)Math.Cos(s.Angle), (float)Math.Sin(s.Angle));
+                var perp = new Vector2(-fwd.Y, fwd.X);
+                DrawLine(p - fwd * 1.2f + perp * 2.4f, p + fwd * 2.4f, col, 1.4f, true);
+                DrawLine(p + fwd * 2.4f, p - fwd * 1.2f - perp * 2.4f, col, 1.4f, true);
+                DrawCircle(p, 1.2f, col);
+            }
+            else // fighter (interceptor)
+                DrawCircle(p, 1.5f, s.Team == 0 ? emerald : coral);
         }
         // Hostile missile pings: pulsing amber dots.
         float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f);

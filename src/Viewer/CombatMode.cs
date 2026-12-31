@@ -1831,37 +1831,68 @@ public partial class Atlas
                 DrawPolyline([.. poly, poly[0]], teamCol, 1.6f, true);
             }
 
-            // Visual Slice 18: rotating turret barrels (Pilot view only).
-            if (r >= 14f)
+            // Phase W6: visible rotating turret barrels on capital/destroyer
+            // hulls (Radius >= 22). Drawn right after the hull sprite and
+            // before the charge-up glint, along each turret's live AimAngle
+            // so slew-rate differences are watchable. Zero per-frame
+            // allocations: indexed loop, stack locals only.
+            if (s.Alive && !s.Retreated && s.Hull.Radius >= 22 && r >= 12f)
             {
-                foreach (var t in s.Turrets)
+                for (int ti = 0; ti < s.Turrets.Length; ti++)
                 {
-                    Vector2 tPos = sp + (fwd * (float)t.Def.LocalX + right * (float)t.Def.LocalY) * combatZoom;
+                    var t = s.Turrets[ti];
+                    var hp = t.Def;
+                    // Same mount-offset formula as charge-up glints / muzzle flashes.
+                    Vector2 tPos = sp + (fwd * (float)hp.LocalX + right * (float)hp.LocalY) * combatZoom;
                     Vector2 tDir = new((float)Math.Cos(t.AimAngle), (float)Math.Sin(t.AimAngle));
-                    // Recoil: max (3px) just after firing (Cooldown == CooldownTicks),
-                    // recovering smoothly to 0 as the cooldown counts down.
-                    float recoilFrac = t.Def.CooldownTicks > 0 ? Math.Clamp((float)t.Cooldown / t.Def.CooldownTicks, 0f, 1f) : 0f;
-                    float recoil = 3f * recoilFrac * recoilFrac; // ease-out recovery
-                    float barrelLen = Math.Max(8f, 14f * combatZoom);
+                    Vector2 perp = new(-tDir.Y, tDir.X);
+                    // Recoil: max (3px) just after firing, recovering smoothly.
+                    float recoilFrac = hp.CooldownTicks > 0 ? Math.Clamp((float)t.Cooldown / hp.CooldownTicks, 0f, 1f) : 0f;
+                    float recoil = 3f * recoilFrac * recoilFrac;
+                    bool heavy = hp.Damage >= 55;
+                    bool pd = hp.WeaponKind == "pd";
+                    float housingR = (heavy ? 3.2f : pd ? 1.8f : 2.4f) * Math.Clamp(combatZoom, 0.8f, 1.2f);
+                    DrawCircle(tPos, housingR, new Color(0.16f, 0.21f, 0.29f, 0.92f));
+                    DrawArc(tPos, housingR, 0, MathF.Tau, 12, new Color(0.55f, 0.68f, 0.82f, 0.75f), 1f, true);
                     Vector2 basePos = tPos - tDir * recoil;
-                    Vector2 tip = tPos + tDir * Math.Max(2f, barrelLen - recoil);
-                    DrawCircle(tPos, 3.5f, new Color(0.35f, 0.38f, 0.42f)); // gunmetal base
-                    DrawArc(tPos, 3.5f, 0, MathF.Tau, 12, new Color(0.6f, 0.64f, 0.68f), 1f, true);
-                    DrawLine(basePos, tip, pale, 1.6f, true);
-                    Color accent = t.Def.DamageType switch
+                    if (heavy)
                     {
-                        DamageType.Kinetic => new Color(1f, 0.85f, 0.3f),       // gold
-                        DamageType.HighExplosive => new Color(1f, 0.35f, 0.15f), // orange-red
-                        DamageType.Fragmentation => new Color(1f, 0.7f, 0.25f),  // amber
-                        _ => cyan,                                                // Energy
-                    };
-                    DrawCircle(tip, 2f, accent); // 2px tip accent
+                        float len = Math.Clamp(9.5f * combatZoom, 5f, 14f);
+                        Vector2 tip = tPos + tDir * Math.Max(2f, len - recoil);
+                        // Twin heavy barrels offset either side of the aim axis.
+                        DrawLine(basePos + perp * 1.1f, tip + perp * 1.1f, pale, 2.4f, true);
+                        DrawLine(basePos - perp * 1.1f, tip - perp * 1.1f, pale, 2.4f, true);
+                        DrawCircle(tip, 2f, cyan); // cyan energy tip accent
+                    }
+                    else if (pd)
+                    {
+                        float len = Math.Clamp(5.0f * combatZoom, 3f, 7f);
+                        Vector2 tip = tPos + tDir * Math.Max(2f, len - recoil);
+                        DrawLine(basePos, tip, pale, 1.3f, true);
+                        DrawCircle(tip, 1.5f, amber); // amber CIWS tip accent
+                    }
+                    else
+                    {
+                        float len = Math.Clamp(7.0f * combatZoom, 4f, 10f);
+                        Vector2 tip = tPos + tDir * Math.Max(2f, len - recoil);
+                        DrawLine(basePos, tip, pale, 1.8f, true);
+                        Color accent = hp.DamageType switch
+                        {
+                            DamageType.Kinetic => new Color(1f, 0.85f, 0.3f),
+                            DamageType.HighExplosive => new Color(1f, 0.35f, 0.15f),
+                            DamageType.Fragmentation => new Color(1f, 0.7f, 0.25f),
+                            _ => cyan,
+                        };
+                        DrawCircle(tip, 1.5f, accent);
+                    }
                     // Phase 12: capacitor ready glow on Beam Lances / Railguns.
-                    if (t.Cooldown == 0 && t.Def.Archetype is WeaponArchetype.BeamLance or WeaponArchetype.Railgun)
+                    if (t.Cooldown == 0 && hp.Archetype is WeaponArchetype.BeamLance or WeaponArchetype.Railgun)
                     {
-                        float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.008f + s.Id * 1.7f + (float)t.Def.LocalX);
-                        Color glowCol = t.Def.Archetype == WeaponArchetype.BeamLance ? new Color(0.36f, 0.85f, 1f) : new Color(1f, 0.8f, 0.3f);
-                        DrawCircle(tip, 3f, new Color(glowCol, 0.35f + 0.45f * pulse)); // 3px outer halo
+                        float len = Math.Clamp(9.5f * combatZoom, 5f, 14f);
+                        Vector2 tip = tPos + tDir * Math.Max(2f, len - recoil);
+                        float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.008f + s.Id * 1.7f + (float)hp.LocalX);
+                        Color glowCol = hp.Archetype == WeaponArchetype.BeamLance ? new Color(0.36f, 0.85f, 1f) : new Color(1f, 0.8f, 0.3f);
+                        DrawCircle(tip, 3f, new Color(glowCol, 0.35f + 0.45f * pulse));
                         DrawCircle(tip, 1.5f, new Color(1f, 1f, 1f, 0.6f + 0.4f * pulse));
                     }
                 }
