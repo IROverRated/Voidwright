@@ -3682,4 +3682,85 @@ Test("Phase 52 all 5 combat scenarios deterministic with zero NaN state",()=>{
         foreach(var s in w2.Ships) Assert(!double.IsNaN(s.X)&&!double.IsNaN(s.Y)&&!double.IsNaN(s.Vx)&&!double.IsNaN(s.Vy)&&!double.IsNaN(s.Angle)&&!double.IsNaN(s.HullHp), $"{name} ship {s.Name} has no NaN state");
     }
 });
+Test("Phase 58 full end-to-end campaign playtest: trade, bounty, fit, combat, repair, save/reload",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:40,hardCap:18);
+    var econ=camp.World.Economy;
+    var p=econ.Player!;
+    Assert(p.DockedStationId.HasValue,"player starts docked");
+    // Dock at a faction station in the current system so a bounty is available.
+    var factionStation=econ.Stations.FirstOrDefault(st=>st.SystemId==p.CurrentSystemId && econ.GetFirm(st.OwnerFirmId).FactionId>0);
+    Assert(factionStation!=null,"current system has a faction station");
+    if(p.DockedStationId!=factionStation!.Id) Assert(PlayerActions.Dock(econ,factionStation.Id).Ok,"dock at faction station");
+    var st=econ.GetStation(p.DockedStationId!.Value);
+    // Ensure ample credits and physical stock for every purchase below.
+    var firm=PlayerActions.GetPlayerFirm(econ); firm.Credits+=20000; econ.InitialTotalCredits+=20000;
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+30; econ.Inventory.Founding[c]+=30; }
+    EconomyChecks.Reconcile(econ);
+    // 1. Buy & sell a commodity.
+    Assert(PlayerActions.BuyCommodity(econ,Commodity.Metal,2).Ok,"buy Metal");
+    Assert(p.GetCargo(Commodity.Metal)>=2,"Metal in cargo after buy");
+    Assert(PlayerActions.SellCommodity(econ,Commodity.Metal,1).Ok,"sell Metal");
+    Assert(p.GetCargo(Commodity.Metal)>=1,"Metal remains after selling one");
+    EconomyChecks.Reconcile(econ);
+    // 2. Accept the station's Raider Bounty.
+    Assert(PlayerActions.AcceptBounty(econ).Ok,"accept bounty");
+    Assert(p.ActiveBounty!=null,"ActiveBounty set");
+    int bountyFaction=p.ActiveBounty!.IssuerFactionId;
+    int standingBefore=p.GetStanding(bountyFaction);
+    // 3. Commission escort, fit custom weapons, install hull mods, bookmarks, formation/order.
+    var escortBuy=PlayerActions.BuyEscortShip(econ,"patrol_frigate","E2E Escort"); Assert(escortBuy.Ok,escortBuy.Message);
+    int escortId=p.Escorts[^1].Id;
+    Assert(PlayerActions.FitFlagshipWeapon(econ,0,"tachyon_lance",680).Ok,"fit tachyon_lance on flagship");
+    Assert(PlayerActions.FitEscortWeapon(econ,escortId,0,"siege_torpedo",620).Ok,"fit siege_torpedo on escort");
+    Assert(PlayerActions.InstallHullMod(econ,"targeting_core").Ok,"install targeting_core");
+    Assert(PlayerActions.InstallHullMod(econ,"missile_racks").Ok,"install missile_racks");
+    int bm1=econ.Map.Systems[0].Id, bm2=econ.Map.Systems[1].Id;
+    Assert(PlayerActions.ToggleBookmark(econ,bm1) && PlayerActions.ToggleBookmark(econ,bm2),"bookmark two systems");
+    Assert(p.BookmarkedSystems.SetEquals(new[]{bm1,bm2}),"two bookmarks recorded");
+    p.FleetFormation="Line";
+    p.Escorts.First(e=>e.Id==escortId).DefaultOrder="Flank";
+    EconomyChecks.Reconcile(econ);
+    // 4. Start campaign encounter and verify loadout/formation propagation.
+    var battle=CampaignEngine.StartEncounter(camp,"Phase 58 bounty",raiderCount:1);
+    var flagship=battle.Ships.First(s=>s.IsPlayerControlled);
+    Assert(flagship.Turrets.Any(t=>t.Def.Name=="Tachyon Heavy Lance"),"flagship has tachyon_lance");
+    Assert(flagship.InstalledHullMods.Contains("targeting_core") && flagship.InstalledHullMods.Contains("missile_racks"),"flagship has targeting_core + missile_racks");
+    var spawnedEscort=battle.Ships.First(s=>s.LinkedPlayerEscortId==escortId);
+    Assert(spawnedEscort.Turrets.Any(t=>t.Def.Name=="Hammerhead Torpedo Pod"),"escort has siege_torpedo");
+    Assert(spawnedEscort.Order==FleetOrder.Flank,"escort order is Flank");
+    Assert(battle.Team0Formation==FleetFormation.Line,"Team0Formation is Line");
+    // 5. Run combat to a decisive player victory, then resolve into the campaign.
+    var outcome=CombatEngine.Run(battle,1800);
+    Assert(outcome.IsOver && outcome.Team1Alive==0 && flagship.Alive,$"decisive player victory: {outcome.Scenario} t1Alive={outcome.Team1Alive} flagshipAlive={flagship.Alive}");
+    CombatEngine.ApplyOutcomeToEconomy(battle,econ);
+    var (res,summary)=CampaignEngine.ResolveEncounter(camp);
+    Assert(res=="Victory",$"ResolveEncounter victory: {res}: {summary}");
+    Assert(p.BountiesCompleted==1,"BountiesCompleted == 1");
+    Assert(p.ActiveBounty==null,"ActiveBounty cleared");
+    Assert(p.EnemiesDestroyed>0,"EnemiesDestroyed > 0");
+    Assert(p.BattlesWon>=1,"BattlesWon >= 1");
+    Assert(p.GetStanding(bountyFaction)>standingBefore,"faction standing increased");
+    EconomyChecks.Reconcile(econ);
+    // 6. Dock, repair/restore, remove a hull mod, then save & reload.
+    var home=econ.Stations.First(s=>s.SystemId==p.CurrentSystemId);
+    Assert(PlayerActions.Dock(econ,home.Id).Ok,"re-dock after combat");
+    var repair=PlayerActions.RepairAndRestoreFleet(econ); Assert(repair.Ok,repair.Message);
+    Assert(p.CombatReadiness==1.0,"readiness restored");
+    Assert(PlayerActions.RemoveHullMod(econ,"missile_racks").Ok,"remove missile_racks");
+    Assert(!p.InstalledHullMods.Contains("missile_racks") && p.InstalledHullMods.Contains("targeting_core"),"missile_racks removed, targeting_core kept");
+    EconomyChecks.Reconcile(econ);
+    string path=TempFile();
+    try{
+        WorldSave.Save(camp.World,path);
+        var reloaded=WorldSave.Load(path); var rp=reloaded.Economy.Player!;
+        Assert(rp.BountiesCompleted==1 && rp.BattlesWon==p.BattlesWon && rp.EnemiesDestroyed==p.EnemiesDestroyed,"reloaded combat counters match");
+        Assert(rp.ActiveBounty==null && rp.FleetFormation=="Line","reloaded bounty/formation match");
+        Assert(rp.BookmarkedSystems.SetEquals(p.BookmarkedSystems),"reloaded bookmarks match");
+        Assert(rp.InstalledHullMods.Count==1 && rp.InstalledHullMods.Contains("targeting_core"),"reloaded hull mods match");
+        Assert(rp.FittedWeapons[0]=="tachyon_lance","reloaded flagship weapon matches");
+        Assert(rp.Escorts.Count==p.Escorts.Count && rp.Escorts.First(e=>e.Id==escortId).DefaultOrder=="Flank" && rp.Escorts.First(e=>e.Id==escortId).FittedWeapons[0]=="siege_torpedo","reloaded escort matches");
+        Assert(reloaded.Economy.GetFirm(rp.FirmId).Credits==PlayerActions.GetPlayerFirm(econ).Credits,"reloaded credits match");
+        EconomyChecks.Reconcile(reloaded.Economy);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");
