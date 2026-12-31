@@ -4208,4 +4208,32 @@ Test("Phase 91 CombatQrf_ReinforcementsSpawnOnCooldownAndTrigger",()=>{
     Assert(!CombatEngine.TryCallPlayerQrf(w),"QRF should remain on cooldown after deployment");
     Assert(w.Reinforcements.Count==1,"No extra wave after cooldown rejection");
 });
+Test("Phase W7 ArmorRicochet_LightAutocannonRicochetsOffCapitalArmor",()=>{
+    (CombatWorld W,CombatShip Ship,double ArmorBefore) Hit(double dmg,DamageType type){
+        var w=new CombatWorld{ ScenarioName="w7-ricochet", Mode=CombatMode.Arena, Seed=42, RngState=42 };
+        var s=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold);
+        s.ShieldsUp=false; s.FrontShield=0; s.RearShield=0; s.HardFlux=s.Hull.MaxFlux*0.5; s.Armor=480; s.HullHp=s.Hull.MaxHull; // mid flux keeps StepFlux from re-raising shields
+        double armorBefore=s.Armor;
+        double r=s.Hull.Radius;
+        w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=r+5, Y=0, Vx=-200, Vy=0, Damage=dmg, DamageType=type, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+        CombatEngine.Step(w);
+        return (w,s,armorBefore);
+    }
+    var light=Hit(7,DamageType.Kinetic);
+    Assert(light.W.Impacts.Any(i=>i.Kind=="armor_ricochet"),"light Kinetic hit ricochets off 480 armor");
+    Assert(light.ArmorBefore-light.Ship.Armor < 0.35*7,$"ricochet armor loss <35% of raw damage, got {light.ArmorBefore-light.Ship.Armor}");
+    var heavy=Hit(85,DamageType.HighExplosive);
+    Assert(heavy.W.Impacts.Any(i=>i.Kind=="armor"),"heavy HighExplosive hit punches through as armor");
+    Assert(!heavy.W.Impacts.Any(i=>i.Kind=="armor_ricochet"),"heavy HighExplosive hit is not a ricochet");
+});
+Test("Phase W7 CombatPacing_AllSixScenariosActiveAndFinite300Ticks",()=>{
+    string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel","bastion_siege","asteroid_ambush"];
+    foreach(var id in ids){
+        var w=CombatScenarios.CreateById(id,42,CombatMode.Continuous);
+        for(int i=0;i<300;i++) CombatEngine.Step(w);
+        foreach(var s in w.Ships) Assert(!double.IsNaN(s.X)&&!double.IsInfinity(s.X)&&!double.IsNaN(s.Y)&&!double.IsInfinity(s.Y),"finite position in "+id+": "+s.Name);
+        Assert(w.ShotsFired>=20,$"{id} ShotsFired>=20, got {w.ShotsFired}");
+        Assert(w.Ships.Sum(s=>s.BattleDamageDealt)>0,$"{id} positive total BattleDamageDealt");
+    }
+});
 Console.WriteLine($"{passed} tests passed");

@@ -403,6 +403,7 @@ public partial class Atlas
                     if (!onTarget) continue;
                     if (hit.Kind == "flank_crit") fxHitMarkerColor = new Color(1f, 0.85f, 0.25f); // #ffd940 gold
                     else if (hit.Kind == "shield") fxHitMarkerColor = new Color(0.36f, 0.90f, 1f); // #5ce6ff cyan
+                    else if (hit.Kind == "armor_ricochet") fxHitMarkerColor = new Color(0.75f, 0.82f, 0.90f); // cool steel-silver
                     else if (hit.Kind == "armor") fxHitMarkerColor = new Color(1f, 0.67f, 0.23f); // #ffaa3b amber
                     else if (hit.Kind == "hull") fxHitMarkerColor = new Color(1f, 0.35f, 0.32f); // #ff5a52 coral
                     else continue;
@@ -588,10 +589,24 @@ public partial class Atlas
         }
         foreach (var imp in w.Impacts)
         {
-            if (imp.Kind != "flank_crit" && imp.Kind != "flare_burst") continue;
+            if (imp.Kind != "flank_crit" && imp.Kind != "flare_burst" && imp.Kind != "armor_ricochet") continue;
             if (imp.RemainingTicks != imp.MaxTicks) continue;
             if (!fxSeenImpactFx.Add($"{w.Tick}|{imp.Kind}|{imp.X}|{imp.Y}")) continue;
             if (imp.Kind == "flank_crit") SpawnFlankCritFx(imp.X, imp.Y);
+            else if (imp.Kind == "armor_ricochet")
+            {
+                // Phase W7: 3-4 fast glancing silver-white sparks deflected
+                // roughly perpendicular to the impact normal.
+                int count = 3 + (FxRand() < 0.5 ? 1 : 0);
+                double side = FxRand() < 0.5 ? 1.0 : -1.0;
+                for (int i = 0; i < count; i++)
+                {
+                    double a = imp.Angle + side * Math.PI / 2.0 + (FxRand() - 0.5) * 0.6;
+                    double speed = 220.0 + FxRand() * 200.0;
+                    if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+                    fxSparks.Add(new SparkFx { X = imp.X, Y = imp.Y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.25 + FxRand() * 0.2, Color = new Color(0.88f, 0.93f, 1.0f) });
+                }
+            }
             else SpawnFlareBurst(imp.X, imp.Y);
         }
         // Phase 37: continuous BeamLance contact scorch sparks, 1-2 per
@@ -1396,6 +1411,15 @@ public partial class Atlas
                     float a0 = (float)imp.Angle;
                     DrawArc(p, r, a0 - 0.7f, a0 + 0.7f, 12, new Color(0.5f, 0.9f, 1f, 0.55f * fade), 2.4f, true);
                     DrawArc(p, r + 3f, a0 - 0.45f, a0 + 0.45f, 10, new Color(0.8f, 0.97f, 1f, 0.8f * fade), 1.4f, true);
+                    DrawCircle(p, 2.6f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    break;
+                }
+                case "armor_ricochet":
+                {
+                    // Phase W7: crisp brief silver-white glancing glint ring/streak.
+                    DrawArc(p, 10f, (float)imp.Angle - 0.9f, (float)imp.Angle + 0.9f, 12, new Color(0.88f, 0.93f, 1.0f, 0.9f * fade), 1.8f, true);
+                    double ga = imp.Angle + Math.PI / 2.0;
+                    DrawLine(p, p + new Vector2((float)Math.Cos(ga), (float)Math.Sin(ga)) * 14f, new Color(0.88f, 0.93f, 1.0f, 0.95f * fade), 1.6f, true);
                     DrawCircle(p, 2.6f, new Color(1f, 1f, 1f, 0.95f * fade));
                     break;
                 }

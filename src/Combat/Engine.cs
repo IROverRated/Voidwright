@@ -1622,12 +1622,15 @@ public static class CombatEngine
             }
         }
 
+        bool armorRicochet = false;
         if (dmg > 0 && ship.Armor > 0)
         {
             double typedDamage = dmg * ArmorMultiplier(damageType);
-            double effective = typedDamage * (typedDamage / (typedDamage + Math.Max(1.0, ship.Armor * 0.15)));
+            double penRatio = typedDamage / (typedDamage + Math.Max(1.0, ship.Armor * 0.15));
+            double effective = typedDamage * penRatio;
             double armorLoss = Math.Min(ship.Armor, effective);
             if (armorLoss > 0) armorAbsorbed = true;
+            if (armorLoss > 0 && penRatio < 0.35) armorRicochet = true; // light weapons bouncing off heavy armor
             ship.Armor = Math.Max(0, ship.Armor - armorLoss);
             dmg = effective - armorLoss;
         }
@@ -1664,7 +1667,7 @@ public static class CombatEngine
         AddImpact(world, new CombatImpact
         {
             X = hitX, Y = hitY, Angle = Math.Atan2(iy, ix),
-            Kind = flankCrit ? "flank_crit" : shieldAbsorbed ? "shield" : armorAbsorbed ? "armor" : "hull",
+            Kind = flankCrit ? "flank_crit" : shieldAbsorbed ? "shield" : armorRicochet ? "armor_ricochet" : armorAbsorbed ? "armor" : "hull",
             DamageType = damageType, Radius = 12, RemainingTicks = 10, MaxTicks = 10,
             TargetShipId = ship.Id
         });
