@@ -40,13 +40,15 @@ public sealed partial class DockMenu : PanelContainer
     int _refitShipIndex = 0;
     // Phase 79: market quick-filter. 0 = All, 1 = In Cargo, 2 = Deals (<= base price).
     int _marketFilter = 0;
+    // Phase 86: shipyard role filter. 0 = All, 1 = Escorts, 2 = Capitals, 3 = Freighters.
+    int _shipyardFilter = 0;
 
     public DockMenu()
     {
         Visible = false;
         // Reset the market filter on each modal open; preserve it across
         // Refresh() calls (trades, tab rebuilds) while the modal stays open.
-        VisibilityChanged += () => { if (Visible) _marketFilter = 0; };
+        VisibilityChanged += () => { if (Visible) { _marketFilter = 0; _shipyardFilter = 0; } };
         MouseFilter = Control.MouseFilterEnum.Stop;
         AddThemeStyleboxOverride("panel", UiTheme.MakeModalStyle());
         _root.AddThemeConstantOverride("separation", 8);
@@ -1111,6 +1113,7 @@ public sealed partial class DockMenu : PanelContainer
             btn.Pressed += () => { _refitShipIndex = idx; Rebuild(); };
             selector.AddChild(btn);
         }
+        AddRefitTelemetryStrip(world, hull, fittedWeapons, isFlagship);
         var columns = new HBoxContainer();
         columns.AddThemeConstantOverride("separation", 12);
         _body.AddChild(columns);
@@ -1223,6 +1226,53 @@ public sealed partial class DockMenu : PanelContainer
             }
             AddCardTo(right, card);
         }
+    }
+
+    /// <summary>Phase 86: live fitted firepower/flux telemetry for the
+    /// selected ship. Rebuilt by <see cref="Refresh"/> after every weapon
+    /// fit or preset, so it always reflects custom fits and hull mods.</summary>
+    void AddRefitTelemetryStrip(EconomyWorld world, HullDef hull, IReadOnlyDictionary<int, string> fittedWeapons, bool isFlagship)
+    {
+        var p = world.Player!;
+        bool hasFlux = isFlagship && p.InstalledHullMods.Contains("flux_distributor");
+        bool hasTargeting = isFlagship && p.InstalledHullMods.Contains("targeting_core");
+        bool hasMissileRacks = isFlagship && p.InstalledHullMods.Contains("missile_racks");
+        double fittedDps = 0;
+        double maxRange = 0;
+        int customCount = 0;
+        for (int i = 0; i < hull.Hardpoints.Length; i++)
+        {
+            var factory = hull.Hardpoints[i];
+            HardpointDef effective = factory;
+            if (fittedWeapons.TryGetValue(i, out var fittedId) && WeaponCatalog.TryGet(fittedId) is WeaponDef fitted)
+            {
+                effective = factory.WithWeapon(fitted);
+                customCount++;
+            }
+            int burst = effective.BurstCount + (hasMissileRacks && effective.WeaponKind == "missile" ? 1 : 0);
+            fittedDps += effective.Damage * burst * (30.0 / Math.Max(1, effective.CooldownTicks));
+            double range = effective.Range * (hasTargeting && effective.WeaponKind != "pd" ? 1.15 : 1.0);
+            maxRange = Math.Max(maxRange, range);
+        }
+        double fluxDiss = hasFlux ? hull.FluxDissipation * 1.2 : hull.FluxDissipation;
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderSubtle, 1, 5, 10, 6));
+        _body.AddChild(card);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        card.AddChild(row);
+        AddTelemetryCell(row, $"FITTED DPS: {fittedDps:0} DPS", Cyan);
+        AddTelemetryCell(row, $"FLUX DISS: {fluxDiss:0}/s", hasFlux ? Emerald : Primary);
+        AddTelemetryCell(row, $"MAX RANGE: {maxRange:0}u", hasTargeting ? Emerald : Primary);
+        AddTelemetryCell(row, $"HARDPOINTS: {customCount}/{hull.Hardpoints.Length} custom", customCount > 0 ? Gold : Muted);
+    }
+
+    void AddTelemetryCell(HBoxContainer parent, string text, Color color)
+    {
+        var lbl = MakeLabel(text, color, 11);
+        lbl.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        lbl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        parent.AddChild(lbl);
     }
 
     static bool IsPdHardpoint(HardpointDef hp) =>
@@ -1352,11 +1402,37 @@ public sealed partial class DockMenu : PanelContainer
                 AddCard(card);
             }
         }
+        // Phase 86: role filter pills, matching the Market filter pills.
+        var filterRow = new HBoxContainer();
+        filterRow.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(filterRow);
+        string[] filterLabels = { "[All]", "[Escorts]", "[Capitals]", "[Freighters]" };
+        for (int i = 0; i < filterLabels.Length; i++)
+        {
+            int filter = i;
+            var pill = new Button { Text = filterLabels[i], CustomMinimumSize = new Vector2(0, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            pill.AddThemeFontSizeOverride("font_size", 11);
+            if (filter == _shipyardFilter)
+            {
+                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.22f), Cyan, 1, 4, 8, 4));
+                pill.AddThemeColorOverride("font_color", Colors.White);
+            }
+            else
+            {
+                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(0.08f, 0.14f, 0.24f, 0.92f), UiTheme.BorderSubtle, 1, 4, 8, 4));
+                pill.AddThemeColorOverride("font_color", Muted);
+            }
+            pill.Pressed += () => { _shipyardFilter = filter; Refresh(world); };
+            filterRow.AddChild(pill);
+        }
         AddSection("ESCORT HULLS", Cyan);
+        int shownHulls = 0;
         foreach (var hullId in EscortHulls)
         {
             HullDef hull;
             try { hull = HullCatalog.Get(hullId); } catch { continue; }
+            if (!MatchesShipyardFilter(hull, _shipyardFilter)) continue;
+            shownHulls++;
             var card = new HBoxContainer();
             card.AddThemeConstantOverride("separation", 10);
             AddFramedSprite(card, SpriteBank.HullSpriteName(hullId), 64);
@@ -1394,8 +1470,17 @@ public sealed partial class DockMenu : PanelContainer
             card.AddChild(commission);
             AddCard(card);
         }
+        if (shownHulls == 0) AddNote("No hulls match the active filter.");
         AddNote($"Escort cost is fixed: 600 cr plus 4 Metal, 3 HullParts and 2 Electronics from {station.Name}.");
     }
+
+    static bool MatchesShipyardFilter(HullDef hull, int filter) => filter switch
+    {
+        1 => hull.Role is "fighter" or "corvette" or "frigate" or "destroyer",
+        2 => hull.Role is "cruiser" or "carrier",
+        3 => hull.Role == "freighter",
+        _ => true
+    };
 
     // ---- Tab 5: Modules ----
 
