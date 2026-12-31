@@ -295,13 +295,18 @@ public partial class Atlas
 
     void SpawnFlankCritFx(double x, double y)
     {
-        SpawnFloater(x, y, "FLANK!", new Color(1f, 0.8f, 0.25f));
-        for (int i = 0; i < 8; i++)
+        // Phase 87: throttled gold floater (offset above the hit so it does
+        // not collide with numeric damage floaters) + 4 extra gold-white
+        // crit sparks. CombatImpact carries no Damage, so throttle on the
+        // visual-only RNG and respect the floater pool cap.
+        if (fxFloaters.Count < MaxFloaters && FxRand() < 0.45)
+            SpawnFloater(x, y - 12, "FLANK!", new Color(1.0f, 0.85f, 0.25f));
+        for (int i = 0; i < 4; i++)
         {
             double a = FxRand() * Math.Tau;
-            double speed = 80.0 + FxRand() * 140.0;
+            double speed = 100.0 + FxRand() * 160.0;
             if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
-            fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.4 + FxRand() * 0.3, Color = new Color(1f, 0.85f, 0.3f) });
+            fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.35 + FxRand() * 0.3, Color = FxRand() < 0.5 ? new Color(1f, 0.95f, 0.8f) : new Color(1f, 0.85f, 0.3f) });
         }
     }
 
@@ -1752,6 +1757,41 @@ public partial class Atlas
                         Color glowCol = t.Def.Archetype == WeaponArchetype.BeamLance ? new Color(0.36f, 0.85f, 1f) : new Color(1f, 0.8f, 0.3f);
                         DrawCircle(tip, 3f, new Color(glowCol, 0.35f + 0.45f * pulse)); // 3px outer halo
                         DrawCircle(tip, 1.5f, new Color(1f, 1f, 1f, 0.6f + 0.4f * pulse));
+                    }
+                }
+            }
+
+            // Phase 87: BeamLance / Railgun pre-fire charge-up glint in the
+            // final cooldown window (1..6 ticks). Zero per-frame allocations:
+            // indexed loop, stack locals only, no LINQ / array creation.
+            if (r >= 8f && s.Alive && !s.Retreated && !s.Venting && !s.IsOverloaded)
+            {
+                for (int i = 0; i < s.Turrets.Length; i++)
+                {
+                    var t = s.Turrets[i];
+                    if (t.Def.Archetype is not (WeaponArchetype.BeamLance or WeaponArchetype.Railgun)) continue;
+                    if (t.Cooldown <= 0 || t.Cooldown > 6) continue;
+                    float chargeT = (7f - t.Cooldown) / 6f; // ~0.17 .. 1.0
+                    // Same mount-offset formula as the turret draw above.
+                    Vector2 tPos = sp + (fwd * (float)t.Def.LocalX + right * (float)t.Def.LocalY) * combatZoom;
+                    Vector2 tDir = new((float)Math.Cos(t.AimAngle), (float)Math.Sin(t.AimAngle));
+                    float recoilFrac = t.Def.CooldownTicks > 0 ? Math.Clamp((float)t.Cooldown / t.Def.CooldownTicks, 0f, 1f) : 0f;
+                    float recoil = 3f * recoilFrac * recoilFrac;
+                    float barrelLen = Math.Max(8f, 14f * combatZoom);
+                    Vector2 muzzle = tPos + tDir * Math.Max(2f, barrelLen - recoil);
+                    if (t.Def.Archetype == WeaponArchetype.BeamLance)
+                    {
+                        DrawCircle(muzzle, (2.5f + 4.5f * chargeT) * combatZoom, new Color(0.45f, 0.6f, 1f, 0.30f * chargeT));
+                        DrawCircle(muzzle, 1.5f + 1.5f * chargeT, new Color(0.85f, 1f, 1f, 0.35f + 0.65f * chargeT));
+                        Vector2 perp = new(-tDir.Y, tDir.X);
+                        float tickLen = 3f + 2f * chargeT;
+                        DrawLine(muzzle - perp * tickLen, muzzle - perp * 2f + tDir * 1.5f, new Color(0.85f, 1f, 1f, 0.6f * chargeT), 1f, true);
+                        DrawLine(muzzle + perp * tickLen, muzzle + perp * 2f + tDir * 1.5f, new Color(0.85f, 1f, 1f, 0.6f * chargeT), 1f, true);
+                    }
+                    else // Railgun: hot amber-cyan magnetic capacitor glint.
+                    {
+                        DrawCircle(muzzle, (2f + 3.5f * chargeT) * combatZoom, new Color(1f, 0.8f, 0.35f, 0.28f * chargeT));
+                        DrawCircle(muzzle, 1.5f + 1.5f * chargeT, new Color(1f, 1f, 1f, 0.35f + 0.65f * chargeT));
                     }
                 }
             }
