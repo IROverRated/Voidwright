@@ -408,7 +408,19 @@ public partial class Atlas
                                     s.Turrets[i].AimAngle, s.Turrets[i].Def.Archetype);
             }
             else if (!st.Seen && fxInitialized && w.Tick > 5 && s.CarrierParentId.HasValue) // Phase 23: new strike craft
+            {
                 AddKillFeed("WING", s.Name, s.Team);
+                // Phase 73: carrier launch bay flash — crisp cyan muzzle burst
+                // plus fast thrust sparks trailing opposite the launch heading.
+                SpawnMuzzle(s.X, s.Y, s.Angle, WeaponArchetype.PulseLaser);
+                for (int i = 0; i < 5; i++)
+                {
+                    double a = -s.Angle + (FxRand() - 0.5) * 0.4;
+                    double speed = 180.0 + FxRand() * 140.0;
+                    if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+                    fxSparks.Add(new SparkFx { X = s.X, Y = s.Y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.35 + FxRand() * 0.25, Color = cyan });
+                }
+            }
             else if (!st.Seen && fxInitialized && w.Tick > 5 && !s.CarrierParentId.HasValue) // Phase 47: reinforcement wave warp-in
                 SpawnWarpInFlash(s);
             st.RcsDelta = st.Seen ? WrapAngleFx(s.Angle - st.PrevAngle) : 0.0;
