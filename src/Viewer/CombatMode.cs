@@ -13,6 +13,7 @@ public partial class Atlas
     const int MaxSmoke = 128; // Visual Slice 18: capped hull-damage smoke/ember pool
     const int MaxDebris = 48; // Phase 2: capped drifting wreckage debris pool
     const int MaxEmpFx = 16; // Phase 12: capped overload EMP shockwave pool
+    const int MaxWrecks = 16; // Phase 48: capped drifting charred wreck pool
     const int MaxKillFeed = 5; // Phase 23: capped top-left combat event feed
     const float KillFeedLifetime = 5.5f; // Phase 23: seconds per event-feed entry
     float shakeIntensity;
@@ -29,6 +30,7 @@ public partial class Atlas
     readonly List<SmokeFx> fxSmoke = new(MaxSmoke);
     readonly List<DebrisFx> fxDebris = new(MaxDebris);
     readonly List<EmpFx> fxEmp = new(MaxEmpFx);
+    readonly List<WreckFx> fxWrecks = new(MaxWrecks);
     readonly List<KillFeedEntry> fxKillFeed = new(MaxKillFeed);
     struct KillFeedEntry { public string Name; public int Team; public float Age; public string Kind; } // Kind: KILL/LOST/OVL/WING
     readonly Dictionary<int, ShipFxState> fxShips = new();
@@ -41,6 +43,7 @@ public partial class Atlas
     struct MuzzleFx { public double X, Y, Age, Life, Angle; public WeaponArchetype Archetype; }
     struct DebrisFx { public double X, Y, Vx, Vy, Angle, Spin, Age, Life, Size; }
     struct EmpFx { public double X, Y, Age, Life, Radius; }
+    struct WreckFx { public string HullId; public double X, Y, Vx, Vy, Angle, Spin, Radius, Age, Life; public float SmokeTimer; }
     struct FloaterFx { public double X, Y, Age, Life; public string Text; public Color Color; }
     sealed class ShipFxState
     {
@@ -67,7 +70,7 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear();
         shakeIntensity = 0f; hullHitFlash = 0f; shakeOffset = Vector2.Zero;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
@@ -298,6 +301,19 @@ public partial class Atlas
         }
     }
 
+    // Phase 48: charred hulk left drifting after a ship is destroyed.
+    void SpawnWreck(CombatShip s)
+    {
+        if (fxWrecks.Count >= MaxWrecks) fxWrecks.RemoveAt(0);
+        fxWrecks.Add(new WreckFx
+        {
+            HullId = s.Hull.Id, X = s.X, Y = s.Y,
+            Vx = s.Vx * 0.45, Vy = s.Vy * 0.45,
+            Angle = s.Angle, Spin = (FxRand() - 0.5) * 0.9,
+            Radius = s.Hull.Radius, Age = 0, Life = 14.0, SmokeTimer = 0f
+        });
+    }
+
     // Detect transitions (death / shield drop / turret fire) and age all
     // effects. Called once per _Draw from DrawCombat.
     void UpdateCombatFx(CombatWorld w, float dt)
@@ -327,6 +343,7 @@ public partial class Atlas
                     AddKillFeed(s.Team == 1 ? "KILL" : "LOST", s.Name, s.Team);
                     SpawnExplosion(s.X, s.Y, s.Hull.Radius, isCapital);
                     SpawnDebris(s.X, s.Y, isCapital);
+                    SpawnWreck(s);
                     shakeIntensity += (float)Math.Clamp(6.0 + s.Hull.Radius * 0.1, 6.0, 12.0);
                     if (isCapital) shakeIntensity += 14f; // Phase 23: capital-ship impulse
                     SpawnFloater(s.X, s.Y, "DESTROYED", new Color(1f, 0.45f, 0.2f));
@@ -472,6 +489,32 @@ public partial class Atlas
         for (int i = fxDebris.Count - 1; i >= 0; i--) { var d = fxDebris[i]; d.Age += dt; if (d.Age >= d.Life) { fxDebris.RemoveAt(i); continue; } d.X += d.Vx * dt; d.Y += d.Vy * dt; d.Vx *= 0.99; d.Vy *= 0.99; d.Angle += d.Spin * dt; fxDebris[i] = d; }
         for (int i = fxKillFeed.Count - 1; i >= 0; i--) { var k = fxKillFeed[i]; k.Age += dt; if (k.Age >= KillFeedLifetime) fxKillFeed.RemoveAt(i); else fxKillFeed[i] = k; }
         for (int i = fxEmp.Count - 1; i >= 0; i--) { var e = fxEmp[i]; e.Age += dt; if (e.Age >= e.Life) fxEmp.RemoveAt(i); else fxEmp[i] = e; }
+        // Phase 48: drift charred hulks, damping velocity and slowly
+        // rotating; emit dark smoke / orange embers while still burning.
+        for (int i = fxWrecks.Count - 1; i >= 0; i--)
+        {
+            var wk = fxWrecks[i]; wk.Age += dt;
+            if (wk.Age >= wk.Life) { fxWrecks.RemoveAt(i); continue; }
+            wk.X += wk.Vx * dt; wk.Y += wk.Vy * dt;
+            wk.Vx *= 0.992; wk.Vy *= 0.992;
+            wk.Angle += wk.Spin * dt;
+            if (wk.Age < wk.Life * 0.75)
+            {
+                wk.SmokeTimer += dt;
+                float interval = 0.22f + (float)FxRand() * 0.18f;
+                while (wk.SmokeTimer >= interval)
+                {
+                    wk.SmokeTimer -= interval;
+                    double a = FxRand() * Math.Tau;
+                    double off = FxRand() * wk.Radius * 0.5;
+                    bool ember = FxRand() < 0.3;
+                    double speed = ember ? 25.0 + FxRand() * 35.0 : 8.0 + FxRand() * 18.0;
+                    SpawnSmoke(wk.X + Math.Cos(a) * off, wk.Y + Math.Sin(a) * off,
+                        Math.Cos(a) * speed - wk.Vx * 0.1, Math.Sin(a) * speed - wk.Vy * 0.1, ember);
+                }
+            }
+            fxWrecks[i] = wk;
+        }
     }
 
     void DrawEngineTrail(ShipFxState st, CombatShip s)
@@ -1179,6 +1222,27 @@ public partial class Atlas
             w.Mode == CombatMode.Arena ? new Color(coral, 0.45f) : new Color(cyan, 0.25f), 1.6f, true);
 
         foreach (var obs in w.Obstacles) DrawAsteroid(obs);
+
+        // Phase 48: drifting charred hulks, under live ships.
+        foreach (var wk in fxWrecks)
+        {
+            double alpha = wk.Age > wk.Life - 3.0 ? (wk.Life - wk.Age) / 3.0 : 1.0;
+            var wp = CombatToScreen(wk.X, wk.Y);
+            float wr = (float)wk.Radius * combatZoom;
+            Texture2D? wreckSprite = 2f * wr > 10f ? SpriteBank.Get(SpriteBank.HullSpriteName(wk.HullId)) : null;
+            if (wreckSprite != null)
+            {
+                SpriteBank.DrawCentered(this, wreckSprite, wp, (float)wk.Angle + MathF.PI * 0.5f, (float)(wk.Radius * 2.6) * combatZoom, modulate: new Color(0.28f, 0.24f, 0.22f, (float)alpha * 0.85f));
+            }
+            else
+            {
+                var fwd = new Vector2((float)Math.Cos(wk.Angle), (float)Math.Sin(wk.Angle));
+                var right = new Vector2(-fwd.Y, fwd.X);
+                var poly = new Vector2[] { wp + fwd * wr * 1.25f, wp - fwd * wr * 0.85f + right * wr * 0.85f, wp - fwd * wr * 0.45f, wp - fwd * wr * 0.85f - right * wr * 0.85f };
+                DrawColoredPolygon(poly, new Color(0.28f, 0.24f, 0.22f, (float)alpha * 0.85f));
+                DrawPolyline([.. poly, poly[0]], new Color(0.45f, 0.4f, 0.38f, (float)alpha * 0.85f), 1.4f, true);
+            }
+        }
 
         DrawFleetOrderVectors(w);
         DrawPlayerWeaponRangeRings(w);
