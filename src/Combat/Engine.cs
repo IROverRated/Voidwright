@@ -123,8 +123,33 @@ public static class CombatEngine
         world.Events.Add(new CombatEvent(world.Tick, "focus_target", $"Team 0 focus-fire target set to {target.Name}."));
     }
 
+    public static void SetTeamRallyPoint(CombatWorld world, int team, double? x, double? y)
+    {
+        if (team != 0) return;
+        if (!x.HasValue || !y.HasValue)
+        {
+            world.Team0RallyX = null;
+            world.Team0RallyY = null;
+            return;
+        }
+        world.Team0RallyX = x.Value;
+        world.Team0RallyY = y.Value;
+        foreach (var s in world.Ships)
+        {
+            if (s.Team != 0 || !s.Alive || s.Retreated || s.IsPlayerControlled) continue;
+            if (s.Hull.Role == "freighter") continue;
+            s.Order = FleetOrder.Hold;
+        }
+        world.Events.Add(new CombatEvent(world.Tick, "rally_point", $"Team 0 rally point set to ({x.Value:0},{y.Value:0})."));
+    }
+
     public static void IssueTeamOrder(CombatWorld world, int team, FleetOrder order, bool includeFreighters = false)
     {
+        if (team == 0 && order != FleetOrder.Hold)
+        {
+            world.Team0RallyX = null;
+            world.Team0RallyY = null;
+        }
         foreach (var s in world.Ships)
         {
             if (s.Team != team || !s.Alive || s.Retreated || s.IsPlayerControlled) continue;
@@ -690,6 +715,21 @@ public static class CombatEngine
 
         if (s.Order == FleetOrder.Hold)
         {
+            if (s.Team == 0 && world.Team0RallyX is double rx && world.Team0RallyY is double ry)
+            {
+                double dx = rx - s.X, dy = ry - s.Y;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                if (d > 110.0)
+                    SteerTowardsAngle(s, Math.Atan2(dy, dx), thrust: true);
+                else
+                {
+                    s.Vx *= 0.92;
+                    s.Vy *= 0.92;
+                    if (enemy != null) SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
+                }
+                FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                return;
+            }
             s.Vx *= 0.92;
             s.Vy *= 0.92;
             if (enemy != null) SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);

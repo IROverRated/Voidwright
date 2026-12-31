@@ -125,6 +125,13 @@ public partial class Atlas
             if (combatWorld.Team0FocusTargetId == best.Id)
                 SpawnFloater(best.X, best.Y, "FOCUS FIRE!", amber);
         }
+        else if (combatZoom < 0.70f || _combatPaused)
+        {
+            Vector2 worldPos = (screenPos - Center - shakeOffset) / combatZoom + combatCamPos;
+            CombatEngine.SetTeamRallyPoint(combatWorld, 0, worldPos.X, worldPos.Y);
+            _activeFleetOrder = FleetOrder.Hold;
+            SpawnFloater(worldPos.X, worldPos.Y, "RALLY POINT", mint);
+        }
         else if (combatWorld.Team0FocusTargetId != null)
         {
             combatWorld.Team0FocusTargetId = null;
@@ -618,6 +625,24 @@ public partial class Atlas
     void DrawFleetOrderVectors(CombatWorld w)
     {
         if (combatZoom >= 0.70f && !_combatPaused) return;
+        if (w.Team0RallyX is double rx && w.Team0RallyY is double ry)
+        {
+            var c = CombatToScreen(rx, ry);
+            float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.008f);
+            float r1 = 14f + 4f * pulse;
+            DrawArc(c, r1, 0, MathF.Tau, 32, new Color(mint, 0.55f + 0.45f * pulse), 2f, true);
+            DrawArc(c, r1 + 10f + 4f * pulse, 0, MathF.Tau, 32, new Color(mint, 0.35f), 1.2f, true);
+            DrawLine(c + new Vector2(-r1, 0), c + new Vector2(r1, 0), new Color(mint, 0.8f), 1.6f, true);
+            DrawLine(c + new Vector2(0, -r1), c + new Vector2(0, r1), new Color(mint, 0.8f), 1.6f, true);
+            DrawCircle(c, 3f, new Color(mint, 0.9f));
+            var font = ThemeDB.FallbackFont;
+            DrawString(font, c + new Vector2(-18f, -r1 - 8f), "RALLY", fontSize: 11, modulate: mint);
+            foreach (var s in w.Ships)
+            {
+                if (s.Team != 0 || s.IsPlayerControlled || !s.Alive || s.Retreated || s.Order != FleetOrder.Hold) continue;
+                DrawLine(CombatToScreen(s.X, s.Y), c, new Color(mint, 0.25f), 1.2f, true);
+            }
+        }
         foreach (var s in w.Ships)
         {
             if (s.Team != 0 || s.IsPlayerControlled || !s.Alive || s.Retreated) continue;

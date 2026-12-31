@@ -867,6 +867,23 @@ Test("P4 escort retreat order, player ship switch and reinforcement call work mi
     Assert(w.Ships.Any(s=>s.Team==0 && s.Retreated),"Ordered escorts should be able to extract safely");
 });
 
+Test("Phase 26 rally point sets Hold, moves ships closer, and Attack clears it",()=>{
+    var w=new CombatWorld{ ScenarioName="rally-test", Mode=CombatMode.Continuous, Seed=1, RngState=1 };
+    var escort=CombatEngine.SpawnShip(w,"Escort",0,"patrol_frigate",0,0,0,FleetOrder.Attack);
+    CombatEngine.SpawnShip(w,"Flagship",0,"patrol_frigate",-100,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.SpawnShip(w,"Raider",1,"patrol_frigate",600,0,Math.PI,FleetOrder.Attack);
+    CombatEngine.SetTeamRallyPoint(w,0,300,200);
+    Assert(w.Team0RallyX==300 && w.Team0RallyY==200,"Rally point should be stored");
+    Assert(escort.Order==FleetOrder.Hold,"Non-player Team 0 ship should be set to Hold");
+    Assert(w.Events.Any(e=>e.Kind=="rally_point"),"rally_point event should be logged");
+    double before=Math.Sqrt((escort.X-300)*(escort.X-300)+(escort.Y-200)*(escort.Y-200));
+    for(int i=0;i<60;i++) CombatEngine.Step(w);
+    double after=Math.Sqrt((escort.X-300)*(escort.X-300)+(escort.Y-200)*(escort.Y-200));
+    Assert(after<before,$"Escort should move closer to rally point: before={before:0.0} after={after:0.0}");
+    CombatEngine.IssueTeamOrder(w,0,FleetOrder.Attack);
+    Assert(!w.Team0RallyX.HasValue && !w.Team0RallyY.HasValue,"Attack order should clear rally point");
+});
+
 Test("P4 combat losses hand off destroyed cargo back to EconomyWorld with exact conservation",()=>{
     var econ=Scenarios.MinimalCycle(42);
     // Advance until hauler 0 is loaded with cargo

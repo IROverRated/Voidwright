@@ -223,6 +223,8 @@ public sealed class CombatWorld
     public List<ReinforcementWave> Reinforcements { get; } = new();
     public List<CombatEvent> Events { get; } = new();
     public int? Team0FocusTargetId { get; set; }
+    public double? Team0RallyX { get; set; }
+    public double? Team0RallyY { get; set; }
     public int NextShipId { get; set; }
     public int NextProjectileId { get; set; }
     public int Team0Started { get; set; }

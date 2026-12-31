@@ -1857,6 +1857,7 @@ public partial class Atlas : Node2D
                     Key.Key3 => FleetOrder.Flank,
                     Key.Key4 => FleetOrder.Intercept,
                     Key.Key5 => FleetOrder.Retreat,
+                    Key.Key6 => FleetOrder.Hold,
                     _ => null
                 };
                 if (order.HasValue && combatWorld != null) IssueFleetOrder(order.Value);

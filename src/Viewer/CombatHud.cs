@@ -153,7 +153,7 @@ public partial class Atlas
     }
 
     Rect2[] _lastWeaponSlotRects = Array.Empty<Rect2>();
-    readonly (Rect2 Rect, FleetOrder Order)[] _lastOrderPillRects = new (Rect2, FleetOrder)[5];
+    readonly (Rect2 Rect, FleetOrder Order)[] _lastOrderPillRects = new (Rect2, FleetOrder)[6];
     Rect2 _lastSysBtnRect;
     Rect2 _lastAutofirePillRect;
     readonly List<(Rect2 Rect, int ShipId)> _lastRosterCardRects = new();
@@ -544,7 +544,7 @@ public partial class Atlas
         [
             ("1", "Attack", FleetOrder.Attack), ("2", "Escort", FleetOrder.Escort),
             ("3", "Flank", FleetOrder.Flank), ("4", "Intercept", FleetOrder.Intercept),
-            ("5", "Retreat", FleetOrder.Retreat),
+            ("5", "Retreat", FleetOrder.Retreat), ("6", "Hold", FleetOrder.Hold),
         ];
         var font = ThemeDB.FallbackFont;
         FleetOrder? active = ActiveFleetOrder(w);
