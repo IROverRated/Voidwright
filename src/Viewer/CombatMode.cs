@@ -627,6 +627,59 @@ public partial class Atlas
         if (pdRange > 0 && pdRange < maxRange) DrawArc(c, (float)pdRange * combatZoom, 0, MathF.Tau, 48, new Color(amber, 0.10f), 1.2f, true);
     }
 
+    // Phase 18: firing-arc cone preview for the hovered weapon slot.
+    // Alt in Pilot zoom shows every non-PD turret arc lightly.
+    void DrawHoveredWeaponArc(CombatWorld w)
+    {
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null || player.Turrets.Length == 0) return;
+        if (Input.IsKeyPressed(Key.Alt) && combatZoom >= 0.70f)
+        {
+            foreach (var t in player.Turrets)
+                if (t.Def.WeaponKind != "pd") DrawTurretArc(player, t, light: true);
+            return;
+        }
+        if (combatZoom < 0.45f) return;
+        var mouse = GetViewport().GetMousePosition();
+        for (int i = 0; i < _lastWeaponSlotRects.Length && i < player.Turrets.Length; i++)
+            if (_lastWeaponSlotRects[i].HasPoint(mouse)) { DrawTurretArc(player, player.Turrets[i], light: false); return; }
+    }
+
+    void DrawTurretArc(CombatShip ship, TurretState turret, bool light)
+    {
+        var hp = turret.Def;
+        double wx = ship.X + Math.Cos(ship.Angle) * hp.LocalX - Math.Sin(ship.Angle) * hp.LocalY;
+        double wy = ship.Y + Math.Sin(ship.Angle) * hp.LocalX + Math.Cos(ship.Angle) * hp.LocalY;
+        var origin = CombatToScreen(wx, wy);
+        float rangePx = (float)hp.Range * combatZoom;
+        if (rangePx <= 0f) return;
+        double center = ship.Angle + hp.NeutralAngle;
+        double start = center - hp.TraverseLimitRad;
+        double end = center + hp.TraverseLimitRad;
+        Color baseCol = hp.DamageType switch
+        {
+            DamageType.Kinetic => new Color(1f, 0.85f, 0.3f),
+            DamageType.HighExplosive => new Color(1f, 0.35f, 0.15f),
+            DamageType.Fragmentation => new Color(1f, 0.7f, 0.25f),
+            _ => cyan,
+        };
+        float scale = light ? 0.5f : 1f;
+        if (hp.TraverseLimitRad < Math.PI - 0.05)
+        {
+            var fan = new Vector2[18];
+            fan[0] = origin;
+            for (int k = 1; k < fan.Length; k++)
+            {
+                double a = start + (end - start) * (k - 1) / (fan.Length - 2);
+                fan[k] = origin + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * rangePx;
+            }
+            DrawColoredPolygon(fan, new Color(baseCol, 0.07f * scale));
+        }
+        DrawArc(origin, rangePx, (float)start, (float)end, 48, new Color(baseCol, 0.35f * scale), 1.4f, true);
+        foreach (double a in new[] { start, end })
+            DrawLine(origin, origin + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * rangePx, new Color(baseCol, 0.28f * scale), 1.1f, true);
+    }
+
     void DrawOffscreenHostileIndicators(CombatWorld w)
     {
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
@@ -809,6 +862,18 @@ public partial class Atlas
                     DrawArc(p, rr, 0, MathF.Tau, 28, new Color(1f, 0.6f, 0.2f, 0.85f * fade), 2.6f, true);
                     DrawCircle(p, Math.Max(2f, rr * 0.35f), new Color(1f, 0.95f, 0.8f, 0.95f * fade));
                     DrawCircle(p, rr * 0.7f, new Color(0.5f, 0.45f, 0.4f, 0.25f * fade));
+                    break;
+                }
+                case "plasma_splash":
+                {
+                    // Phase 18: PlasmaCannon hit (HighExplosive + SplashRadius > 0,
+                    // non-missile). Violet-orange ionized ring + bright core flash.
+                    float rr = Math.Max(4f, (float)imp.Radius * combatZoom * (1.15f - 0.15f * fade));
+                    DrawCircle(p, rr * 0.7f, new Color(0.55f, 0.3f, 1f, 0.30f * fade));
+                    DrawArc(p, rr, 0, MathF.Tau, 28, new Color(1f, 0.55f, 0.15f, 0.9f * fade), 2.6f, true);
+                    DrawArc(p, rr * 0.72f, 0, MathF.Tau, 24, new Color(0.65f, 0.4f, 1f, 0.85f * fade), 2.2f, true);
+                    DrawCircle(p, Math.Max(2f, rr * 0.35f), new Color(0.8f, 0.6f, 1f, 0.9f * fade));
+                    DrawCircle(p, Math.Max(1.5f, rr * 0.18f), new Color(1f, 1f, 1f, 0.95f * fade));
                     break;
                 }
                 case "flak_burst":
@@ -1122,6 +1187,16 @@ public partial class Atlas
             };
             float len = m.Archetype == WeaponArchetype.MissileSalvo ? 10f : 14f;
             DrawPolygon([mp + dir * len, mp + perp * 4f, mp - perp * 4f], [new Color(col, (1f - t) * 0.85f)]);
+            if (m.Archetype == WeaponArchetype.Railgun)
+            {
+                // Phase 18: twin angled electromagnetic rail-spark lines
+                // flanking the central cyan-white muzzle flash cone.
+                foreach (float sgn in new[] { -1f, 1f })
+                {
+                    DrawLine(mp + perp * sgn * 4f, mp + dir * 18f + perp * sgn * 10f, new Color(0.7f, 0.95f, 1f, (1f - t) * 0.9f), 1.4f, true);
+                    DrawLine(mp + perp * sgn * 4f, mp + dir * 10f + perp * sgn * 7f, new Color(1f, 1f, 1f, (1f - t) * 0.8f), 1f, true);
+                }
+            }
             DrawCircle(mp, 3.5f, new Color(1f, 1f, 1f, (1f - t) * 0.95f));
             if (m.Archetype == WeaponArchetype.MissileSalvo) DrawCircle(mp, 6f, new Color(0.5f, 0.5f, 0.52f, (1f - t) * 0.4f));
         }
@@ -1158,6 +1233,7 @@ public partial class Atlas
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         if (player != null) DrawShipStatusConsole(player);
         DrawWeaponHardpointStrip(this, w, Size);
+        DrawHoveredWeaponArc(w);
         DrawFriendlyFleetRoster(this, w, Size);
         DrawTargetInfoConsole(this, w, Size);
         DrawRadarMinimap(w);

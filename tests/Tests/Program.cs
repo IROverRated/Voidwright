@@ -1034,6 +1034,26 @@ Test("Phase 13 FrigateDuel(42) is deterministic with identical OutcomeHash",()=>
     Assert(o1.OutcomeHash==o2.OutcomeHash,$"FrigateDuel replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
 });
 
+Test("Phase 18 multi-scenario combat stress: all 4 scenarios x Continuous/Arena, 2400 ticks, finite state, shots/damage, deterministic",()=>{
+    string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel"];
+    foreach(var id in ids) foreach(var mode in new[]{CombatMode.Continuous,CombatMode.Arena}){
+        var w=CombatScenarios.CreateById(id,42,mode);
+        Assert(w.Mode==mode,$"{id}/{mode} should honour mode");
+        var o1=CombatEngine.Run(w,2400);
+        Assert(o1.ShotsFired>0,$"{id}/{mode} should fire shots, got {o1.ShotsFired}");
+        Assert(o1.TotalDamageDealt>0,$"{id}/{mode} should deal damage, got {o1.TotalDamageDealt}");
+        foreach(var s in w.Ships){
+            Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)&&double.IsFinite(s.Angle), $"{id}/{mode} ship {s.Name} has non-finite position/velocity/angle");
+            Assert(double.IsFinite(s.FrontShield)&&double.IsFinite(s.RearShield)&&double.IsFinite(s.Armor)&&double.IsFinite(s.HullHp)&&double.IsFinite(s.SoftFlux)&&double.IsFinite(s.HardFlux), $"{id}/{mode} ship {s.Name} has non-finite shield/armor/hull/flux");
+        }
+        foreach(var pr in w.Projectiles)
+            Assert(double.IsFinite(pr.X)&&double.IsFinite(pr.Y)&&double.IsFinite(pr.Vx)&&double.IsFinite(pr.Vy), $"{id}/{mode} projectile {pr.Id} has non-finite position/velocity");
+        Assert(double.IsFinite(w.TotalDamageDealt), $"{id}/{mode} TotalDamageDealt should be finite");
+        var o2=CombatEngine.Run(CombatScenarios.CreateById(id,42,mode),2400);
+        Assert(o1.OutcomeHash==o2.OutcomeHash,$"{id}/{mode} replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
+    }
+});
+
 Test("Phase 13 CreateById capital_fleet overrides player flagship hull",()=>{
     var w=CombatScenarios.CreateById("capital_fleet", 42, CombatMode.Arena, "destroyer_lancer");
     Assert(w.Mode==CombatMode.Arena,"CreateById should honour CombatMode.Arena");

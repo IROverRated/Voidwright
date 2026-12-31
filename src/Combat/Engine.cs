@@ -1060,7 +1060,7 @@ public static class CombatEngine
                         AddImpact(world, new CombatImpact
                         {
                             X = pr.X, Y = pr.Y, Angle = Math.Atan2(pr.Y - ship.Y, pr.X - ship.X),
-                            Kind = "missile_blast", DamageType = pr.DamageType, Radius = pr.SplashRadius,
+                            Kind = pr.Archetype == WeaponArchetype.PlasmaCannon ? "plasma_splash" : "missile_blast", DamageType = pr.DamageType, Radius = pr.SplashRadius,
                             RemainingTicks = 12, MaxTicks = 12, TargetShipId = ship.Id
                         });
                         foreach (var other in world.Ships)

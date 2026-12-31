@@ -198,7 +198,8 @@ public partial class Atlas
             var origin = new Vector2(x, top + i * (slotH + gap));
             var rect = new Rect2(origin, new Vector2(slotW, slotH));
             canvas.DrawRect(rect, turret.HoldFire ? new Color(0.043f, 0.075f, 0.133f, 0.6f) : HudPanelBg);
-            canvas.DrawRect(rect, turret.HoldFire ? new Color(0.45f, 0.5f, 0.55f, 0.9f) : HudBorder, filled: false, width: 1f);
+            bool hovered = rect.HasPoint(GetViewport().GetMousePosition());
+            canvas.DrawRect(rect, hovered ? cyan : turret.HoldFire ? new Color(0.45f, 0.5f, 0.55f, 0.9f) : HudBorder, filled: false, width: hovered ? 2f : 1f);
             // [F1]..[F4] index badge in the free top-right strip.
             const float fBadgeW = 24f;
             var fBadgeRect = new Rect2(origin + new Vector2(slotW - 28f, 2f), new Vector2(fBadgeW, 10f));
