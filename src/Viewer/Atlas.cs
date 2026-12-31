@@ -142,7 +142,7 @@ public partial class Atlas : Node2D
     Button? mapTerritoryBtn, mapTradeBtn, mapPatrolsBtn, mapEventsBtn;
     bool _showMapTerritory = true, _showMapTrade = true, _showMapPatrols = true, _showMapEvents = true;
     HudOverlay? hudOverlay;
-    Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdStationBtn, cmdMenuBtn;
+    Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdFittingsBtn, cmdCargoBtn, cmdStationBtn, cmdMenuBtn;
     LineEdit? nuSeedEdit;
     OptionButton? nuSizeOpt, nuShapeOpt, nuPresetOpt;
     bool NewUniverseOpen => newUniverseBackdrop != null && newUniverseBackdrop.Visible;
@@ -392,8 +392,14 @@ public partial class Atlas : Node2D
         cmdMapBtn.Pressed += ToggleMapFlight;
         cmdRow.AddChild(cmdMapBtn);
         cmdFleetBtn = new Button { Text = "[L] Fleet", CustomMinimumSize = new(0, 26) };
-        cmdFleetBtn.Pressed += ToggleFleetMenu;
+        cmdFleetBtn.Pressed += () => ToggleFleetTab(0);
         cmdRow.AddChild(cmdFleetBtn);
+        cmdFittingsBtn = new Button { Text = "[O] Fittings", CustomMinimumSize = new(0, 26) };
+        cmdFittingsBtn.Pressed += () => ToggleFleetTab(1);
+        cmdRow.AddChild(cmdFittingsBtn);
+        cmdCargoBtn = new Button { Text = "[C] Cargo", CustomMinimumSize = new(0, 26) };
+        cmdCargoBtn.Pressed += () => ToggleFleetTab(2);
+        cmdRow.AddChild(cmdCargoBtn);
         cmdStationBtn = new Button { Text = "[D] Station", CustomMinimumSize = new(0, 26) };
         cmdStationBtn.Pressed += ToggleDockMenu;
         cmdRow.AddChild(cmdStationBtn);
@@ -431,7 +437,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -471,11 +477,14 @@ public partial class Atlas : Node2D
                     case "intel_market": ToggleIntelMenu(); intelMenu?.SelectTab(1); RefreshUi(); break;
                     case "intel_corps": ToggleIntelMenu(); intelMenu?.SelectTab(2); RefreshUi(); break;
                     case "intel_events": ToggleIntelMenu(); intelMenu?.SelectTab(3); RefreshUi(); break;
-                    case "fleet": ToggleFleetMenu(); break;
-                    case "fleet_ships": ToggleFleetMenu(); fleetMenu?.SelectTab(0); RefreshUi(); break;
-                    case "fleet_captain": ToggleFleetMenu(); fleetMenu?.SelectTab(1); RefreshUi(); break;
-                    case "fleet_standing": ToggleFleetMenu(); fleetMenu?.SelectTab(2); RefreshUi(); break;
-                    case "fleet_empire": ToggleFleetMenu(); fleetMenu?.SelectTab(3); RefreshUi(); break;
+                    case "fleet": ToggleFleetTab(0); break;
+                    case "fleet_ships": ToggleFleetTab(0); break;
+                    case "fleet_composition": ToggleFleetTab(0); break;
+                    case "fleet_fittings": ToggleFleetTab(1); break;
+                    case "fleet_cargo": ToggleFleetTab(2); break;
+                    case "fleet_captain": ToggleFleetTab(3); break;
+                    case "fleet_standing": ToggleFleetTab(4); break;
+                    case "fleet_empire": ToggleFleetTab(5); break;
                     case "dock": ToggleDockMenu(); break;
                     case "dock_market": ToggleDockMenu(); dockMenu?.SelectTab(0); RefreshUi(); break;
                     case "dock_refit": ToggleDockMenu(); dockMenu?.SelectTab(1); RefreshUi(); break;
@@ -1517,7 +1526,7 @@ public partial class Atlas : Node2D
         float left = LeftWidth;
         float right = Size.X - ActiveRightWidth;
         float playableW = Math.Max(0f, right - left);
-        float w = Math.Min(600f, Math.Max(0f, playableW - 28f));
+        float w = Math.Min(780f, Math.Max(0f, playableW - 28f));
         float x = left + Math.Max(0f, (playableW - w) / 2f);
         commandBar.Size = new(w, 38);
         commandBar.Position = new(x, Size.Y - 46f);
@@ -1603,13 +1612,19 @@ public partial class Atlas : Node2D
         if (show) intelMenu.Refresh(campaign.World.Economy);
     }
 
-    void ToggleFleetMenu()
+    void ToggleFleetMenu() => ToggleFleetTab(0);
+
+    void ToggleFleetTab(int tab)
     {
         if (fleetMenu == null || campaign?.World.Economy.Player == null) return;
-        bool show = !fleetMenu.Visible;
+        bool alreadyOpen = fleetMenu.Visible && fleetMenu.GetActiveTab() == tab;
         CloseOtherMenus(fleetMenu);
-        fleetMenu.Visible = show;
-        if (show) fleetMenu.Refresh(campaign.World.Economy);
+        fleetMenu.Visible = !alreadyOpen;
+        if (!alreadyOpen)
+        {
+            fleetMenu.Refresh(campaign.World.Economy);
+            fleetMenu.SelectTab(tab);
+        }
     }
 
     void ToggleDockMenu()
@@ -1649,7 +1664,9 @@ public partial class Atlas : Node2D
             if (GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit)
             {
                 if (hk.Keycode == Key.I) { ToggleIntelMenu(); return; }
-                if (hk.Keycode == Key.L) { ToggleFleetMenu(); return; }
+                if (hk.Keycode == Key.L) { ToggleFleetTab(0); return; }
+                if (!InCombat && !TitleVisible && hk.Keycode == Key.O) { ToggleFleetTab(1); return; }
+                if (!InCombat && !TitleVisible && hk.Keycode == Key.C) { ToggleFleetTab(2); return; }
                 if (hk.Keycode == Key.D && campaign.World.Economy.Player?.DockedStationId.HasValue == true) { ToggleDockMenu(); return; }
             }
         }
@@ -1857,9 +1874,12 @@ public partial class Atlas : Node2D
             $"Year {w.CurrentYear} · Tick {w.Tick}\n" +
             $"Credits: {firm.Credits:N0} cr\n" +
             $"Fuel: {p.Fuel}/{p.FuelCapacity} · Cargo: {p.CargoUsed}/{p.CargoCapacity}\n" +
-            $"Enterprise: {ent.OwnedFreighters} frt ({ent.FreighterDeliveries} del) · {ent.OwnedStations} stn · {ent.OwnedPatrols} pat" +
-            $"\nCR {(int)Math.Round(p.CombatReadiness * 100)}% · Escorts {p.Escorts.Count} · Mods {p.InstalledHullMods.Count}/3 · XP {p.CombatXp} (G{p.GunnerySkill}/S{p.ShieldsSkill}/H{p.HelmSkill}{(p.UnspentSkillPoints > 0 ? $" +{p.UnspentSkillPoints}pt" : "")})" +
-            (p.CommissionFactionId is int cid && cid > 0 ? $" · Comm: {econ.Factions.FirstOrDefault(f => f.Id == cid)?.Code ?? cid.ToString()}" : "");
+            $"Enterprise: {ent.OwnedFreighters} frt ({ent.FreighterDeliveries} del) · {ent.OwnedStations} stn · {ent.OwnedPatrols} pat\n" +
+            $"CR {(int)Math.Round(p.CombatReadiness * 100)}%\n" +
+            $"Escorts {p.Escorts.Count} - Mods {p.InstalledHullMods.Count}/3\n" +
+            $"XP {p.CombatXp} (G{p.GunnerySkill}/S{p.ShieldsSkill}/H{p.HelmSkill})" +
+            (p.UnspentSkillPoints > 0 ? $" +{p.UnspentSkillPoints}pt\n" : "\n") +
+            (p.CommissionFactionId is int cid && cid > 0 ? $"Comm: {econ.Factions.FirstOrDefault(f => f.Id == cid)?.Code ?? cid.ToString()}" : "");
 
         if (p.ActiveJob is PlayerJob job)
         {

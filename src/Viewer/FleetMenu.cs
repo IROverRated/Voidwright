@@ -3,8 +3,9 @@ using Voidwright.Combat;
 using Voidwright.Economy;
 
 /// <summary>
-/// Tabbed Fleet &amp; Captain overlay: Ships &amp; Loadout, Captain &amp; Skills,
-/// Faction Standing. Styled with <see cref="UiTheme"/> like <see cref="IntelMenu"/>.
+/// Tabbed Fleet &amp; Captain overlay: Fleet Composition, Ship Fittings,
+/// Cargo &amp; Manifest, Captain &amp; Skills, Faction Standing, Empire.
+/// Styled with <see cref="UiTheme"/> like <see cref="IntelMenu"/>.
 /// All dynamic controls are created fresh inside <see cref="Rebuild"/> and
 /// freed on the next rebuild; only the persistent chrome (header, tabs,
 /// scroll, status line) is held as fields. <see cref="Refresh"/> is a no-op
@@ -19,18 +20,21 @@ public sealed partial class FleetMenu : PanelContainer
     static readonly Color Cyan = new("5cc8ff");
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
+    static readonly Color Gold = new("ffd166");
+    static readonly Color Mint = new("63e6be");
 
-    static readonly string[] TabNames = { "Ships & Loadout", "Captain & Skills", "Faction Standing", "Empire" };
+    static readonly string[] TabNames = { "Fleet Composition", "Ship Fittings", "Cargo & Manifest", "Captain & Skills", "Faction Standing", "Empire" };
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
     readonly ScrollContainer _scroll = new();
     readonly VBoxContainer _body = new();
     readonly Label _status = new();
-    readonly Button[] _tabButtons = new Button[4];
+    readonly Button[] _tabButtons = new Button[6];
 
     EconomyWorld? _world;
     int _activeTab;
+    int _selectedShipIndex = 0;
 
     public FleetMenu()
     {
@@ -82,11 +86,13 @@ public sealed partial class FleetMenu : PanelContainer
 
     public void Layout(Vector2 viewportSize)
     {
-        float w = Math.Min(880f, Math.Max(320f, viewportSize.X - 40f));
-        float h = Math.Min(580f, Math.Max(240f, viewportSize.Y - 90f));
+        float w = Math.Min(960f, Math.Max(360f, viewportSize.X - 40f));
+        float h = Math.Min(600f, Math.Max(260f, viewportSize.Y - 90f));
         Size = new Vector2(w, h);
         Position = new Vector2((viewportSize.X - w) / 2f, Math.Max(8f, (viewportSize.Y - h) / 2f - 20f));
     }
+
+    public int GetActiveTab() => _activeTab;
 
     public void SelectTab(int tab)
     {
@@ -106,6 +112,14 @@ public sealed partial class FleetMenu : PanelContainer
             }
         }
         Rebuild();
+    }
+
+    /// <summary>Jump straight to Ship Fittings (Tab 1) with the given ship
+    /// selected (0 = flagship, 1..N = escorts).</summary>
+    public void OpenFittingsForShip(int shipIndex)
+    {
+        _selectedShipIndex = Math.Max(0, shipIndex);
+        SelectTab(1);
     }
 
     public void Refresh(EconomyWorld? world)
@@ -131,14 +145,16 @@ public sealed partial class FleetMenu : PanelContainer
         }
         switch (_activeTab)
         {
-            case 0: BuildShips(_world); break;
-            case 1: BuildCaptain(_world); break;
-            case 2: BuildStanding(_world); break;
+            case 0: BuildComposition(_world); break;
+            case 1: BuildFittings(_world); break;
+            case 2: BuildCargo(_world); break;
+            case 3: BuildCaptain(_world); break;
+            case 4: BuildStanding(_world); break;
             default: BuildEmpire(_world); break;
         }
     }
 
-    // ---- shared helpers (mirror IntelMenu) ----
+    // ---- shared helpers ----
 
     Label MakeLabel(string text, Color color, int size = 12, bool autowrap = false)
     {
@@ -147,6 +163,28 @@ public sealed partial class FleetMenu : PanelContainer
         lbl.AddThemeColorOverride("font_color", color);
         if (autowrap) lbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         return lbl;
+    }
+
+    Label MakePill(string text, Color color, int size = 11)
+    {
+        var pill = MakeLabel(text, Colors.White, size);
+        pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(color.R, color.G, color.B, 0.35f), color, 1, 8, 8, 2));
+        return pill;
+    }
+
+    ProgressBar MakeBar(double value, double max, Color color, int height = 10)
+    {
+        var bar = new ProgressBar
+        {
+            MinValue = 0,
+            MaxValue = Math.Max(1.0, max),
+            Value = Math.Clamp(value, 0, Math.Max(1.0, max)),
+            ShowPercentage = false,
+            CustomMinimumSize = new Vector2(0, height)
+        };
+        bar.AddThemeStyleboxOverride("background", UiTheme.MakeBox(new Color(0.05f, 0.09f, 0.15f, 0.9f), UiTheme.BorderSubtle, 1, 3, 0, 0));
+        bar.AddThemeStyleboxOverride("fill", UiTheme.MakeBox(new Color(color.R, color.G, color.B, 0.85f), Colors.Transparent, 0, 3, 0, 0));
+        return bar;
     }
 
     void AddSection(string title, Color color)
@@ -159,6 +197,18 @@ public sealed partial class FleetMenu : PanelContainer
     }
 
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
+
+    static PanelContainer MakeCard(Control content, Color? border = null)
+    {
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, border ?? UiTheme.BorderSubtle, 1, 5, 10, 8));
+        card.AddChild(content);
+        return card;
+    }
+
+    void AddCard(Control content, Color? border = null) => _body.AddChild(MakeCard(content, border));
+
+    void AddCardTo(Control parent, Control content, Color? border = null) => parent.AddChild(MakeCard(content, border));
 
     static void AddFactionEmblem(Control parent, int factionId)
     {
@@ -176,28 +226,19 @@ public sealed partial class FleetMenu : PanelContainer
         });
     }
 
-    void AddCard(Control content)
-    {
-        var card = new PanelContainer();
-        card.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderSubtle, 1, 5, 10, 8));
-        card.AddChild(content);
-        _body.AddChild(card);
-    }
-
-    void AddSpritePreview(Control parent, string spriteName)
+    void AddSpritePreview(Control parent, string spriteName, int size = 64)
     {
         var tex = SpriteBank.Get(spriteName);
         if (tex != null)
         {
-            var rect = new TextureRect
+            parent.AddChild(new TextureRect
             {
                 Texture = tex,
-                CustomMinimumSize = new Vector2(64, 64),
+                CustomMinimumSize = new Vector2(size, size),
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                 SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
-            };
-            parent.AddChild(rect);
+            });
         }
         else
         {
@@ -205,65 +246,375 @@ public sealed partial class FleetMenu : PanelContainer
         }
     }
 
-    static string HullDisplayName(string hullId)
+    static HullDef FlagshipHull(PlayerShip p)
     {
-        try { return HullCatalog.Get(hullId).DisplayName; }
-        catch { return hullId; }
+        try { return HullCatalog.Get("kestrel_freighter"); }
+        catch { return HullCatalog.KestrelFreighter; }
     }
+
+    static HullDef HullForEscort(PlayerEscortShip escort)
+    {
+        try { return HullCatalog.Get(escort.HullId); }
+        catch { return HullCatalog.PatrolFrigate; }
+    }
+
+    static double HullFirepower(HullDef hull) =>
+        hull.Hardpoints.Sum(hp => hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks)));
+
+    static string RoleBadge(string role) => role.ToUpperInvariant();
+
+    static string SystemDescription(ShipSystemKind kind) => kind switch
+    {
+        ShipSystemKind.BurnDrive => "Surge thrust for a burst of speed and escape.",
+        ShipSystemKind.FortressShield => "Hardens shields and halves incoming flux.",
+        ShipSystemKind.PhaseCloak => "Phase out of targeting for a short window.",
+        ShipSystemKind.FlareLauncher => "Launch flares to decoy missiles and torpedoes.",
+        _ => "No ship system fitted."
+    };
+
+    static string ArchetypeBadge(WeaponArchetype archetype) => archetype switch
+    {
+        WeaponArchetype.Railgun => "RAIL",
+        WeaponArchetype.BeamLance => "BEAM",
+        WeaponArchetype.MissileSalvo => "MSL",
+        WeaponArchetype.Autocannon => "AUTO",
+        WeaponArchetype.PulseLaser => "PLS",
+        WeaponArchetype.PointDefense => "PD",
+        WeaponArchetype.FlakCannon => "FLK",
+        WeaponArchetype.PlasmaCannon => "PLS",
+        _ => "AUTO"
+    };
+
+    static (string, Color) DamageBadge(DamageType type) => type switch
+    {
+        DamageType.Kinetic => ("KIN", Gold),
+        DamageType.HighExplosive => ("HE", Coral),
+        DamageType.Energy => ("NRG", Cyan),
+        DamageType.Fragmentation => ("FRAG", Amber),
+        _ => ("NRG", Cyan)
+    };
 
     static string Pips(int level) => new string('●', Math.Clamp(level, 0, 3)) + new string('○', Math.Max(0, 3 - Math.Clamp(level, 0, 3)));
 
-    // ---- Tab 1: Ships & Loadout ----
+    // ---- Tab 0: Fleet Composition ----
 
-    void BuildShips(EconomyWorld world)
+    void BuildComposition(EconomyWorld world)
     {
         var p = world.Player!;
-        AddSection("FLAGSHIP", Cyan);
-        var flag = new VBoxContainer();
-        flag.AddThemeConstantOverride("separation", 3);
-        var flagHead = new HBoxContainer();
-        flagHead.AddThemeConstantOverride("separation", 8);
-        AddSpritePreview(flagHead, "kestrel_freighter");
-        var flagInfo = new VBoxContainer();
-        flagInfo.AddThemeConstantOverride("separation", 2);
-        flagInfo.AddChild(MakeLabel($"{p.ShipName} — {p.HullName}", Primary, 13));
-        flagInfo.AddChild(MakeLabel($"Cargo {p.CargoUsed}/{p.CargoCapacity}   ·   Fuel {p.Fuel}/{p.FuelCapacity}   ·   CR {(int)Math.Round(p.CombatReadiness * 100)}%", Muted, 12));
-        flagInfo.AddChild(MakeLabel($"Installed Hull Mods: {p.InstalledHullMods.Count}/3", p.InstalledHullMods.Count >= 3 ? Amber : Muted, 12));
-        if (p.InstalledHullMods.Count > 0)
-        {
-            var modRow = new HBoxContainer();
-            modRow.AddThemeConstantOverride("separation", 6);
-            flagInfo.AddChild(modRow);
-            foreach (var modId in p.InstalledHullMods)
-            {
-                SpriteBank.AddIcon(modRow, SpriteBank.HullModIconName(modId), 18);
-                modRow.AddChild(MakeLabel(HullModCatalog.TryGet(modId)?.Name ?? modId, Muted, 11));
-            }
-        }
-        flagHead.AddChild(flagInfo);
-        flag.AddChild(flagHead);
-        AddCard(flag);
+        int shipCount = 1 + p.Escorts.Count;
+        double firepower = HullFirepower(FlagshipHull(p)) + p.Escorts.Sum(e => HullFirepower(HullForEscort(e)));
+        double totalShield = FlagshipHull(p).MaxShield + p.Escorts.Sum(e => HullForEscort(e).MaxShield);
+        double totalHullMax = FlagshipHull(p).MaxHull + p.Escorts.Sum(e => HullForEscort(e).MaxHull);
+        double totalHullCur = FlagshipHull(p).MaxHull * p.CombatReadiness + p.Escorts.Sum(e => HullForEscort(e).MaxHull * e.HullFraction);
+        double avgCr = (p.CombatReadiness + p.Escorts.Sum(e => e.CombatReadiness)) / shipCount;
+        Color crColor = avgCr >= 0.70 ? Emerald : avgCr >= 0.40 ? Amber : Coral;
 
-        AddSection("ESCORTS", Emerald);
-        if (p.Escorts.Count == 0) AddNote("No escorts. Buy one at a station shipyard ([D] Station -> Shipyard).");
+        AddSection("FLEET SUMMARY", Cyan);
+        var banner = new HBoxContainer();
+        banner.AddThemeConstantOverride("separation", 6);
+        banner.AddChild(MiniStat("SHIPS", $"{shipCount}", Cyan));
+        banner.AddChild(MiniStat("TOTAL FIREPOWER", $"{firepower:0.0} DPS", Gold));
+        banner.AddChild(MiniStat("FLEET SHIELD / HULL", $"{totalShield:0} shield · {totalHullCur:0}/{totalHullMax:0} hull", Emerald));
+        banner.AddChild(MiniStat("CARGO & FUEL", $"{p.CargoUsed}/{p.CargoCapacity} cargo · {p.Fuel}/{p.FuelCapacity} fuel", Amber));
+        banner.AddChild(MiniStat("AVG READINESS", $"{(int)Math.Round(avgCr * 100)}%", crColor));
+        AddCard(banner);
+
+        AddSection("HULL CLASS BREAKDOWN", Violet);
+        var breakdown = new HBoxContainer();
+        breakdown.AddThemeConstantOverride("separation", 6);
+        string[] roles = { "freighter", "fighter", "frigate", "corvette", "destroyer", "cruiser", "carrier" };
+        var counts = new Dictionary<string, int>();
+        foreach (var r in roles) counts[r] = 0;
+        counts[FlagshipHull(p).Role.ToLowerInvariant()] = counts.GetValueOrDefault(FlagshipHull(p).Role.ToLowerInvariant()) + 1;
+        foreach (var e in p.Escorts)
+        {
+            string r = HullForEscort(e).Role.ToLowerInvariant();
+            counts[r] = counts.GetValueOrDefault(r) + 1;
+        }
+        foreach (var r in roles)
+        {
+            int n = counts.GetValueOrDefault(r);
+            breakdown.AddChild(MakePill($"{r[..1].ToUpperInvariant() + r[1..]}: {n}", n > 0 ? Cyan : Muted));
+        }
+        AddCard(breakdown);
+
+        AddSection("FLEET ROSTER", Emerald);
+        BuildRosterCard(world, 0, true, FlagshipHull(p), p.ShipName, p.CombatReadiness, p.CombatReadiness);
         foreach (var escort in p.Escorts)
         {
-            var card = new VBoxContainer();
-            card.AddThemeConstantOverride("separation", 3);
-            var head = new HBoxContainer();
-            head.AddThemeConstantOverride("separation", 8);
-            AddSpritePreview(head, SpriteBank.HullSpriteName(escort.HullId));
+            int idx = p.Escorts.IndexOf(escort) + 1;
+            BuildRosterCard(world, idx, false, HullForEscort(escort), escort.Name, escort.CombatReadiness, escort.HullFraction);
+        }
+        if (p.Escorts.Count == 0)
+        {
             var info = new VBoxContainer();
-            info.AddThemeConstantOverride("separation", 2);
-            info.AddChild(MakeLabel($"{escort.Name} — {HullDisplayName(escort.HullId)}", Primary, 12));
-            info.AddChild(MakeLabel($"Hull {(int)Math.Round(escort.HullFraction * 100)}%   ·   CR {(int)Math.Round(escort.CombatReadiness * 100)}%", escort.HullFraction < 0.5 ? Coral : Muted, 12));
-            head.AddChild(info);
-            card.AddChild(head);
-            AddCard(card);
+            info.AddThemeConstantOverride("separation", 3);
+            info.AddChild(MakeLabel("No escorts yet.", Amber, 12));
+            info.AddChild(MakeLabel("Commission escorts at a station shipyard: [D] Station -> Shipyard.", Muted, 12, autowrap: true));
+            AddCard(info);
         }
     }
 
-    // ---- Tab 2: Captain & Skills ----
+    PanelContainer MiniStat(string label, string value, Color color)
+    {
+        var inner = new VBoxContainer();
+        inner.AddThemeConstantOverride("separation", 2);
+        inner.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        inner.AddChild(MakeLabel(label, Muted, 10));
+        inner.AddChild(MakeLabel(value, color, 12));
+        return MakeCard(inner);
+    }
+
+    void BuildRosterCard(EconomyWorld world, int shipIndex, bool isFlagship, HullDef hull, string name, double cr, double hullFrac)
+    {
+        var p = world.Player!;
+        var card = new HBoxContainer();
+        card.AddThemeConstantOverride("separation", 10);
+        AddSpritePreview(card, SpriteBank.HullSpriteName(hull.Id), 64);
+        var info = new VBoxContainer();
+        info.AddThemeConstantOverride("separation", 3);
+        info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 6);
+        head.AddChild(MakeLabel(name, Primary, 13));
+        head.AddChild(MakePill(RoleBadge(hull.Role), Cyan));
+        if (isFlagship) head.AddChild(MakePill("FLAGSHIP", Cyan));
+        info.AddChild(head);
+        info.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
+        var sysPill = MakePill($"SYS: {hull.ShipSystem}", Violet);
+        sysPill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        info.AddChild(sysPill);
+        info.AddChild(MakeLabel($"Hull {hullFrac * 100:0}%", hullFrac < 0.5 ? Coral : Muted, 11));
+        info.AddChild(MakeBar(hullFrac, 1.0, hullFrac < 0.5 ? Coral : Emerald, 8));
+        info.AddChild(MakeLabel($"CR {cr * 100:0}%", cr >= 0.7 ? Emerald : cr >= 0.4 ? Amber : Coral, 11));
+        info.AddChild(MakeBar(cr, 1.0, cr >= 0.7 ? Emerald : cr >= 0.4 ? Amber : Coral, 8));
+        info.AddChild(MakeLabel($"{hull.Hardpoints.Length} Hardpoints · {p.InstalledHullMods.Count}/3 Hull Mods", Muted, 11));
+        card.AddChild(info);
+        var inspect = new Button { Text = "[Inspect Fittings]", SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(130, 32) };
+        UiTheme.StyleAccentButton(inspect, Cyan);
+        int captured = shipIndex;
+        inspect.Pressed += () => OpenFittingsForShip(captured);
+        card.AddChild(inspect);
+        AddCard(card, isFlagship ? Cyan : null);
+    }
+
+    // ---- Tab 1: Ship Fittings ----
+
+    void BuildFittings(EconomyWorld world)
+    {
+        var p = world.Player!;
+        int shipCount = 1 + p.Escorts.Count;
+        _selectedShipIndex = Math.Clamp(_selectedShipIndex, 0, shipCount - 1);
+
+        AddSection("SHIP SELECTOR", Cyan);
+        var selector = new HBoxContainer();
+        selector.AddThemeConstantOverride("separation", 6);
+        for (int i = 0; i < shipCount; i++)
+        {
+            int idx = i;
+            string label = i == 0 ? $"{p.ShipName} [FLAG]" : $"{p.Escorts[i - 1].Name} [{RoleBadge(HullForEscort(p.Escorts[i - 1]).Role)}]";
+            var btn = new Button { Text = label, CustomMinimumSize = new(0, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            if (i == _selectedShipIndex) UiTheme.StyleAccentButton(btn, Cyan);
+            btn.Pressed += () => { _selectedShipIndex = idx; Rebuild(); };
+            selector.AddChild(btn);
+        }
+        AddCard(selector);
+
+        bool isFlagship = _selectedShipIndex == 0;
+        HullDef hull = isFlagship ? FlagshipHull(p) : HullForEscort(p.Escorts[_selectedShipIndex - 1]);
+        string shipName = isFlagship ? p.ShipName : p.Escorts[_selectedShipIndex - 1].Name;
+
+        var columns = new HBoxContainer();
+        columns.AddThemeConstantOverride("separation", 12);
+        _body.AddChild(columns);
+
+        var left = new VBoxContainer();
+        left.AddThemeConstantOverride("separation", 6);
+        left.CustomMinimumSize = new Vector2(300, 0);
+        columns.AddChild(left);
+
+        var right = new VBoxContainer();
+        right.AddThemeConstantOverride("separation", 6);
+        right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        columns.AddChild(right);
+
+        // Left: blueprint card.
+        var blueprint = new VBoxContainer();
+        blueprint.AddThemeConstantOverride("separation", 4);
+        var spriteBox = new PanelContainer();
+        spriteBox.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(0.04f, 0.07f, 0.12f, 0.95f), UiTheme.BorderAccent, 1, 6, 10, 10));
+        var center = new CenterContainer();
+        spriteBox.AddChild(center);
+        AddSpritePreview(center, SpriteBank.HullSpriteName(hull.Id), 120);
+        blueprint.AddChild(spriteBox);
+        var bpHead = new HBoxContainer();
+        bpHead.AddThemeConstantOverride("separation", 6);
+        bpHead.AddChild(MakeLabel(shipName, Primary, 13));
+        bpHead.AddChild(MakePill(RoleBadge(hull.Role), Cyan));
+        blueprint.AddChild(bpHead);
+        blueprint.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
+        AddCardTo(left, blueprint, Cyan);
+
+        // Left: ship system card.
+        var sysCard = new VBoxContainer();
+        sysCard.AddThemeConstantOverride("separation", 3);
+        sysCard.AddChild(MakeLabel("SHIP SYSTEM", Violet, 12));
+        sysCard.AddChild(MakeLabel(hull.ShipSystem.ToString(), Primary, 13));
+        sysCard.AddChild(MakeLabel($"Duration {hull.SystemDurationTicks / 30.0:0.0}s · Cooldown {hull.SystemCooldownTicks / 30.0:0.0}s · Flux cost {hull.SystemFluxCost:0}", Muted, 12));
+        sysCard.AddChild(MakeLabel(SystemDescription(hull.ShipSystem), Muted, 12, autowrap: true));
+        AddCardTo(left, sysCard);
+
+        // Left: hull mods.
+        var modsCard = new VBoxContainer();
+        modsCard.AddThemeConstantOverride("separation", 4);
+        modsCard.AddChild(MakeLabel("INSTALLED HULL MODS", Amber, 12));
+        if (isFlagship)
+        {
+            for (int slot = 0; slot < 3; slot++)
+            {
+                var slotRow = new HBoxContainer();
+                slotRow.AddThemeConstantOverride("separation", 6);
+                slotRow.AddChild(MakeLabel($"Slot {slot + 1}", Muted, 11));
+                if (slot < p.InstalledHullMods.Count)
+                {
+                    string modId = p.InstalledHullMods[slot];
+                    SpriteBank.AddIcon(slotRow, SpriteBank.HullModIconName(modId), 18);
+                    var spec = HullModCatalog.TryGet(modId);
+                    slotRow.AddChild(MakeLabel(spec?.Name ?? modId, Primary, 12));
+                    slotRow.AddChild(MakeLabel(spec?.Summary ?? "", Muted, 11));
+                }
+                else
+                {
+                    slotRow.AddChild(MakeLabel("Empty Slot — Install at Station Refit", Muted, 11));
+                }
+                modsCard.AddChild(slotRow);
+            }
+        }
+        else
+        {
+            modsCard.AddChild(MakeLabel("Standard Factory Fit", Muted, 12));
+            modsCard.AddChild(MakeLabel("Escorts use a standard factory fit with no hull mods.", Muted, 12, autowrap: true));
+        }
+        AddCardTo(left, modsCard);
+
+        // Right: performance specs.
+        var specs = new VBoxContainer();
+        specs.AddThemeConstantOverride("separation", 4);
+        specs.AddChild(MakeLabel("HULL & PERFORMANCE SPECS", Cyan, 12));
+        AddSpecRow(specs, "SHIELD", $"{hull.MaxShield:0}", hull.MaxShield / 400.0, Cyan);
+        bool hasHeavyArmor = isFlagship && p.InstalledHullMods.Contains("heavy_armor");
+        double armor = hasHeavyArmor ? hull.MaxArmor * 1.35 : hull.MaxArmor;
+        AddSpecRow(specs, "ARMOR", $"{armor:0}" + (hasHeavyArmor ? " (+35%)" : ""), armor / 350.0, Amber, hasHeavyArmor ? Emerald : null);
+        AddSpecRow(specs, "HULL HP", $"{hull.MaxHull:0}", hull.MaxHull / 600.0, Emerald);
+        bool hasFluxDist = isFlagship && p.InstalledHullMods.Contains("flux_distributor");
+        double diss = hasFluxDist ? hull.FluxDissipation * 1.2 : hull.FluxDissipation;
+        AddSpecRow(specs, "FLUX CAP / DISS", $"{hull.MaxFlux:0} cap · {diss:0}/s diss" + (hasFluxDist ? " (+20%)" : ""), hull.MaxFlux / 600.0, Cyan, hasFluxDist ? Emerald : null);
+        bool hasThrusters = isFlagship && p.InstalledHullMods.Contains("auxiliary_thrusters");
+        double speed = hasThrusters ? hull.MaxSpeed * 1.2 : hull.MaxSpeed;
+        double turn = hasThrusters ? hull.TurnRate * 1.2 : hull.TurnRate;
+        AddSpecRow(specs, "TOP SPEED / TURN", $"{speed:0} u/s · {turn:0.0} rad/s" + (hasThrusters ? " (+20%)" : ""), speed / 300.0, Mint, hasThrusters ? Emerald : null);
+        AddCardTo(right, specs);
+
+        // Right: weapon hardpoints.
+        var weapons = new VBoxContainer();
+        weapons.AddThemeConstantOverride("separation", 4);
+        weapons.AddChild(MakeLabel("WEAPON HARDPOINTS", Gold, 12));
+        foreach (var hp in hull.Hardpoints)
+        {
+            var row = new VBoxContainer();
+            row.AddThemeConstantOverride("separation", 2);
+            var top = new HBoxContainer();
+            top.AddThemeConstantOverride("separation", 6);
+            top.AddChild(MakePill(ArchetypeBadge(hp.Archetype), Cyan));
+            top.AddChild(MakeLabel(hp.Name, Primary, 12));
+            var (dmgLabel, dmgColor) = DamageBadge(hp.DamageType);
+            top.AddChild(MakePill(dmgLabel, dmgColor));
+            row.AddChild(top);
+            string stats = $"DMG {hp.Damage:0}×{hp.BurstCount} · RNG {hp.Range:0}u · CD {hp.CooldownTicks / 30.0:0.0}s · FLUX {hp.Damage * 0.55:0}";
+            if (hp.SplashRadius > 0) stats += $" · SPLASH {hp.SplashRadius:0}u";
+            if (hp.BeamDurationTicks > 0) stats += " · BEAM";
+            row.AddChild(MakeLabel(stats, Muted, 11));
+            weapons.AddChild(row);
+        }
+        AddCardTo(right, weapons);
+    }
+
+    void AddSpecRow(VBoxContainer parent, string label, string value, double fraction, Color color, Color? bonusColor = null)
+    {
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 6);
+        head.AddChild(MakeLabel(label, Muted, 11));
+        var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        head.AddChild(spacer);
+        var valueLabel = MakeLabel(value, bonusColor ?? Primary, 12);
+        head.AddChild(valueLabel);
+        parent.AddChild(head);
+        parent.AddChild(MakeBar(fraction, 1.0, color, 8));
+    }
+
+    // ---- Tab 2: Cargo & Manifest ----
+
+    void BuildCargo(EconomyWorld world)
+    {
+        var p = world.Player!;
+        long cargoValue = CommodityCatalog.All.Sum(c => (long)p.GetCargo(c) * CommodityCatalog.BasePrice(c));
+        long credits = 0;
+        try { credits = PlayerActions.GetPlayerFirm(world).Credits; } catch { credits = 0; }
+
+        AddSection("HOLD & FUEL", Cyan);
+        var hold = new VBoxContainer();
+        hold.AddThemeConstantOverride("separation", 4);
+        hold.AddChild(MakeLabel($"Cargo Hold: {p.CargoUsed}/{p.CargoCapacity}", Primary, 12));
+        hold.AddChild(MakeBar(p.CargoUsed, Math.Max(1, p.CargoCapacity), Cyan));
+        hold.AddChild(MakeLabel($"Fuel Tank: {p.Fuel}/{p.FuelCapacity}", Primary, 12));
+        hold.AddChild(MakeBar(p.Fuel, Math.Max(1, p.FuelCapacity), Amber));
+        hold.AddChild(MakeLabel($"Total Estimated Cargo Value: {cargoValue:N0} cr", Gold, 12));
+        hold.AddChild(MakeLabel($"Credits on hand: {credits:N0} cr", Muted, 12));
+        AddCard(hold);
+
+        AddSection("COMMODITY MANIFEST", Emerald);
+        var held = CommodityCatalog.All.Where(c => p.GetCargo(c) > 0).ToArray();
+        if (held.Length == 0)
+        {
+            var empty = new VBoxContainer();
+            empty.AddThemeConstantOverride("separation", 3);
+            empty.AddChild(MakeLabel("Hold empty.", Amber, 12));
+            empty.AddChild(MakeLabel("Hold empty. Dock at a station ([D] Station -> Market) to trade commodities or salvage wrecks after combat.", Muted, 12, autowrap: true));
+            AddCard(empty);
+        }
+        foreach (var c in held)
+        {
+            int qty = p.GetCargo(c);
+            int unit = CommodityCatalog.BasePrice(c);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 8);
+            SpriteBank.AddCommodityIcon(row, c, 24);
+            row.AddChild(MakeLabel(c.ToString(), Primary, 12));
+            var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            row.AddChild(spacer);
+            row.AddChild(MakeLabel($"Qty {qty}", Muted, 12));
+            row.AddChild(MakeLabel($"Unit {unit} cr", Muted, 12));
+            row.AddChild(MakeLabel($"Total {(long)qty * unit:N0} cr", Gold, 12));
+            AddCard(row);
+        }
+
+        AddSection("SALVAGE & TRADE SUMMARY", Violet);
+        var summary = new VBoxContainer();
+        summary.AddThemeConstantOverride("separation", 3);
+        summary.AddChild(MakeLabel($"Salvage units recovered: {world.TotalSalvageUnitsRecovered}", Primary, 12));
+        summary.AddChild(MakeLabel($"Total deliveries: {world.TotalDeliveries}", Primary, 12));
+        if (p.ActiveJob is PlayerJob job)
+        {
+            summary.AddChild(MakeLabel($"Active contract: {job.Delivered}/{job.Quantity} {job.Commodity} -> {job.DestStationName} (+{job.BonusCredits} cr)", Amber, 12, autowrap: true));
+        }
+        else
+        {
+            summary.AddChild(MakeLabel("No active contract.", Muted, 12));
+        }
+        AddCard(summary);
+    }
+
+    // ---- Tab 3: Captain & Skills ----
 
     void BuildCaptain(EconomyWorld world)
     {
@@ -280,15 +631,17 @@ public sealed partial class FleetMenu : PanelContainer
         capInfo.AddChild(MakeLabel($"Combat XP: {p.CombatXp}   ·   Unspent skill points: {p.UnspentSkillPoints}   ·   Total earned: {p.TotalSkillPointsEarned}", Primary, 12));
         capHead.AddChild(capInfo);
         cap.AddChild(capHead);
+        cap.AddChild(MakeLabel($"XP to next skill point: {p.CombatXp % 100}/100 XP", Muted, 12));
+        cap.AddChild(MakeBar(p.CombatXp % 100, 100, Violet));
         AddCard(cap);
 
         AddSection("SKILLS", Violet);
-        AddSkillRow(world, "Gunnery", p.GunnerySkill);
-        AddSkillRow(world, "Shields", p.ShieldsSkill);
-        AddSkillRow(world, "Helm", p.HelmSkill);
+        AddSkillRow(world, "Gunnery", p.GunnerySkill, "-1 cooldown tick and -8% weapon flux per level");
+        AddSkillRow(world, "Shields", p.ShieldsSkill, "+10% flux dissipation per level");
+        AddSkillRow(world, "Helm", p.HelmSkill, "+10% thrust acceleration and turn rate per level");
     }
 
-    void AddSkillRow(EconomyWorld world, string skillName, int level)
+    void AddSkillRow(EconomyWorld world, string skillName, int level, string description)
     {
         var card = new VBoxContainer();
         card.AddThemeConstantOverride("separation", 3);
@@ -308,10 +661,11 @@ public sealed partial class FleetMenu : PanelContainer
         };
         row.AddChild(train);
         card.AddChild(row);
+        card.AddChild(MakeLabel(description, Muted, 11, autowrap: true));
         AddCard(card);
     }
 
-    // ---- Tab 3: Faction Standing ----
+    // ---- Tab 4: Faction Standing ----
 
     void BuildStanding(EconomyWorld world)
     {
@@ -329,13 +683,12 @@ public sealed partial class FleetMenu : PanelContainer
             head.AddThemeConstantOverride("separation", 6);
             AddFactionEmblem(head, f.Id);
             head.AddChild(MakeLabel($"{f.Name}  [{f.Code}]", Primary, 12));
-            var pill = MakeLabel(badge, Colors.White, 11);
-            pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(badgeColor.R, badgeColor.G, badgeColor.B, 0.35f), badgeColor, 1, 8, 8, 2));
-            head.AddChild(pill);
+            head.AddChild(MakePill(badge, badgeColor));
+            int intelTier = p.GetMarketIntelTier(f.Id);
+            head.AddChild(MakePill($"INTEL T{intelTier} · {PlayerShip.MarketIntelTierLabel(intelTier)}", intelTier > 0 ? Violet : Muted));
             if (p.CommissionFactionId == f.Id) head.AddChild(MakeLabel("COMMISSIONED", Amber, 11));
             card.AddChild(head);
-            var bar = new ProgressBar { MinValue = -100, MaxValue = 100, Value = standing, CustomMinimumSize = new Vector2(0, 12), ShowPercentage = false };
-            card.AddChild(bar);
+            card.AddChild(MakeBar(standing + 100, 200, standing >= 0 ? Emerald : Coral, 12));
             card.AddChild(MakeLabel($"Standing: {standing:+#;-#;0}  (-100..+100)", standing >= 0 ? Emerald : Coral, 12));
             AddCard(card);
         }
@@ -353,7 +706,7 @@ public sealed partial class FleetMenu : PanelContainer
         AddCard(comm);
     }
 
-    // ---- Tab 4: Empire ----
+    // ---- Tab 5: Empire ----
 
     static string SystemName(EconomyWorld world, int systemId)
     {
