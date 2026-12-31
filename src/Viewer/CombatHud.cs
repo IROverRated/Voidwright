@@ -390,7 +390,7 @@ public partial class Atlas
             }
         }
         if (target == null) return;
-        const float panelW = 240f, panelH = 142f;
+        const float panelW = 240f, panelH = 156f; // +14px for the Phase 83 role/DPS telemetry row
         var origin = new Vector2(viewSize.X - ActiveRightWidth - panelW - 16f, 72f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         canvas.DrawRect(rect, HudPanelBg);
@@ -449,24 +449,34 @@ public partial class Atlas
         canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), HudBorder, filled: false, width: 1f);
         canvas.DrawString(font, new Vector2(barX + barW + 6f, y), $"{target.TotalFlux:0}/{target.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
         string sysText = target.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE" : target.IsSystemActive ? $"SYS: {target.Hull.ShipSystem}  ACTIVE" : $"SYS: {target.Hull.ShipSystem}";
-        canvas.DrawString(font, origin + new Vector2(10f, panelH - 10f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
-        if (target.IsCrippled)
+        canvas.DrawString(font, origin + new Vector2(10f, panelH - 24f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
+        // Phase 83: role + fitted-DPS telemetry on its own bottom row, with
+        // right-aligned status/flank tags kept clear of the left-hand text.
+        double dps = target.Hull.Hardpoints.Sum(hp => hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks)));
+        string telemetry = $"ROLE: {target.Hull.Role.ToUpperInvariant()} · {dps:0} DPS";
+        float telemetryW = font.GetStringSize(telemetry, HorizontalAlignment.Left, -1, 10).X;
+        float telemetryRight = origin.X + 10f + telemetryW;
+        canvas.DrawString(font, origin + new Vector2(10f, panelH - 10f), telemetry, fontSize: 10, modulate: amber);
+        string? statusBadge = target.IsCrippled ? "CRIPPLED" : target.IsOverloaded ? "OVERLOADED" : target.Venting ? "VENTING" : null;
+        Color statusCol = target.IsCrippled || target.IsOverloaded ? coral : cyan;
+        if (target.IsOverloaded) statusCol = new Color(coral, 0.65f + 0.35f * (0.5f + 0.5f * MathF.Sin((float)world.Tick * 0.4f)));
+        bool flanked = player.Alive && target.Team != player.Team && CombatEngine.IsInRearFlankArc(player, target);
+        float cursorRight = origin.X + panelW - 10f; // right edge for the next tag
+        if (flanked)
         {
-            string badge = "CRIPPLED";
-            float bw = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 10).X;
-            canvas.DrawString(font, origin + new Vector2(panelW - bw - 10f, origin.Y + panelH - 8f), badge, fontSize: 10, modulate: coral);
+            const string flankText = "FLANK +25%";
+            float fw = font.GetStringSize(flankText, HorizontalAlignment.Left, -1, 10).X;
+            var pill = new Rect2(new Vector2(cursorRight - fw - 12f, origin.Y + panelH - 20f), new Vector2(fw + 12f, 14f));
+            canvas.DrawRect(pill, new Color(emerald, 0.25f));
+            canvas.DrawRect(pill, emerald, filled: false, width: 1f);
+            canvas.DrawString(font, pill.Position + new Vector2(6f, 11f), flankText, fontSize: 10, modulate: emerald);
+            cursorRight = pill.Position.X - 8f;
         }
-        else if (target.IsOverloaded)
+        if (statusBadge != null)
         {
-            string badge = "OVERLOADED";
-            float bw = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 10).X;
-            canvas.DrawString(font, origin + new Vector2(panelW - bw - 10f, origin.Y + panelH - 8f), badge, fontSize: 10, modulate: coral);
-        }
-        else if (target.Venting)
-        {
-            string badge = "VENTING";
-            float bw = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 10).X;
-            canvas.DrawString(font, origin + new Vector2(panelW - bw - 10f, origin.Y + panelH - 8f), badge, fontSize: 10, modulate: cyan);
+            float bw = font.GetStringSize(statusBadge, HorizontalAlignment.Left, -1, 10).X;
+            if (cursorRight - bw >= telemetryRight + 6f) // never overlap the telemetry text
+                canvas.DrawString(font, new Vector2(cursorRight - bw, origin.Y + panelH - 8f), statusBadge, fontSize: 10, modulate: statusCol);
         }
     }
 

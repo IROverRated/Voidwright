@@ -1121,6 +1121,17 @@ Test("Slice 14 damage-type multipliers match Starsector shield/armor triangle",(
     Assert(new HardpointDef("Test",0,0,0,0,"ballistic",1,100,100,1,1).DamageType==DamageType.Energy,"HardpointDef defaults to Energy");
 });
 
+Test("Phase 83 IsInRearFlankArc: behind heading true, ahead/abeam false",()=>{
+    var w=new CombatWorld{ ScenarioName="flank-arc", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    var behind=CombatEngine.SpawnShip(w,"Behind",0,"patrol_frigate",-100,0,0,FleetOrder.Hold);
+    var ahead=CombatEngine.SpawnShip(w,"Ahead",0,"patrol_frigate",100,0,0,FleetOrder.Hold);
+    var abeam=CombatEngine.SpawnShip(w,"Abeam",0,"patrol_frigate",0,100,0,FleetOrder.Hold);
+    Assert(CombatEngine.IsInRearFlankArc(behind,target),"Attacker directly behind (+pi) is in the rear flank arc");
+    Assert(!CombatEngine.IsInRearFlankArc(ahead,target),"Attacker directly ahead (0) is not in the rear flank arc");
+    Assert(!CombatEngine.IsInRearFlankArc(abeam,target),"Attacker abeam (+pi/2) is not in the rear flank arc");
+});
+
 Test("Slice 14 Kinetic deals 2x shield damage and hard flux vs Energy, HE deals 0.5x",()=>{
     (double front,double hard) HitShield(DamageType type){
         var w=new CombatWorld{ ScenarioName="dt-shield", Mode=CombatMode.Arena, Seed=1, RngState=1 };

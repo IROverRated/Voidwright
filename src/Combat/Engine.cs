@@ -55,6 +55,18 @@ public static class CombatEngine
         return ship;
     }
 
+    /// <summary>True when <paramref name="attacker"/> sits in <paramref name="target"/>'s
+    /// rear flank arc, using exactly the damage-time flank test: the cosine of
+    /// (bearing from target to attacker − target heading) must be &lt; −0.35
+    /// (i.e. the bearing is more than acos(−0.35) ≈ 1.93 rad / 0.614π from
+    /// dead ahead). Shared by HUD telemetry and the +25% flank damage bonus.</summary>
+    public static bool IsInRearFlankArc(CombatShip attacker, CombatShip target)
+    {
+        if (ReferenceEquals(attacker, target)) return false;
+        double bearing = Math.Atan2(attacker.Y - target.Y, attacker.X - target.X);
+        return Math.Cos(bearing - target.Angle) < -0.35;
+    }
+
     public static double FrontShieldCap(CombatShip s) => s.ShieldFocus switch
     {
         ShieldFocus.Front => s.Hull.MaxShield * 0.70,
