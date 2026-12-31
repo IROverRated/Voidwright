@@ -35,6 +35,7 @@ public sealed partial class FleetMenu : PanelContainer
     EconomyWorld? _world;
     int _activeTab;
     int _selectedShipIndex = 0;
+    private string? _compareHullId = null;
 
     public FleetMenu()
     {
@@ -671,19 +672,51 @@ public sealed partial class FleetMenu : PanelContainer
         // Right: performance specs.
         var specs = new VBoxContainer();
         specs.AddThemeConstantOverride("separation", 4);
-        specs.AddChild(MakeLabel("HULL & PERFORMANCE SPECS", Cyan, 12));
-        AddSpecRow(specs, "SHIELD", $"{hull.MaxShield:0}", hull.MaxShield / 400.0, Cyan);
+        var specsHead = new HBoxContainer();
+        specsHead.AddThemeConstantOverride("separation", 6);
+        specsHead.AddChild(MakeLabel("HULL & PERFORMANCE SPECS", Cyan, 12));
+        specsHead.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        specsHead.AddChild(MakeLabel("Compare:", Muted, 11));
+        var compareHulls = new[]
+        {
+            HullCatalog.Interceptor, HullCatalog.PatrolFrigate, HullCatalog.RaiderCorvette,
+            HullCatalog.LancerDestroyer, HullCatalog.HeavyCruiser, HullCatalog.BastionCarrier,
+            HullCatalog.KestrelFreighter
+        };
+        var compare = new OptionButton { CustomMinimumSize = new Vector2(170, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        compare.AddItem("None", 0);
+        foreach (var h in compareHulls) compare.AddItem(h.DisplayName, (int)compare.ItemCount);
+        int compareSelected = 0;
+        for (int i = 0; i < compareHulls.Length; i++)
+            if (string.Equals(compareHulls[i].Id, _compareHullId, StringComparison.Ordinal)) compareSelected = i + 1;
+        compare.Selected = compareSelected;
+        compare.ItemSelected += idx =>
+        {
+            _compareHullId = idx == 0 ? null : compareHulls[(int)idx - 1].Id;
+            Rebuild();
+        };
+        specsHead.AddChild(compare);
+        specs.AddChild(specsHead);
+        HullDef? compareHull = null;
+        if (_compareHullId != null)
+        {
+            try { compareHull = HullCatalog.Get(_compareHullId); } catch { compareHull = null; }
+        }
+        string compareShort = compareHull == null ? "" : compareHull.DisplayName.Split(' ')[0];
+        AddSpecRow(specs, "SHIELD", $"{hull.MaxShield:0}", hull.MaxShield / 400.0, Cyan, null, compareHull, hull.MaxShield, compareShort);
         bool hasHeavyArmor = isFlagship && p.InstalledHullMods.Contains("heavy_armor");
         double armor = hasHeavyArmor ? hull.MaxArmor * 1.35 : hull.MaxArmor;
-        AddSpecRow(specs, "ARMOR", $"{armor:0}" + (hasHeavyArmor ? " (+35%)" : ""), armor / 350.0, Amber, hasHeavyArmor ? Emerald : null);
-        AddSpecRow(specs, "HULL HP", $"{hull.MaxHull:0}", hull.MaxHull / 600.0, Emerald);
+        AddSpecRow(specs, "ARMOR", $"{armor:0}" + (hasHeavyArmor ? " (+35%)" : ""), armor / 350.0, Amber, hasHeavyArmor ? Emerald : null, compareHull, armor, compareShort);
+        AddSpecRow(specs, "HULL HP", $"{hull.MaxHull:0}", hull.MaxHull / 600.0, Emerald, null, compareHull, hull.MaxHull, compareShort);
         bool hasFluxDist = isFlagship && p.InstalledHullMods.Contains("flux_distributor");
         double diss = hasFluxDist ? hull.FluxDissipation * 1.2 : hull.FluxDissipation;
-        AddSpecRow(specs, "FLUX CAP / DISS", $"{hull.MaxFlux:0} cap · {diss:0}/s diss" + (hasFluxDist ? " (+20%)" : ""), hull.MaxFlux / 600.0, Cyan, hasFluxDist ? Emerald : null);
+        AddSpecRow(specs, "FLUX CAP / DISS", $"{hull.MaxFlux:0} cap · {diss:0}/s diss" + (hasFluxDist ? " (+20%)" : ""), hull.MaxFlux / 600.0, Cyan, hasFluxDist ? Emerald : null, compareHull, hull.MaxFlux, compareShort);
         bool hasThrusters = isFlagship && p.InstalledHullMods.Contains("auxiliary_thrusters");
         double speed = hasThrusters ? hull.MaxSpeed * 1.2 : hull.MaxSpeed;
         double turn = hasThrusters ? hull.TurnRate * 1.2 : hull.TurnRate;
-        AddSpecRow(specs, "TOP SPEED / TURN", $"{speed:0} u/s · {turn:0.0} rad/s" + (hasThrusters ? " (+20%)" : ""), speed / 300.0, Mint, hasThrusters ? Emerald : null);
+        AddSpecRow(specs, "TOP SPEED / TURN", $"{speed:0} u/s · {turn:0.0} rad/s" + (hasThrusters ? " (+20%)" : ""), speed / 300.0, Mint, hasThrusters ? Emerald : null, compareHull, speed, compareShort);
+        double fittedDps = isFlagship ? FlagshipFirepower(p) : EscortFirepower(p.Escorts[_selectedShipIndex - 1]);
+        AddSpecRow(specs, "DPS", $"{fittedDps:0.0} DPS", fittedDps / 300.0, Gold, null, compareHull, fittedDps, compareShort, compareHull == null ? null : HullFirepower(compareHull));
         AddCardTo(right, specs);
 
         // Right: weapon hardpoints.
@@ -720,13 +753,32 @@ public sealed partial class FleetMenu : PanelContainer
         AddCardTo(right, weapons);
     }
 
-    void AddSpecRow(VBoxContainer parent, string label, string value, double fraction, Color color, Color? bonusColor = null)
+    void AddSpecRow(VBoxContainer parent, string label, string value, double fraction, Color color, Color? bonusColor = null, HullDef? compareHull = null, double currentValue = 0, string compareShort = "", double? compareValue = null)
     {
         var head = new HBoxContainer();
         head.AddThemeConstantOverride("separation", 6);
         head.AddChild(MakeLabel(label, Muted, 11));
         var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         head.AddChild(spacer);
+        if (compareHull != null)
+        {
+            double reference = compareValue ?? (label switch
+            {
+                "SHIELD" => compareHull.MaxShield,
+                "ARMOR" => compareHull.MaxArmor,
+                "HULL HP" => compareHull.MaxHull,
+                "FLUX CAP / DISS" => compareHull.MaxFlux,
+                "TOP SPEED / TURN" => compareHull.MaxSpeed,
+                _ => currentValue
+            });
+            double diff = currentValue - reference;
+            if (Math.Abs(diff) < 0.5)
+                head.AddChild(MakeLabel($"(= vs {compareShort})", Muted, 11));
+            else if (diff > 0)
+                head.AddChild(MakeLabel($"(+{Math.Round(diff):0} vs {compareShort})", Emerald, 11));
+            else
+                head.AddChild(MakeLabel($"({Math.Round(diff):+0;-0} vs {compareShort})", Coral, 11));
+        }
         var valueLabel = MakeLabel(value, bonusColor ?? Primary, 12);
         head.AddChild(valueLabel);
         parent.AddChild(head);
