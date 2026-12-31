@@ -794,6 +794,8 @@ public sealed partial class DockMenu : PanelContainer
         flagship.AddChild(MakeLabel($"Speed/Turn: {(hasThrusters ? hull.MaxSpeed * 1.2 : hull.MaxSpeed):0} / {(hasThrusters ? hull.TurnRate * 1.2 : hull.TurnRate):0.0}" + (hasThrusters ? " (+20%)" : ""), hasThrusters ? Emerald : Muted, 12));
         AddCardTo(left, flagship);
 
+        AddQuickLoadoutPresets(right, world, hull, fittedWeapons, isFlagship, selectedEscort, shipName);
+
         AddSectionTo(right, "WEAPON HARDPOINTS", Cyan);
         for (int i = 0; i < hull.Hardpoints.Length; i++)
         {
@@ -871,6 +873,98 @@ public sealed partial class DockMenu : PanelContainer
             }
             AddCardTo(right, card);
         }
+    }
+
+    static bool IsPdHardpoint(HardpointDef hp) =>
+        hp.WeaponKind == "pd" || hp.Archetype is WeaponArchetype.PointDefense or WeaponArchetype.FlakCannon;
+
+    /// <summary>Target weapon id for a preset on a hardpoint. Non-PD slots
+    /// cycle primary/secondary; PD slots always take the preset's PD weapon.</summary>
+    static string PresetTargetId(HardpointDef hp, int nonPdIndex, string primaryId, string secondaryId, string pdId) =>
+        IsPdHardpoint(hp) ? pdId : (nonPdIndex % 2 == 0 ? primaryId : secondaryId);
+
+    /// <summary>Hardpoints whose effective weapon differs from the preset
+    /// target, paired with the weapon to fit. Factory mounts count as
+    /// differing (no fitted id), so a preset always prices a fresh fit.</summary>
+    static List<(int Index, WeaponDef Weapon)> PresetChanges(HullDef hull, IReadOnlyDictionary<int, string> fittedWeapons, string primaryId, string secondaryId, string pdId)
+    {
+        var changes = new List<(int, WeaponDef)>();
+        int nonPd = 0;
+        for (int i = 0; i < hull.Hardpoints.Length; i++)
+        {
+            string targetId = PresetTargetId(hull.Hardpoints[i], nonPd, primaryId, secondaryId, pdId);
+            if (!IsPdHardpoint(hull.Hardpoints[i])) nonPd++;
+            string? currentId = fittedWeapons.TryGetValue(i, out var id) && WeaponCatalog.TryGet(id) != null ? id : null;
+            if (currentId == targetId) continue;
+            if (WeaponCatalog.TryGet(targetId) is WeaponDef w) changes.Add((i, w));
+        }
+        return changes;
+    }
+
+    void AddQuickLoadoutPresets(VBoxContainer parent, EconomyWorld world, HullDef hull, Dictionary<int, string> fittedWeapons, bool isFlagship, PlayerEscortShip? selectedEscort, string shipName)
+    {
+        AddSectionTo(parent, "QUICK LOADOUT PRESETS", Gold);
+        var strip = new HBoxContainer();
+        strip.AddThemeConstantOverride("separation", 6);
+        parent.AddChild(strip);
+        var presets = new[]
+        {
+            ("Brawler Fit", "light_autocannon", "plasma_cannon", "flak_cannon"),
+            ("Long-Range Rail", "railgun_mk1", "missile_salvo", "pd_laser"),
+            ("Beam & Lance", "plasma_lance", "pulse_laser", "pd_laser"),
+        };
+        foreach (var (presetName, primaryId, secondaryId, pdId) in presets)
+        {
+            var changes = PresetChanges(hull, fittedWeapons, primaryId, secondaryId, pdId);
+            long total = changes.Sum(c => c.Weapon.CreditCost);
+            var btn = new Button
+            {
+                Text = total > 0 ? $"[{presetName}] · {total:N0} cr" : $"[{presetName}] · Fitted",
+                CustomMinimumSize = new(0, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                TooltipText = changes.Count == 0
+                    ? $"{shipName} already has the {presetName} preset fitted."
+                    : $"Fit {changes.Count} hardpoint(s) on {shipName} for {total:N0} cr total."
+            };
+            string name = presetName; string pri = primaryId; string sec = secondaryId; string pd = pdId;
+            bool flag = isFlagship; PlayerEscortShip? escort = selectedEscort; string sname = shipName;
+            btn.Pressed += () => ApplyLoadoutPreset(world, hull, fittedWeapons, flag, escort, sname, name, pri, sec, pd);
+            strip.AddChild(btn);
+        }
+        var reset = new Button
+        {
+            Text = "[Factory Reset] · Free",
+            CustomMinimumSize = new(0, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = $"Clear custom fits on {shipName} and restore factory hull mounts (0 cr)."
+        };
+        Dictionary<int, string> dict = fittedWeapons; string rname = shipName;
+        reset.Pressed += () =>
+        {
+            dict.Clear();
+            SetStatus($"Factory reset applied to {rname}: factory hull mounts restored (free).", true);
+            Refresh(world);
+        };
+        strip.AddChild(reset);
+    }
+
+    void ApplyLoadoutPreset(EconomyWorld world, HullDef hull, IReadOnlyDictionary<int, string> fittedWeapons, bool isFlagship, PlayerEscortShip? selectedEscort, string shipName, string presetName, string primaryId, string secondaryId, string pdId)
+    {
+        var changes = PresetChanges(hull, fittedWeapons, primaryId, secondaryId, pdId);
+        long total = changes.Sum(c => c.Weapon.CreditCost);
+        long credits = world.GetFirm(world.Player!.FirmId).Credits;
+        if (credits < total)
+        {
+            SetStatus($"Need {total:N0} cr for the {presetName} preset on {shipName} (have {credits:N0} cr).", false);
+            return;
+        }
+        foreach (var (hpIndex, weapon) in changes)
+        {
+            var (ok, msg) = isFlagship
+                ? PlayerActions.FitFlagshipWeapon(world, hpIndex, weapon.Id, weapon.CreditCost)
+                : PlayerActions.FitEscortWeapon(world, selectedEscort!.Id, hpIndex, weapon.Id, weapon.CreditCost);
+            if (!ok) { SetStatus(msg, false); Refresh(world); return; }
+        }
+        SetStatus($"Applied {presetName} preset to {shipName}.", true);
+        Refresh(world);
     }
 
     // ---- Tab 3: Shipyard ----

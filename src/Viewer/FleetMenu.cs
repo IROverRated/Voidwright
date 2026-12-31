@@ -372,6 +372,49 @@ public sealed partial class FleetMenu : PanelContainer
         }
         AddCard(breakdown);
 
+        AddSection("FLEET DAMAGE PROFILE", Gold);
+        var profile = new VBoxContainer();
+        profile.AddThemeConstantOverride("separation", 4);
+        var dpsByType = new Dictionary<DamageType, double>
+        {
+            [DamageType.Kinetic] = 0, [DamageType.Energy] = 0,
+            [DamageType.HighExplosive] = 0, [DamageType.Fragmentation] = 0
+        };
+        void Accumulate(HardpointDef hp) => dpsByType[hp.DamageType] += hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks));
+        var flagshipHull = FlagshipHull(p);
+        for (int i = 0; i < flagshipHull.Hardpoints.Length; i++) Accumulate(ResolveHardpoint(p, flagshipHull, i));
+        foreach (var escort in p.Escorts)
+        {
+            var escortHull = HullForEscort(escort);
+            for (int i = 0; i < escortHull.Hardpoints.Length; i++) Accumulate(ResolveEscortHardpoint(escort, escortHull, i));
+        }
+        var segments = new (DamageType Type, string Abbrev, Color Color)[]
+        {
+            (DamageType.Kinetic, "KIN", new Color("ffd94d")),
+            (DamageType.Energy, "NRG", new Color("5cc8ff")),
+            (DamageType.HighExplosive, "HE", new Color("ff6b4a")),
+            (DamageType.Fragmentation, "PD", new Color("ffb347")),
+        };
+        double totalDps = dpsByType.Values.Sum();
+        var bar = new HBoxContainer();
+        bar.AddThemeConstantOverride("separation", 0);
+        foreach (var (type, _, color) in segments)
+            bar.AddChild(new ColorRect
+            {
+                Color = color, CustomMinimumSize = new Vector2(0, 10),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                SizeFlagsStretchRatio = (float)dpsByType[type]
+            });
+        profile.AddChild(bar);
+        string legend = string.Join("  ·  ", segments.Select(s =>
+        {
+            double dps = dpsByType[s.Type];
+            double pct = totalDps > 0 ? dps / totalDps * 100.0 : 0;
+            return $"{s.Abbrev} {pct:0}% ({dps:0} DPS)";
+        }));
+        profile.AddChild(MakeLabel(legend, Muted, 11));
+        AddCard(profile);
+
         AddSection("FLEET ROSTER", Emerald);
         BuildRosterCard(world, 0, true, FlagshipHull(p), p.ShipName, p.CombatReadiness, p.CombatReadiness, null);
         foreach (var escort in p.Escorts)
