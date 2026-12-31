@@ -3976,4 +3976,102 @@ Test("Phase 58 full end-to-end campaign playtest: trade, bounty, fit, combat, re
         EconomyChecks.Reconcile(reloaded.Economy);
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
+// Phase 91: weapon archetypes, all-six-scenarios determinism, formations, QRF.
+Test("Phase 91 WeaponCatalog_AllArchetypesValidAndFireable",()=>{
+    var expected=new[]{WeaponArchetype.Autocannon,WeaponArchetype.Railgun,WeaponArchetype.PulseLaser,WeaponArchetype.BeamLance,WeaponArchetype.PlasmaCannon,WeaponArchetype.MissileSalvo,WeaponArchetype.PointDefense,WeaponArchetype.FlakCannon,WeaponArchetype.IonDisruptor};
+    Assert(WeaponCatalog.All.Length>0,"WeaponCatalog.All should not be empty");
+    foreach(var arch in expected) Assert(WeaponCatalog.All.Any(w=>w.Archetype==arch),"WeaponCatalog.All missing archetype "+arch);
+    Assert(WeaponCatalog.All.Select(w=>w.Archetype).Distinct().Count()==expected.Length,"WeaponCatalog.All should cover exactly the 9 archetypes");
+    Assert(WeaponCatalog.All.Select(w=>w.Id).Distinct().Count()==WeaponCatalog.All.Length,"Weapon ids should be unique");
+    foreach(var w in WeaponCatalog.All){
+        Assert(!string.IsNullOrWhiteSpace(w.Id),"Weapon Id should be non-empty");
+        Assert(!string.IsNullOrWhiteSpace(w.Name),"Weapon Name should be non-empty: "+w.Id);
+        Assert(w.Damage>0,"Weapon Damage should be positive: "+w.Id);
+        Assert(w.Range>0,"Weapon Range should be positive: "+w.Id);
+        Assert(w.CooldownTicks>0,"Weapon CooldownTicks should be positive: "+w.Id);
+        Assert(w.BurstCount>0,"Weapon BurstCount should be positive: "+w.Id);
+        Assert(w.CreditCost>0,"Weapon CreditCost (BuyPrice) should be positive: "+w.Id);
+        Assert(w.ProjectileSpeed>0,"Weapon ProjectileSpeed should be positive: "+w.Id);
+    }
+});
+Test("Phase 91 AllSixSkirmishScenarios_DeterministicAndFinite",()=>{
+    string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel","bastion_siege","asteroid_ambush"];
+    (CombatWorld World,int Fired) RunOnce(string id){
+        var w=CombatScenarios.CreateById(id,77,CombatMode.Continuous);
+        int fired=0;
+        for(int i=0;i<90;i++){ CombatEngine.Step(w); if(w.Projectiles.Count>0||w.Beams.Count>0) fired++; }
+        return (w,fired);
+    }
+    void ValidateFinite(CombatWorld w,string id){
+        foreach(var s in w.Ships){
+            Assert(!double.IsNaN(s.X)&&!double.IsInfinity(s.X)&&!double.IsNaN(s.Y)&&!double.IsInfinity(s.Y),"Non-finite ship position in "+id+": "+s.Name);
+            Assert(s.HullHp>=-0.001&&s.HullHp<=s.Hull.MaxHull+0.001,"HullHp out of range in "+id+": "+s.Name);
+            Assert(s.FrontShield>=-0.001&&s.FrontShield<=s.Hull.MaxShield+0.001&&s.RearShield>=-0.001&&s.RearShield<=s.Hull.MaxShield+0.001,"Shield out of range in "+id+": "+s.Name);
+            Assert(!double.IsNaN(s.SoftFlux)&&!double.IsInfinity(s.SoftFlux)&&s.SoftFlux>=-0.001&&!double.IsNaN(s.HardFlux)&&!double.IsInfinity(s.HardFlux)&&s.HardFlux>=-0.001,"Flux out of range in "+id+": "+s.Name);
+        }
+    }
+    foreach(var id in ids){
+        var (a,firedA)=RunOnce(id); var (b,firedB)=RunOnce(id);
+        ValidateFinite(a,id); ValidateFinite(b,id);
+        Assert(a.Ships.Count==b.Ships.Count,"Ship count diverged in "+id);
+        for(int i=0;i<a.Ships.Count;i++){
+            Assert(a.Ships[i].Id==b.Ships[i].Id&&a.Ships[i].X==b.Ships[i].X&&a.Ships[i].Y==b.Ships[i].Y&&a.Ships[i].HullHp==b.Ships[i].HullHp,"Non-deterministic ship state in "+id+" at index "+i);
+        }
+        Assert(a.Projectiles.Count==b.Projectiles.Count,"Projectile count diverged in "+id);
+        Assert(a.ShotsFired==b.ShotsFired,"ShotsFired diverged in "+id);
+        Assert(firedA>0||a.ShotsFired>0,"No projectiles/beams fired in "+id);
+        Assert(firedA==firedB,"Fired-tick count diverged in "+id);
+    }
+});
+Test("Phase 91 CombatFormations_ApplyDistinctOffsets",()=>{
+    CombatWorld Build(FleetFormation formation){
+        var w=new CombatWorld{ ScenarioName="formation-test", Mode=CombatMode.Continuous, Seed=1, RngState=1, Team0Formation=formation };
+        var flag=CombatEngine.SpawnShip(w,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+        (double,double)[] starts=[(400.0,300.0),(-400.0,300.0),(400.0,-300.0)];
+        for(int i=0;i<3;i++){
+            var e=CombatEngine.SpawnShip(w,"Escort-"+i,0,"interceptor",starts[i].Item1,starts[i].Item2,0,FleetOrder.Escort,escortTargetId:flag.Id);
+            e.FormationSlotIndex=i;
+        }
+        return w;
+    }
+    var finals=new Dictionary<FleetFormation,(double,double)[]>();
+    foreach(var formation in new[]{FleetFormation.Wedge,FleetFormation.Line,FleetFormation.Screen}){
+        var w=Build(formation);
+        var escorts=w.Ships.Where(s=>s.Name.StartsWith("Escort-")).ToArray();
+        var initialDist=escorts.Select(e=>{var (ox,oy)=CombatEngine.ComputeFormationOffset(formation,e.FormationSlotIndex,0.0); return Math.Sqrt((e.X-ox)*(e.X-ox)+(e.Y-oy)*(e.Y-oy));}).ToArray();
+        for(int i=0;i<60;i++) CombatEngine.Step(w);
+        foreach(var e in escorts){
+            Assert(!double.IsNaN(e.X)&&!double.IsInfinity(e.X)&&!double.IsNaN(e.Y)&&!double.IsInfinity(e.Y),"Non-finite escort position in "+formation);
+            var (ox,oy)=CombatEngine.ComputeFormationOffset(formation,e.FormationSlotIndex,0.0);
+            double finalDist=Math.Sqrt((e.X-ox)*(e.X-ox)+(e.Y-oy)*(e.Y-oy));
+            Assert(finalDist<initialDist[Array.IndexOf(escorts,e)],"Escort should converge toward its "+formation+" slot");
+        }
+        for(int i=0;i<escorts.Length;i++) for(int j=i+1;j<escorts.Length;j++)
+            Assert(Math.Sqrt((escorts[i].X-escorts[j].X)*(escorts[i].X-escorts[j].X)+(escorts[i].Y-escorts[j].Y)*(escorts[i].Y-escorts[j].Y))>1.0,"Escorts should occupy distinct positions in "+formation);
+        finals[formation]=escorts.Select(e=>(e.X,e.Y)).ToArray();
+    }
+    foreach(var formation in new[]{FleetFormation.Wedge,FleetFormation.Line,FleetFormation.Screen})
+        for(int slot=0;slot<3;slot++){
+            var offsets=new[]{FleetFormation.Wedge,FleetFormation.Line,FleetFormation.Screen}.Select(f=>CombatEngine.ComputeFormationOffset(f,slot,0.0)).ToArray();
+            Assert(offsets[0]!=offsets[1]&&offsets[1]!=offsets[2]&&offsets[0]!=offsets[2],"Formation offsets should be distinct for slot "+slot);
+        }
+    Assert(finals[FleetFormation.Wedge].Zip(finals[FleetFormation.Line]).Any(p=>Math.Abs(p.First.Item1-p.Second.Item1)>1.0||Math.Abs(p.First.Item2-p.Second.Item2)>1.0),"Wedge and Line final geometries should differ");
+});
+Test("Phase 91 CombatQrf_ReinforcementsSpawnOnCooldownAndTrigger",()=>{
+    var w=new CombatWorld{ ScenarioName="qrf-phase91", Mode=CombatMode.Continuous, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    CombatEngine.SpawnShip(w,"Raider",1,"patrol_frigate",1200,0,Math.PI,FleetOrder.Attack);
+    int before=w.Ships.Count;
+    Assert(CombatEngine.TryCallPlayerQrf(w),"First QRF call should succeed");
+    Assert(!CombatEngine.TryCallPlayerQrf(w),"Second QRF call on same tick should be rejected");
+    Assert(w.Reinforcements.Count==1,"QRF spam should not schedule extra waves");
+    var wave=w.Reinforcements[0];
+    Assert(wave.Team==0&&wave.HullId=="interceptor"&&wave.Count==2&&wave.ArrivalTick==w.Tick+45&&!wave.Deployed,"QRF wave should be 2x team-0 interceptors at Tick+45");
+    Assert(w.Ships.Count==before,"Reinforcements should not spawn before arrival tick");
+    for(int i=0;i<46;i++) CombatEngine.Step(w);
+    Assert(wave.Deployed&&w.ReinforcementsArrived==2,"QRF wave should deploy 2 ships on arrival");
+    Assert(w.Ships.Count(s=>s.Team==0&&s.Hull.Id=="interceptor")==2,"Two team-0 interceptor reinforcements should have spawned");
+    Assert(!CombatEngine.TryCallPlayerQrf(w),"QRF should remain on cooldown after deployment");
+    Assert(w.Reinforcements.Count==1,"No extra wave after cooldown rejection");
+});
 Console.WriteLine($"{passed} tests passed");
