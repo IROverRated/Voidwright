@@ -37,6 +37,12 @@ public sealed partial class FleetMenu : PanelContainer
     int _selectedShipIndex = 0;
     private string? _compareHullId = null;
 
+    /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
+    public Action<int>? OnFocusSystem { get; set; }
+
+    /// <summary>Invoked with a system id when an <c>[Autopilot]</c> button is pressed.</summary>
+    public Action<int>? OnAutopilotSystem { get; set; }
+
     public FleetMenu()
     {
         Visible = false;
@@ -1106,6 +1112,28 @@ public sealed partial class FleetMenu : PanelContainer
         var stations = world.Stations.Where(s => s.OwnerFirmId == p.FirmId).ToArray();
         if (stations.Length == 0) AddNote("No owned stations yet.");
         foreach (var st in stations) AddStationCard(world, st);
+
+        AddSection("ACTIVE PATROLS", Violet);
+        if (ownedPatrols.Length == 0) AddNote("No active patrols yet.");
+        foreach (var pt in ownedPatrols) AddPatrolCard(world, pt);
+    }
+
+    /// <summary>Compact right-aligned <c>[Map]</c> (cyan) and <c>[Autopilot]</c>
+    /// (mint) jump buttons for an asset's current system.</summary>
+    void AddJumpButtons(Control parent, int systemId)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 6);
+        row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        var mapBtn = new Button { Text = "[Map]", CustomMinimumSize = new Vector2(52, 22), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        UiTheme.StyleAccentButton(mapBtn, Cyan);
+        mapBtn.Pressed += () => OnFocusSystem?.Invoke(systemId);
+        row.AddChild(mapBtn);
+        var autoBtn = new Button { Text = "[Autopilot]", CustomMinimumSize = new Vector2(86, 22), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        UiTheme.StyleAccentButton(autoBtn, Mint);
+        autoBtn.Pressed += () => { Visible = false; OnAutopilotSystem?.Invoke(systemId); };
+        row.AddChild(autoBtn);
+        parent.AddChild(row);
     }
 
     void AddHaulerCard(EconomyWorld world, Hauler h)
@@ -1152,6 +1180,7 @@ public sealed partial class FleetMenu : PanelContainer
             Refresh(world);
         };
         buttons.AddChild(cargoBtn);
+        AddJumpButtons(card, h.CurrentSystemId);
         AddCard(card);
     }
 
@@ -1182,6 +1211,25 @@ public sealed partial class FleetMenu : PanelContainer
             }
         }
         else card.AddChild(MakeLabel("No modules installed", Muted, 11));
+        AddJumpButtons(card, st.SystemId);
+        AddCard(card);
+    }
+
+    void AddPatrolCard(EconomyWorld world, PatrolShip pt)
+    {
+        var card = new VBoxContainer();
+        card.AddThemeConstantOverride("separation", 3);
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 8);
+        card.AddChild(head);
+        AddThumbnail(head, "patrol_frigate");
+        var info = new VBoxContainer();
+        info.AddThemeConstantOverride("separation", 2);
+        head.AddChild(info);
+        info.AddChild(MakeLabel(pt.Name, Primary, 12));
+        info.AddChild(MakeLabel($"{SystemName(world, pt.CurrentSystemId)}  ·  {pt.Status}", Muted, 12));
+        info.AddChild(MakeLabel($"Patrols: {pt.PatrolsCompleted}   ·   Raids prevented: {pt.RaidsPrevented}   ·   Blockades cleared: {pt.BlockadesCleared}", Amber, 12));
+        AddJumpButtons(card, pt.CurrentSystemId);
         AddCard(card);
     }
 }

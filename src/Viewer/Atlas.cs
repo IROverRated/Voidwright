@@ -436,6 +436,8 @@ public partial class Atlas : Node2D
         intelMenu.Layout(Size);
         AddChild(intelMenu);
         fleetMenu = new FleetMenu();
+        fleetMenu.OnFocusSystem = sysId => { fleetMenu.Visible = false; FocusSystemOnMap(sysId); };
+        fleetMenu.OnAutopilotSystem = sysId => { fleetMenu.Visible = false; EngageAutopilotToSystem(sysId); };
         fleetMenu.Layout(Size);
         AddChild(fleetMenu);
         dockMenu = new DockMenu();
