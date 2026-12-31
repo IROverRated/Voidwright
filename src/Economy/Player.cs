@@ -116,6 +116,8 @@ public sealed class PlayerShip
     public int? CommissionFactionId { get; set; }
     public int LastStipendTick { get; set; }
     public long TotalStipendsReceived { get; set; }
+    public long TotalTradeRevenue { get; set; }
+    public long TotalBountyEarnings { get; set; }
     public HashSet<int> BookmarkedSystems { get; } = new();
     public List<string> Log { get; } = new();
 
@@ -426,6 +428,7 @@ public static class PlayerActions
         long total = (long)qty * unitPrice;
         if (!Simulator.TryTransfer(world, st.OwnerFirmId, p.FirmId, total, $"{p.ShipName} sold {qty} {c} to {st.Name}"))
             return (false, "Buyer payment failed.");
+        p.TotalTradeRevenue += total;
         if (TariffApplies(world, p, st, out _))
         {
             long tariff = Math.Min(Math.Max(1, total / 10), world.GetFirm(p.FirmId).Credits);
@@ -448,8 +451,8 @@ public static class PlayerActions
             {
                 job.Completed = true;
                 long bonus = Math.Min(job.BonusCredits, Simulator.AvailableCash(world, st.OwnerFirmId));
-                if (bonus > 0)
-                    Simulator.TryTransfer(world, st.OwnerFirmId, p.FirmId, bonus, $"{p.ShipName} contract bonus at {st.Name}");
+                if (bonus > 0 && Simulator.TryTransfer(world, st.OwnerFirmId, p.FirmId, bonus, $"{p.ShipName} contract bonus at {st.Name}"))
+                    p.TotalBountyEarnings += bonus;
                 p.JobsCompleted++;
                 p.ActiveJob = null;
                 bonusNote = $" + {bonus} cr contract bonus!";
@@ -751,6 +754,7 @@ public static class PlayerActions
         }
         p.AdjustStanding(b.IssuerFactionId, b.StandingBonus);
         p.BountiesCompleted++;
+        p.TotalBountyEarnings += paid;
         p.ActiveBounty = null;
         world.Events.Add(new SimEvent(world.Tick, "bounty_completed", $"{p.ShipName} completed Raider Bounty in {b.TargetSystemName} (+{paid:N0} cr, +{b.StandingBonus} standing)."));
         p.AddLog(world.Tick, $"Completed Raider Bounty in {b.TargetSystemName} (+{paid:N0} cr, +{b.StandingBonus} standing).");

@@ -644,6 +644,45 @@ Test("P20 station bounty: low issuer credits fall back to LaborPool conservative
     EconomyChecks.Reconcile(w);
 });
 
+Test("Phase 75 trade revenue and bounty earnings track exact payouts and round-trip through saves",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction { Id = 1, Name = "Test Hegemony", Code = "TH" });
+    var issuer=w.GetFirm(w.Stations[1].OwnerFirmId);
+    issuer.FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Earnings",startingCredits:4000);
+    Assert(p.TotalTradeRevenue==0 && p.TotalBountyEarnings==0,"earnings start at zero");
+    Assert(PlayerActions.JumpToSystem(w,0).Ok);
+    Assert(PlayerActions.Dock(w,0).Ok);
+    Assert(PlayerActions.BuyCommodity(w,Commodity.Ore,12).Ok);
+    Assert(PlayerActions.JumpToSystem(w,1).Ok);
+    Assert(PlayerActions.Dock(w,1).Ok);
+    long creditsBeforeSell=PlayerActions.GetPlayerFirm(w).Credits;
+    var sell=PlayerActions.SellCommodity(w,Commodity.Ore,12);
+    Assert(sell.Ok,sell.Message);
+    long saleProceeds=PlayerActions.GetPlayerFirm(w).Credits-creditsBeforeSell;
+    Assert(saleProceeds>0,$"sale should pay credits, got {saleProceeds}");
+    Assert(p.TotalTradeRevenue==saleProceeds,$"TotalTradeRevenue should equal exact sale proceeds {saleProceeds}, got {p.TotalTradeRevenue}");
+    Assert(PlayerActions.AcceptBounty(w).Ok);
+    long creditsBeforeBounty=PlayerActions.GetPlayerFirm(w).Credits;
+    var done=PlayerActions.CompleteActiveBounty(w);
+    Assert(done.Ok,done.Message);
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==creditsBeforeBounty+450,"bounty should pay 450 cr");
+    Assert(p.TotalBountyEarnings==450,$"TotalBountyEarnings should equal exact bounty payout 450, got {p.TotalBountyEarnings}");
+    EconomyChecks.Reconcile(w);
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,5,verifyEveryTick:true);
+    var sp=PlayerActions.EnablePlayer(aw.Economy,"Capt. EarningsSave",startingCredits:4000);
+    sp.TotalTradeRevenue=12345; sp.TotalBountyEarnings=6789;
+    string path=TempFile();
+    try{ WorldSave.Save(aw,path); var rp=WorldSave.Load(path).Economy.Player!;
+        Assert(rp.TotalTradeRevenue==12345 && rp.TotalBountyEarnings==6789,"WorldSave round-trips earnings totals");
+    } finally { if(File.Exists(path)) File.Delete(path); }
+    var camp=CampaignEngine.StartNew(seed:42,systems:15,hardCap:18);
+    var cp=camp.World.Economy.Player!; cp.TotalTradeRevenue=111; cp.TotalBountyEarnings=222;
+    string cpath=TempFile();
+    try{ CampaignEngine.Save(camp,cpath); var lp=CampaignEngine.Load(cpath).World.Economy.Player!;
+        Assert(lp.TotalTradeRevenue==111 && lp.TotalBountyEarnings==222,"Campaign round-trips earnings totals");
+    } finally { if(File.Exists(cpath)) File.Delete(cpath); }
+});
 Test("P3 player spots urgent refinery shortage, delivers Ore for bonus and production resumes",()=>{
     var w=Scenarios.MinimalCycle(42);
     PlayerActions.EnablePlayer(w,"Capt. Relief",startingCredits:3500);

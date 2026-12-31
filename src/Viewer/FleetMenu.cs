@@ -1089,6 +1089,7 @@ public sealed partial class FleetMenu : PanelContainer
         var telemetry = new VBoxContainer();
         telemetry.AddThemeConstantOverride("separation", 3);
         telemetry.AddChild(MakeLabel($"Stipends Received: {p.TotalStipendsReceived:N0} cr · Owned Stations: {ownedStations.Length} · Autonomous Freighters: {ownedFreighters.Length} · Active Patrols: {ownedPatrols.Length}", Muted, 12, autowrap: true));
+        telemetry.AddChild(MakeLabel($"Trade Revenue: {p.TotalTradeRevenue:N0} cr · Bounty & Contract Earnings: {p.TotalBountyEarnings:N0} cr · Trades: {p.TradesCompleted} · Bounties: {p.BountiesCompleted}", Cyan, 12, autowrap: true));
         AddCard(telemetry);
         AddSection("RECENT FINANCIAL & FLEET EVENTS", Cyan);
         var recent = world.Events
