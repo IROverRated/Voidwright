@@ -14,6 +14,7 @@ public sealed partial class IntelMenu : PanelContainer
     static readonly Color Amber = new("ffb347");
     static readonly Color Violet = new("b88cff");
     static readonly Color Cyan = new("5cc8ff");
+    static readonly Color Gold = new("ffd75e");
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
 
@@ -31,6 +32,7 @@ public sealed partial class IntelMenu : PanelContainer
     int _activeTab;
     int _dirFilterFaction = -1;
     bool _dirStationsOnly = false;
+    Commodity? _marketFilterCommodity = null;
 
     /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
     public Action<int>? OnFocusSystem { get; set; }
@@ -318,6 +320,30 @@ public sealed partial class IntelMenu : PanelContainer
 
     void BuildMarket(EconomyWorld world)
     {
+        AddSection("COMMODITY FILTER", Cyan);
+        var filterRow = new HBoxContainer();
+        filterRow.AddThemeConstantOverride("separation", 4);
+        _body.AddChild(filterRow);
+        void AddCommodityFilterButton(string text, Commodity? commodity)
+        {
+            bool active = _marketFilterCommodity == commodity;
+            var btn = new Button { Text = text, CustomMinimumSize = new Vector2(0, 26), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            if (active)
+            {
+                btn.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.22f), Cyan, 1, 4, 8, 4));
+                btn.AddThemeColorOverride("font_color", Colors.White);
+            }
+            btn.Pressed += () => { _marketFilterCommodity = commodity; Rebuild(); };
+            filterRow.AddChild(btn);
+        }
+        AddCommodityFilterButton("[All]", null);
+        foreach (var commodity in CommodityCatalog.All)
+            AddCommodityFilterButton(commodity.ToString(), commodity);
+        if (_marketFilterCommodity is Commodity filtered)
+        {
+            BuildMarketCommodityComparison(world, filtered);
+            return;
+        }
         AddSection("TOP TRADE OPPORTUNITIES", Emerald);
         var opps = EconomyReporting.ComputeTopTradeOpportunities(world, 10);
         if (opps.Count == 0) AddNote("No profitable trade routes right now.");
@@ -379,6 +405,62 @@ public sealed partial class IntelMenu : PanelContainer
             foreach (var kv in latest.MeanBuyPrices.OrderBy(kv => kv.Key))
                 AddRow(kv.Key, $"{kv.Value:F2} cr/u", Primary);
         }
+    }
+
+    void BuildMarketCommodityComparison(EconomyWorld world, Commodity commodity)
+    {
+        var bestBuy = world.Stations
+            .Where(st => st.GetStock(commodity) > 0)
+            .OrderBy(st => PlayerActions.GetStationSellPrice(st, commodity))
+            .ThenBy(st => st.Name, StringComparer.Ordinal)
+            .Take(6).ToList();
+        var bestSell = world.Stations
+            .Where(st => st.GetCapacity(commodity) > 0)
+            .OrderByDescending(st => PlayerActions.GetStationBuyPrice(st, commodity))
+            .ThenBy(st => st.Name, StringComparer.Ordinal)
+            .Take(6).ToList();
+        var columns = new HBoxContainer();
+        columns.AddThemeConstantOverride("separation", 8);
+        _body.AddChild(columns);
+        AddStationPriceColumn(columns, world, commodity, $"BEST BUY (CHEAPEST) — {commodity}", Emerald, bestBuy,
+            st => PlayerActions.GetStationSellPrice(st, commodity), "No stations with stock.");
+        AddStationPriceColumn(columns, world, commodity, $"BEST SELL (HIGHEST) — {commodity}", Gold, bestSell,
+            st => PlayerActions.GetStationBuyPrice(st, commodity), "No stations with capacity.");
+    }
+
+    void AddStationPriceColumn(Control parent, EconomyWorld world, Commodity commodity, string title, Color accent, List<Station> stations,
+        Func<Station, int> priceFor, string emptyNote)
+    {
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderSubtle, 1, 5, 10, 8));
+        card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 4);
+        card.AddChild(col);
+        col.AddChild(MakeLabel(title, accent, 12));
+        if (stations.Count == 0) col.AddChild(MakeLabel(emptyNote, Muted, 12, autowrap: true));
+        foreach (var st in stations)
+        {
+            var row = new VBoxContainer();
+            row.AddThemeConstantOverride("separation", 2);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            head.AddChild(MakeLabel(st.Name, Primary, 12));
+            head.AddChild(MakeLabel(SystemName(world, st.SystemId), Muted, 12));
+            row.AddChild(head);
+            var detail = new HBoxContainer();
+            detail.AddThemeConstantOverride("separation", 6);
+            detail.AddChild(MakeLabel($"Stock {st.GetStock(commodity)} / {st.GetCapacity(commodity)}", Muted, 12));
+            detail.AddChild(MakeLabel($"{priceFor(st)} cr/u", accent, 12));
+            row.AddChild(detail);
+            var actions = new HBoxContainer();
+            actions.AddThemeConstantOverride("separation", 6);
+            row.AddChild(actions);
+            AddMapButton(actions, st.SystemId);
+            AddAutopilotButton(actions, st.SystemId);
+            col.AddChild(row);
+        }
+        parent.AddChild(card);
     }
 
     // ---- Tab 2: Trade Routes ----
@@ -548,6 +630,30 @@ public sealed partial class IntelMenu : PanelContainer
 
     void BuildEvents(EconomyWorld world)
     {
+        AddSection("GALACTIC SECURITY TELEMETRY", Cyan);
+        var banner = new PanelContainer();
+        banner.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, UiTheme.BorderSubtle, 1, 5, 10, 8));
+        var stats = new HBoxContainer();
+        stats.AddThemeConstantOverride("separation", 8);
+        banner.AddChild(stats);
+        void AddStat(string label, string value, Color color)
+        {
+            var mini = new PanelContainer();
+            mini.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(color.R, color.G, color.B, 0.10f), new Color(color.R, color.G, color.B, 0.55f), 1, 4, 10, 6));
+            mini.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var col = new VBoxContainer();
+            col.AddThemeConstantOverride("separation", 2);
+            mini.AddChild(col);
+            col.AddChild(MakeLabel(label, Muted, 10));
+            col.AddChild(MakeLabel(value, color, 14));
+            stats.AddChild(mini);
+        }
+        AddStat("ACTIVE PATROLS", world.Patrols.Count.ToString(), Emerald);
+        AddStat("ACTIVE HAULERS", world.Haulers.Count.ToString(), Cyan);
+        AddStat("TOTAL DELIVERIES", $"{world.TotalDeliveries:N0}", Gold);
+        AddStat("PATROLS LOST / SALVAGE", $"{world.PatrolsLost} lost · {world.TotalSalvageUnitsRecovered} salv", Amber);
+        _body.AddChild(banner);
+
         AddSection("GALAXY EVENTS", Amber);
         var active = world.ActiveGalaxyEvents.Where(ev => ev.IsActiveAt(world.Tick)).ToList();
         if (active.Count == 0) AddNote("No active galaxy events.");
