@@ -427,6 +427,28 @@ public sealed partial class FleetMenu : PanelContainer
         banner.AddChild(MiniStat("AVG READINESS", $"{(int)Math.Round(avgCr * 100)}%", crColor));
         AddCard(banner);
 
+        // Phase 82: fleet-wide tactical readiness & combined firepower.
+        var flagshipHull82 = FlagshipHull(p);
+        double shieldMult = p.InstalledHullMods.Contains("shield_capacitor") ? 1.25 : 1.0;
+        double armorMult = p.InstalledHullMods.Contains("heavy_armor") ? 1.35 : 1.0;
+        double combinedShield = flagshipHull82.MaxShield * shieldMult + p.Escorts.Sum(e => HullForEscort(e).MaxShield);
+        double combinedHull = flagshipHull82.MaxHull + p.Escorts.Sum(e => HullForEscort(e).MaxHull);
+        double combinedArmor = flagshipHull82.MaxArmor * armorMult + p.Escorts.Sum(e => HullForEscort(e).MaxArmor);
+        Color readinessColor = avgCr >= 0.85 ? Emerald : avgCr >= 0.60 ? Amber : Coral;
+        var readinessStrip = new HBoxContainer();
+        readinessStrip.AddThemeConstantOverride("separation", 6);
+        readinessStrip.AddChild(MiniStat("TOTAL FIREPOWER", $"{firepower:0} DPS", Cyan));
+        readinessStrip.AddChild(MiniStat("COMBINED SHIELDS", $"{combinedShield:N0}", Cyan));
+        readinessStrip.AddChild(MiniStat("COMBINED HULL / ARM", $"{combinedHull:N0} / {combinedArmor:N0}", Emerald));
+        readinessStrip.AddChild(MiniStat("AVG READINESS", $"{avgCr * 100:0}% CR", readinessColor));
+        AddCard(readinessStrip);
+        int lowCrCount = (p.CombatReadiness < 0.85 ? 1 : 0) + p.Escorts.Count(e => e.CombatReadiness < 0.85);
+        if (lowCrCount > 0)
+        {
+            bool anyCritical = p.CombatReadiness < 0.60 || p.Escorts.Any(e => e.CombatReadiness < 0.60);
+            _body.AddChild(MakePill($"⚠ {lowCrCount} ship(s) below 85% readiness — dock at any station for Full Service", anyCritical ? Coral : Amber, 12));
+        }
+
         AddSection("HULL CLASS BREAKDOWN", Violet);
         var breakdown = new HBoxContainer();
         breakdown.AddThemeConstantOverride("separation", 6);
