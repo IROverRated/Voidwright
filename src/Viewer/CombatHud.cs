@@ -133,13 +133,15 @@ public partial class Atlas
             float alpha = entry.Age > KillFeedLifetime - 1.0f ? Math.Clamp((KillFeedLifetime - entry.Age) / 1.0f, 0f, 1f) : 1f;
             // Phase 23: rich event tags; fall back to Team for legacy entries.
             string kind = string.IsNullOrEmpty(entry.Kind) ? (entry.Team == 1 ? "KILL" : "LOST") : entry.Kind;
-            Color accent = kind switch { "KILL" => emerald, "LOST" => coral, "OVL" => amber, "WING" => cyan, _ => pale };
+            Color accent = kind switch { "KILL" => emerald, "LOST" => coral, "OVL" => amber, "WING" => cyan, "QRF" => cyan, "WAVE" => coral, _ => pale };
             string text = kind switch
             {
                 "KILL" => $"[KILL] {entry.Name} destroyed",
                 "LOST" => $"[LOST] {entry.Name} destroyed",
                 "OVL" => $"[OVL] {entry.Name} overloaded",
                 "WING" => $"[WING] {entry.Name} launched",
+                "QRF" => $"[QRF] {entry.Name} warped in",
+                "WAVE" => $"[WAVE] {entry.Name} warped in",
                 _ => $"[KILL] {entry.Name} destroyed",
             };
             float textW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 11).X;
@@ -156,6 +158,7 @@ public partial class Atlas
     readonly (Rect2 Rect, FleetOrder Order)[] _lastOrderPillRects = new (Rect2, FleetOrder)[6];
     Rect2 _lastSysBtnRect;
     Rect2 _lastAutofirePillRect;
+    Rect2 _lastQrfPillRect;
     Rect2 _lastCombatSpeedPillRect;
     Rect2 _lastFreeCamPillRect;
     readonly List<(Rect2 Rect, int ShipId)> _lastRosterCardRects = new();
@@ -266,6 +269,49 @@ public partial class Atlas
                 canvas.DrawRect(new Rect2(barPos, new Vector2(barW * frac, 3f)), fill);
             }
         }
+    }
+
+    // Phase 47: clickable [R] QRF pill beside the [AUTO] pill above the
+    // Weapon Hardpoint Strip, so it never collides with the Battle Header,
+    // Kill Feed, or Target Info Console.
+    void DrawReinforcementStatus(CombatWorld w)
+    {
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) { _lastQrfPillRect = default; return; }
+        const float slotH = 26f, gap = 4f;
+        float x = LeftWidth + 16f + 300f + 12f;
+        float bottom = Size.Y - 32f;
+        float totalH = player.Turrets.Length * slotH + Math.Max(0, player.Turrets.Length - 1) * gap;
+        float top = bottom - totalH;
+        ReinforcementWave? pending = w.Reinforcements.Where(r => !r.Deployed).OrderBy(r => r.ArrivalTick).FirstOrDefault();
+        string text; Color accent; bool pulsing = false;
+        if (pending != null)
+        {
+            double secs = Math.Max(0.0, (pending.ArrivalTick - w.Tick) * CombatWorld.Dt);
+            if (pending.Team == 0) { text = $"QRF IN {secs:0.0}s"; accent = mint; pulsing = true; }
+            else { text = $"⚠ HOSTILE WAVE IN {secs:0.0}s"; accent = coral; pulsing = true; }
+        }
+        else if (!w.Team0QrfCalled) { text = "[R] QRF READY"; accent = cyan; }
+        else { text = "QRF DEPLOYED"; accent = dim; }
+        var font = ThemeDB.FallbackFont;
+        float pillW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 10).X + 16f;
+        var pill = new Rect2(new Vector2(x + 72f, top - 20f), new Vector2(pillW, 16f));
+        _lastQrfPillRect = pill;
+        float pulse = pulsing ? 0.6f + 0.4f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f) : 1f;
+        bool hovered = pill.HasPoint(GetViewport().GetMousePosition());
+        DrawRect(pill, new Color(accent, (hovered ? 0.35f : 0.22f) * pulse));
+        DrawRect(pill, new Color(accent, pulse), filled: false, width: hovered ? 2f : 1f);
+        float tw = font.GetStringSize(text, HorizontalAlignment.Left, -1, 10).X;
+        DrawString(font, pill.Position + new Vector2((pill.Size.X - tw) / 2f, 12f), text, fontSize: 10, modulate: new Color(accent, pulse));
+    }
+
+    void TryCallPlayerQrfFromHud()
+    {
+        if (combatWorld == null) return;
+        if (!CombatEngine.TryCallPlayerQrf(combatWorld)) return;
+        var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+        if (player != null) SpawnFloater(player.X, player.Y, "QRF INBOUND!", cyan);
+        QueueRedraw();
     }
 
     // Visual Slice 22: top-right target info console for the nearest hostile.
@@ -723,6 +769,7 @@ public partial class Atlas
             if (player != null) CombatEngine.TryActivateSystem(combatWorld, player);
             QueueRedraw(); return true;
         }
+        if (_lastQrfPillRect.HasPoint(screenPos)) { TryCallPlayerQrfFromHud(); return true; }
         if (_lastAutofirePillRect.HasPoint(screenPos))
         {
             _combatAutofire = !_combatAutofire;

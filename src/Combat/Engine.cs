@@ -190,6 +190,14 @@ public static class CombatEngine
         world.Events.Add(new CombatEvent(world.Tick, "FleetOrder", $"Team {team} escorts ordered to {order}."));
     }
 
+    public static bool TryCallPlayerQrf(CombatWorld world)
+    {
+        if (world.Team0QrfCalled || IsBattleOver(world)) return false;
+        world.Team0QrfCalled = true;
+        CallReinforcements(world, 0, hullId: "interceptor", count: 2, delayTicks: 45);
+        return true;
+    }
+
     public static void CallReinforcements(CombatWorld world, int team, string hullId = "interceptor", int count = 2, int delayTicks = 45)
     {
         double spawnX = team == 0 ? -world.BoundaryRadius * 0.72 : world.BoundaryRadius * 0.72;

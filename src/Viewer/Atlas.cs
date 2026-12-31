@@ -1914,6 +1914,7 @@ public partial class Atlas : Node2D
                 if (pl != null) SpawnFloater(pl.X, pl.Y, _combatAutofire ? "AUTOFIRE ON" : "AUTOFIRE OFF", _combatAutofire ? emerald : amber);
                 QueueRedraw(); return;
             }
+            if (e is InputEventKey rk && rk.Pressed && !rk.Echo && rk.Keycode == Key.R) { TryCallPlayerQrfFromHud(); return; }
             if (e is InputEventKey fk2 && fk2.Pressed && !fk2.Echo && fk2.Keycode is Key.F1 or Key.F2 or Key.F3 or Key.F4)
             {
                 int idx = (int)(fk2.Keycode - Key.F1);

@@ -258,6 +258,7 @@ public sealed class CombatWorld
     public int VentsPerformed { get; set; }
     public int SystemsActivated { get; set; }
     public int FlankCrits { get; set; }
+    public bool Team0QrfCalled { get; set; }
     public ulong RngState { get; set; }
 
     public double NextRand()

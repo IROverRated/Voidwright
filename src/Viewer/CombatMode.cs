@@ -261,6 +261,20 @@ public partial class Atlas
         }
     }
 
+    void SpawnWarpInFlash(CombatShip s)
+    {
+        Color col = s.Team == 0 ? cyan : coral;
+        SpawnEmp(s.X, s.Y, Math.Max(30.0, s.Hull.Radius * 2.5));
+        for (int i = 0; i < 8; i++)
+        {
+            double a = i * Math.Tau / 8.0 + FxRand() * 0.3;
+            double speed = 120.0 + FxRand() * 140.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx { X = s.X, Y = s.Y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.45 + FxRand() * 0.3, Color = col });
+        }
+        AddKillFeed(s.Team == 0 ? "QRF" : "WAVE", s.Name, s.Team);
+    }
+
     void SpawnEmp(double x, double y, double radius)
     {
         if (fxEmp.Count >= MaxEmpFx) fxEmp.RemoveAt(0);
@@ -355,6 +369,8 @@ public partial class Atlas
             }
             else if (!st.Seen && w.Tick > 5 && s.CarrierParentId.HasValue) // Phase 23: new strike craft
                 AddKillFeed("WING", s.Name, s.Team);
+            else if (!st.Seen && w.Tick > 5 && !s.CarrierParentId.HasValue) // Phase 47: reinforcement wave warp-in
+                SpawnWarpInFlash(s);
             st.RcsDelta = st.Seen ? WrapAngleFx(s.Angle - st.PrevAngle) : 0.0;
             st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevCrippled = s.IsCrippled; st.PrevSystemActive = s.IsSystemActive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
@@ -1479,6 +1495,7 @@ public partial class Atlas
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         if (player != null) DrawShipStatusConsole(player);
         DrawWeaponHardpointStrip(this, w, Size);
+        DrawReinforcementStatus(w);
         DrawHoveredWeaponArc(w);
         DrawFriendlyFleetRoster(this, w, Size);
         DrawTargetInfoConsole(this, w, Size);

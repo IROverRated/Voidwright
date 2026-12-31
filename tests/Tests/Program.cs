@@ -884,6 +884,20 @@ Test("P4 escort retreat order, player ship switch and reinforcement call work mi
     Assert(w.Ships.Any(s=>s.Team==0 && s.Retreated),"Ordered escorts should be able to extract safely");
 });
 
+Test("Phase 47 TryCallPlayerQrf succeeds once, schedules 2x interceptor wave at Tick+45, and spawns them",()=>{
+    var w=new CombatWorld{ ScenarioName="qrf-test", Mode=CombatMode.Continuous, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    CombatEngine.SpawnShip(w,"Raider",1,"patrol_frigate",1200,0,Math.PI,FleetOrder.Attack);
+    Assert(CombatEngine.TryCallPlayerQrf(w),"First QRF call should succeed");
+    Assert(w.Team0QrfCalled,"Team0QrfCalled should be set");
+    Assert(w.Reinforcements.Count==1 && w.Reinforcements[0].Team==0 && w.Reinforcements[0].HullId=="interceptor" && w.Reinforcements[0].Count==2 && w.Reinforcements[0].ArrivalTick==w.Tick+45 && !w.Reinforcements[0].Deployed,"QRF wave should be 2x interceptor at Tick+45, undeployed");
+    Assert(!CombatEngine.TryCallPlayerQrf(w),"Second QRF call should be rejected");
+    Assert(w.Reinforcements.Count==1,"Rejected call should not schedule another wave");
+    for(int i=0;i<46;i++) CombatEngine.Step(w);
+    Assert(w.Reinforcements[0].Deployed,"QRF wave should be deployed after 46 ticks");
+    Assert(w.Ships.Count(s=>s.Team==0 && s.Hull.Id=="interceptor")==2,"Two Team-0 interceptors should have spawned");
+});
+
 Test("Phase 26 rally point sets Hold, moves ships closer, and Attack clears it",()=>{
     var w=new CombatWorld{ ScenarioName="rally-test", Mode=CombatMode.Continuous, Seed=1, RngState=1 };
     var escort=CombatEngine.SpawnShip(w,"Escort",0,"patrol_frigate",0,0,0,FleetOrder.Attack);
