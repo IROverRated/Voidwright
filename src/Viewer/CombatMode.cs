@@ -378,6 +378,24 @@ public partial class Atlas
                 }
             }
             else st.SmokeTimer = 0f;
+            // Phase 37: occasional tiny cyan vent sparks from the flanks
+            // while venting (screen-size gated like the drawn plumes).
+            if (s.Venting && s.Alive && !s.Retreated && (float)s.Hull.Radius * combatZoom >= 10f && FxRand() < 0.5)
+            {
+                double side = FxRand() < 0.5 ? -1.0 : 1.0;
+                double rx = -Math.Sin(s.Angle), ry = Math.Cos(s.Angle); // right vector
+                double ox = s.X + rx * side * s.Hull.Radius * 1.45;
+                double oy = s.Y + ry * side * s.Hull.Radius * 1.45;
+                double speed = 40.0 + FxRand() * 70.0;
+                if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+                fxSparks.Add(new SparkFx
+                {
+                    X = ox, Y = oy, Vx = rx * side * speed + (FxRand() - 0.5) * 30.0,
+                    Vy = ry * side * speed + (FxRand() - 0.5) * 30.0,
+                    Age = 0, Life = 0.25 + FxRand() * 0.25,
+                    Color = FxRand() < 0.5 ? new Color(0.36f, 0.9f, 1f) : new Color(0.85f, 0.98f, 1f)
+                });
+            }
             // Engine trail: push while thrusting, drop oldest otherwise.
             if (s.Thrusting && s.Alive && !s.Retreated)
             {
@@ -409,6 +427,26 @@ public partial class Atlas
             if (!fxSeenImpactFx.Add($"{w.Tick}|{imp.Kind}|{imp.X}|{imp.Y}")) continue;
             if (imp.Kind == "flank_crit") SpawnFlankCritFx(imp.X, imp.Y);
             else SpawnFlareBurst(imp.X, imp.Y);
+        }
+        // Phase 37: continuous BeamLance contact scorch sparks, 1-2 per
+        // active hitting beam per frame, capped by the shared spark pool.
+        foreach (var beam in w.Beams)
+        {
+            if (!beam.HitTarget || beam.Archetype != WeaponArchetype.BeamLance) continue;
+            int count = FxRand() < 0.5 ? 1 : 2;
+            for (int i = 0; i < count; i++)
+            {
+                double a = FxRand() * Math.Tau;
+                double speed = 60.0 + FxRand() * 160.0;
+                if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+                fxSparks.Add(new SparkFx
+                {
+                    X = beam.EndX, Y = beam.EndY, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
+                    Age = 0, Life = 0.25 + FxRand() * 0.25,
+                    Color = FxRand() < 0.4 ? new Color(0.36f, 0.9f, 1f)
+                        : FxRand() < 0.5 ? new Color(1f, 1f, 1f) : new Color(1f, 0.8f, 0.3f)
+                });
+            }
         }
         for (int i = fxExplosions.Count - 1; i >= 0; i--) { var e = fxExplosions[i]; e.Age += dt; if (e.Age >= e.Life) fxExplosions.RemoveAt(i); else fxExplosions[i] = e; }
         for (int i = fxSparks.Count - 1; i >= 0; i--) { var p = fxSparks[i]; p.Age += dt; if (p.Age >= p.Life) { fxSparks.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.92; p.Vy *= 0.92; fxSparks[i] = p; }
@@ -1166,6 +1204,43 @@ public partial class Atlas
                     [burnDriveActive ? new Color(1f, 0.72f, 0.25f, 0.95f) : new Color(amber, 0.75f)]);
                 DrawPolygon([sp - fwd * (r * 0.8f) + right * plumeHalf * 0.45f, sp - fwd * (r * 0.8f) - right * plumeHalf * 0.45f, sp - fwd * (plumeLen * 0.65f)],
                     [new Color(1f, 1f, 1f, burnDriveActive ? 0.95f : 0.7f)]);
+                if (burnDriveActive)
+                {
+                    // Phase 37: two Mach shock ellipses across the elongated
+                    // BurnDrive plume, amber-white and subtly pulsing.
+                    float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f + s.Id * 1.7f);
+                    foreach (float frac in new[] { 0.55f, 0.82f })
+                    {
+                        var center = sp - fwd * (plumeLen * frac);
+                        float halfW = plumeHalf * (1f - frac * 0.65f);
+                        float halfL = r * 0.14f;
+                        var ellipse = new Vector2[13];
+                        for (int k = 0; k < 12; k++)
+                        {
+                            double a = k * Math.Tau / 12.0;
+                            ellipse[k] = center + fwd * (float)(Math.Cos(a) * halfL) + right * (float)(Math.Sin(a) * halfW);
+                        }
+                        ellipse[12] = ellipse[0];
+                        DrawPolyline(ellipse, new Color(1f, 0.85f, 0.45f, 0.45f + 0.35f * pulse), 1.6f, true);
+                        DrawLine(center - right * halfW, center + right * halfW, new Color(1f, 0.95f, 0.8f, 0.55f + 0.35f * pulse), 1.2f, true);
+                    }
+                }
+            }
+
+            // Phase 37: sideways flux-venting exhaust plumes from both flanks.
+            if (s.Venting && s.Alive && !s.Retreated && r >= 10f)
+            {
+                float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.014f + s.Id * 2.3f);
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    var origin = sp + right * (side * r * 1.45f);
+                    var tip = origin + right * (side * r * 1.7f);
+                    DrawPolygon([origin + fwd * r * 0.35f, origin - fwd * r * 0.35f, tip],
+                        [new Color(0.36f, 0.9f, 1f, 0.30f + 0.20f * pulse)]);
+                    DrawPolygon([origin + fwd * r * 0.18f, origin - fwd * r * 0.18f, origin + right * (side * r * 1.15f)],
+                        [new Color(0.85f, 0.98f, 1f, 0.55f + 0.30f * pulse)]);
+                    DrawCircle(origin, 2.2f, new Color(0.85f, 0.98f, 1f, 0.9f));
+                }
             }
 
             if (s.IsSystemActive)
