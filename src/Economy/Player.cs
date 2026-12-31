@@ -98,6 +98,7 @@ public sealed class PlayerShip
     public int? CommissionFactionId { get; set; }
     public int LastStipendTick { get; set; }
     public long TotalStipendsReceived { get; set; }
+    public HashSet<int> BookmarkedSystems { get; } = new();
     public List<string> Log { get; } = new();
 
     public int GetStanding(int factionId) => FactionStanding.GetValueOrDefault(factionId);
@@ -135,6 +136,14 @@ public static class PlayerActions
         new("fuel", 2, "Long-Range Fuel Tanks", 1100, "Fuel capacity 70 -> 110"),
         new("fuel", 3, "Cryo Auxiliary Tanks", 2500, "Fuel capacity 110 -> 160")
     ];
+
+    public static bool ToggleBookmark(EconomyWorld world, int systemId)
+    {
+        var p = world.Player ?? throw new InvalidOperationException("No player ship.");
+        if (!p.BookmarkedSystems.Remove(systemId))
+            p.BookmarkedSystems.Add(systemId);
+        return p.BookmarkedSystems.Contains(systemId);
+    }
 
     public static PlayerShip EnablePlayer(EconomyWorld world, string captainName = "Independent Captain", long startingCredits = 3500)
     {

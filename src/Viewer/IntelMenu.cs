@@ -32,6 +32,7 @@ public sealed partial class IntelMenu : PanelContainer
     int _activeTab;
     int _dirFilterFaction = -1;
     bool _dirStationsOnly = false;
+    bool _dirBookmarkedOnly = false;
     Commodity? _marketFilterCommodity = null;
 
     /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
@@ -569,6 +570,14 @@ public sealed partial class IntelMenu : PanelContainer
         var stationsBtn = new Button { Text = _dirStationsOnly ? "[Stations Only ✓]" : "[Stations Only]", CustomMinimumSize = new Vector2(0, 26), Disabled = _dirStationsOnly };
         stationsBtn.Pressed += () => { _dirStationsOnly = !_dirStationsOnly; Rebuild(); };
         filterRow.AddChild(stationsBtn);
+        var bookmarkedBtn = new Button { Text = _dirBookmarkedOnly ? "[★ Bookmarked ✓]" : "[★ Bookmarked]", CustomMinimumSize = new Vector2(0, 26) };
+        if (_dirBookmarkedOnly)
+        {
+            bookmarkedBtn.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Gold.R, Gold.G, Gold.B, 0.22f), Gold, 1, 4, 8, 4));
+            bookmarkedBtn.AddThemeColorOverride("font_color", Colors.White);
+        }
+        bookmarkedBtn.Pressed += () => { _dirBookmarkedOnly = !_dirBookmarkedOnly; Rebuild(); };
+        filterRow.AddChild(bookmarkedBtn);
 
         int origin = world.Player?.CurrentSystemId ?? 0;
         var dist = new Dictionary<int, int> { [origin] = 0 };
@@ -589,6 +598,7 @@ public sealed partial class IntelMenu : PanelContainer
                 && !SystemName(world, sys.Id).Contains(_dirSearchText.Text, StringComparison.OrdinalIgnoreCase)) continue;
             int fid = Simulator.GetSystemOwnerFactionId(world, sys.Id);
             if (_dirFilterFaction >= 0 && fid != _dirFilterFaction) continue;
+            if (_dirBookmarkedOnly && !(world.Player?.BookmarkedSystems.Contains(sys.Id) ?? false)) continue;
             var stations = world.Stations.Where(st => st.SystemId == sys.Id).ToList();
             if (_dirStationsOnly && stations.Count == 0) continue;
             string roles = string.Join(", ", stations.Select(st => st.Role).Distinct());
@@ -621,6 +631,17 @@ public sealed partial class IntelMenu : PanelContainer
             pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.35f), Cyan, 1, 8, 8, 2));
             pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             card.AddChild(pill);
+            bool bookmarked = world.Player?.BookmarkedSystems.Contains(r.SysId) ?? false;
+            var bookmarkBtn = new Button
+            {
+                Text = bookmarked ? "★" : "☆",
+                CustomMinimumSize = new Vector2(28, 24),
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            };
+            bookmarkBtn.AddThemeColorOverride("font_color", bookmarked ? Gold : Muted);
+            int bookmarkSysId = r.SysId;
+            bookmarkBtn.Pressed += () => { PlayerActions.ToggleBookmark(world, bookmarkSysId); Rebuild(); };
+            card.AddChild(bookmarkBtn);
             AddMapButton(card, r.SysId);
             if (r.SysId != world.Player?.CurrentSystemId) AddAutopilotButton(card, r.SysId);
             AddCard(card);

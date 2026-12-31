@@ -2987,6 +2987,17 @@ Test("Slice 19 WorldSave and Campaign round-trip preserve XP and skills; StartEn
     var battle=CampaignEngine.StartEncounter(camp,"skill check",raiderCount:1); var flagship=battle.Ships.First(s=>s.IsPlayerControlled); Assert(flagship.Skills.Gunnery==3 && flagship.Skills.Shields==2 && flagship.Skills.Helm==1,"StartEncounter copies captain skills");
     string cpath=TempFile(); try{ CampaignEngine.Save(camp,cpath); var lp=CampaignEngine.Load(cpath).World.Economy.Player!; Assert(lp.CombatXp==350 && lp.GunnerySkill==3 && lp.ShieldsSkill==2 && lp.HelmSkill==1 && lp.UnspentSkillPoints==2 && lp.TotalSkillPointsEarned==3,"Campaign preserves XP/skills"); } finally { if(File.Exists(cpath)) File.Delete(cpath); }
 });
+Test("Phase 39 ToggleBookmark adds/removes cleanly and round-trips through WorldSave",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); var p=PlayerActions.EnablePlayer(aw.Economy,"Capt. Bookmark",startingCredits:4000);
+    Assert(p.BookmarkedSystems.Count==0,"bookmarks start empty");
+    Assert(PlayerActions.ToggleBookmark(aw.Economy,3),"toggling 3 on returns true");
+    Assert(PlayerActions.ToggleBookmark(aw.Economy,5),"toggling 5 on returns true");
+    Assert(p.BookmarkedSystems.SetEquals(new[]{3,5}),"both bookmarks present");
+    Assert(!PlayerActions.ToggleBookmark(aw.Economy,3),"toggling 3 off returns false");
+    Assert(p.BookmarkedSystems.SetEquals(new[]{5}),"only 5 remains after removal");
+    Assert(PlayerActions.ToggleBookmark(aw.Economy,3),"re-adding 3 returns true");
+    string path=TempFile(); try{ WorldSave.Save(aw,path); var loaded=WorldSave.Load(path); Assert(loaded.Economy.Player!.BookmarkedSystems.SetEquals(new[]{3,5}),"WorldSave preserves BookmarkedSystems"); Assert(!PlayerActions.ToggleBookmark(loaded.Economy,5) && loaded.Economy.Player!.BookmarkedSystems.SetEquals(new[]{3}),"loaded bookmarks toggle off cleanly"); } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Test("Slice 21 patrol responds to recent piracy hotspot and prevents subsequent raids",()=>{
     var w=Scenarios.Create("frontier",42,30); w.PiracyRate=1.0;
     for(int i=0;i<30 && w.PiracyIncidents==0;i++){ Simulator.Step(w); EconomyChecks.Reconcile(w); }

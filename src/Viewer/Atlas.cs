@@ -2623,6 +2623,14 @@ public partial class Atlas : Node2D
             DrawCircle(sp, r * 0.48f, new Color(1f, 1f, 1f, 0.85f));
             if (s.Id == hoveredSystemId)
                 DrawArc(sp, 11f, 0, MathF.Tau, 20, pale, 1.5f, true);
+            if (p.BookmarkedSystems.Contains(s.Id))
+            {
+                var gold = new Color("ffd75e");
+                float ringR = r + 5f;
+                DrawArc(sp, ringR, 0, MathF.Tau, 28, gold, 1.8f, true);
+                DrawPolyline([sp + new Vector2(0, -ringR), sp + new Vector2(ringR, 0), sp + new Vector2(0, ringR), sp + new Vector2(-ringR, 0), sp + new Vector2(0, -ringR)], gold, 1.5f, true);
+                DrawString(ThemeDB.FallbackFont, sp + new Vector2(ringR - 2f, -ringR + 4f), "★", fontSize: 11, modulate: gold);
+            }
 
             bool showLabel = smallMap || isKey || zoom >= 2.0f;
             if (!showLabel) continue;
