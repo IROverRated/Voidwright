@@ -596,20 +596,33 @@ public partial class Atlas
         DrawLine(origin + new Vector2(262f, 70f), origin + new Vector2(262f, panelH - 30f), new Color(HudBorder, 0.5f), 1f, true);
         DrawString(font, new Vector2(lx, origin.Y + 80f), "FLEET STATUS", fontSize: 11, modulate: cyan);
         DrawString(font, new Vector2(rx, origin.Y + 80f), "COMBAT TELEMETRY", fontSize: 11, modulate: cyan);
-        string[] leftLines =
-        [
-            $"Friendly: {friendlyRem}/{w.Team0Started} alive · {friendlyLost} lost · {friendlyRet} ret",
-            $"Hostile: {hostileRem}/{w.Team1Started} alive · {hostileLost} lost · {hostileRet} ret",
-        ];
-        string[] rightLines =
-        [
-            $"Total Damage Dealt: {w.TotalDamageDealt:0}",
-            $"Shots Fired: {w.ShotsFired}  ·  Missiles Intercepted: {w.MissilesIntercepted}",
-            $"Overloads: {w.OverloadsTriggered}  ·  Systems Activated: {w.SystemsActivated}",
-            $"Flank Crits: {w.FlankCrits}",
-        ];
-        for (int i = 0; i < leftLines.Length; i++) DrawString(font, new Vector2(lx, origin.Y + 100f + i * 16f), leftLines[i], fontSize: 11, modulate: pale);
-        for (int i = 0; i < rightLines.Length; i++) DrawString(font, new Vector2(rx, origin.Y + 100f + i * 16f), rightLines[i], fontSize: 11, modulate: pale);
+        var leftLines = new List<(string Text, Color Color)>
+        {
+            ($"Friendly: {friendlyRem}/{w.Team0Started} alive · {friendlyLost} lost · {friendlyRet} ret", pale),
+            ($"Hostile: {hostileRem}/{w.Team1Started} alive · {hostileLost} lost · {hostileRet} ret", pale),
+        };
+        var flagship = w.Ships.FirstOrDefault(s => s.IsPlayerControlled);
+        if (flagship != null)
+        {
+            if (!flagship.Alive)
+                leftLines.Add(("Flagship: DESTROYED", coral));
+            else
+            {
+                double pct = flagship.Hull.MaxHull > 0 ? flagship.HullHp / flagship.Hull.MaxHull * 100.0 : 0.0;
+                leftLines.Add(( $"Flagship: {flagship.HullHp:0}/{flagship.Hull.MaxHull:0} hull ({pct:0}%)", pct >= 50.0 ? emerald : amber));
+            }
+        }
+        var rightLines = new List<(string Text, Color Color)>
+        {
+            ($"Total Damage Dealt: {w.TotalDamageDealt:0}", pale),
+            ($"Shots Fired: {w.ShotsFired}  ·  Missiles Intercepted: {w.MissilesIntercepted}", pale),
+            ($"Overloads: {w.OverloadsTriggered}  ·  Systems Activated: {w.SystemsActivated}", pale),
+            ($"Flank Crits: {w.FlankCrits}", pale),
+        };
+        if (hostileLost > 0 && friendlyRem > 0)
+            rightLines.Add(( $"Est. Salvage: +{hostileLost * 2} Metal · +{hostileLost * 2} Fuel · +{hostileLost} Supplies", emerald));
+        for (int i = 0; i < leftLines.Count; i++) DrawString(font, new Vector2(lx, origin.Y + 100f + i * 16f), leftLines[i].Text, fontSize: 11, modulate: leftLines[i].Color);
+        for (int i = 0; i < rightLines.Count; i++) DrawString(font, new Vector2(rx, origin.Y + 100f + i * 16f), rightLines[i].Text, fontSize: 11, modulate: rightLines[i].Color);
         string footer = "Press [Esc] or click [Disengage / Resolve] to return to system and collect salvage.";
         DrawString(font, origin + new Vector2((panelW - font.GetStringSize(footer, HorizontalAlignment.Left, -1, 11).X) / 2f, panelH - 12f), footer, fontSize: 11, modulate: dim);
     }

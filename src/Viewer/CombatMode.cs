@@ -16,6 +16,7 @@ public partial class Atlas
     const int MaxKillFeed = 4; // Visual Slice 37: capped top-left kill feed
     const float KillFeedLifetime = 5.0f; // Visual Slice 37: seconds per kill-feed entry
     float shakeIntensity;
+    float hullHitFlash;
     Vector2 shakeOffset;
     const int TrailPoints = 10;
     CombatWorld? fxWorld;
@@ -67,7 +68,7 @@ public partial class Atlas
     void ResetCombatFx()
     {
         fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear();
-        shakeIntensity = 0f; shakeOffset = Vector2.Zero;
+        shakeIntensity = 0f; hullHitFlash = 0f; shakeOffset = Vector2.Zero;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
 
@@ -244,6 +245,7 @@ public partial class Atlas
     void UpdateCombatFx(CombatWorld w, float dt)
     {
         if (!ReferenceEquals(fxWorld, w)) { fxWorld = w; ResetCombatFx(); }
+        hullHitFlash = Math.Max(0f, hullHitFlash - dt * 3.5f);
         // Damped screen-shake: exponential decay, deterministic jitter.
         shakeIntensity *= MathF.Exp(-5f * dt);
         if (shakeIntensity <= 0.1f) { shakeIntensity = 0f; shakeOffset = Vector2.Zero; }
@@ -279,6 +281,7 @@ public partial class Atlas
                 if (!st.PrevVenting && s.Venting) SpawnFloater(s.X, s.Y, "VENTING", cyan);
                 if (!st.PrevCrippled && s.IsCrippled) SpawnFloater(s.X, s.Y, "CRIPPLED!", coral);
                 if (!st.PrevSystemActive && s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.FlareLauncher) SpawnFlareBurst(s.X, s.Y);
+                if (s.IsPlayerControlled && s.HullHp < st.PrevHullHp - 0.5) hullHitFlash = 1.0f;
                 if (s.FrontShield < st.PrevFront - 0.01) st.FrontFlash = 0.2f;
                 if (s.RearShield < st.PrevRear - 0.01) st.RearFlash = 0.2f;
                 // Visual Slice 37: crisp rising damage floaters (Pilot/Tactical only).
@@ -1159,6 +1162,15 @@ public partial class Atlas
         DrawTargetInfoConsole(this, w, Size);
         DrawRadarMinimap(w);
         DrawZoomTierRail(this, Size);
+        if (hullHitFlash > 0.01f)
+        {
+            var vignetteCol = new Color(coral, 0.28f * hullHitFlash);
+            float vx0 = LeftWidth, vx1 = Size.X - ActiveRightWidth;
+            DrawRect(new Rect2(new Vector2(vx0, 0), new Vector2(vx1 - vx0, 14f)), vignetteCol);
+            DrawRect(new Rect2(new Vector2(vx0, Size.Y - 14f), new Vector2(vx1 - vx0, 14f)), vignetteCol);
+            DrawRect(new Rect2(new Vector2(vx0, 0), new Vector2(14f, Size.Y)), vignetteCol);
+            DrawRect(new Rect2(new Vector2(vx1 - 14f, 0), new Vector2(14f, Size.Y)), vignetteCol);
+        }
         // Bottom hint strip: centered pill in the 32px strip below the
         // lifted HUD panels (panels now end at Size.Y - 32f), so it never
         // overlaps the Ship Status Console, hardpoint strip, or radar.

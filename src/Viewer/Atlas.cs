@@ -382,6 +382,19 @@ public partial class Atlas : Node2D
         fleetMenu.Layout(Size);
         AddChild(fleetMenu);
         dockMenu = new DockMenu();
+        dockMenu.OnFlyToStation = stationId =>
+        {
+            if (campaign?.World.Economy.Player == null || InCombat || jumping) return;
+            var econ = campaign.World.Economy;
+            var target = econ.GetStation(stationId);
+            PlayerActions.Undock(econ);
+            autoDest = new("Station", target.Id, -1, -1, target.Name, target.SystemId);
+            autoPilot = true;
+            ZoomToShip();
+            campaign.LastStatus = $"Autopilot engaged -> {target.Name}";
+            RefreshUi();
+            QueueRedraw();
+        };
         dockMenu.Layout(Size);
         AddChild(dockMenu);
         skirmishMenu = new SkirmishMenu();

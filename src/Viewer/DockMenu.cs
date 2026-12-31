@@ -19,6 +19,7 @@ public sealed partial class DockMenu : PanelContainer
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
     static readonly Color Gold = new("ffd166");
+    static readonly Color Mint = new("63e6be");
 
     static readonly string[] TabNames = { "Overview", "Market", "Refit", "Shipyard", "Modules", "Faction Desk", "Station Info" };
     static readonly string[] EscortHulls = { "interceptor", "patrol_frigate", "raider_corvette", "destroyer_lancer", "cruiser_heavy", "carrier_bastion" };
@@ -30,6 +31,8 @@ public sealed partial class DockMenu : PanelContainer
     readonly Label _title = new();
     readonly Label _status = new();
     readonly Button[] _tabButtons = new Button[7];
+
+    public Action<int>? OnFlyToStation { get; set; }
 
     EconomyWorld? _world;
     int _activeTab;
@@ -510,6 +513,47 @@ public sealed partial class DockMenu : PanelContainer
         ops.AddChild(MakeLabel($"Production lines: {station.Production.Count}", Muted, 12));
         ops.AddChild(MakeLabel($"Installed Modules: {station.InstalledModules.Count}", Muted, 12));
         AddCardTo(right, ops);
+
+        // Phase 17: sibling stations in the same system, quick-fly targets.
+        var siblings = world.Stations.Where(s => s.SystemId == station.SystemId && s.Id != station.Id).ToList();
+        if (siblings.Count > 0)
+        {
+            var sibCard = new VBoxContainer();
+            sibCard.AddThemeConstantOverride("separation", 4);
+            sibCard.AddChild(MakeLabel("OTHER STATIONS IN SYSTEM", Mint, 12));
+            foreach (var sib in siblings)
+            {
+                var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 6);
+                var tex = SpriteBank.Get(StationSpriteName(sib.Role));
+                if (tex != null)
+                    row.AddChild(new TextureRect
+                    {
+                        Texture = tex, CustomMinimumSize = new Vector2(24, 24),
+                        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                        SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+                    });
+                var info = new VBoxContainer();
+                info.AddThemeConstantOverride("separation", 1);
+                info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                var head = new HBoxContainer();
+                head.AddThemeConstantOverride("separation", 6);
+                head.AddChild(MakeLabel(sib.Name, Primary, 12));
+                head.AddChild(MakePill(sib.Role, Cyan));
+                info.AddChild(head);
+                var best = CommodityCatalog.All.OrderByDescending(c => sib.GetStock(c)).FirstOrDefault();
+                info.AddChild(MakeLabel(sib.GetStock(best) > 0 || sib.GetCapacity(best) > 0 ? $"{best} {sib.GetStock(best)}/{sib.GetCapacity(best)}" : "No stock", Muted, 11));
+                row.AddChild(info);
+                var fly = new Button { Text = "[Undock & Fly]", CustomMinimumSize = new Vector2(100, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                UiTheme.StyleAccentButton(fly, Mint);
+                int sibId = sib.Id;
+                fly.Pressed += () => { Visible = false; OnFlyToStation?.Invoke(sibId); };
+                row.AddChild(fly);
+                sibCard.AddChild(row);
+            }
+            AddCardTo(right, sibCard);
+        }
     }
 
     void AddJumpButton(GridContainer grid, string title, string badge, int tab)

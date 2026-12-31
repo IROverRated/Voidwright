@@ -843,7 +843,7 @@ public sealed partial class FleetMenu : PanelContainer
         ledger.AddThemeConstantOverride("separation", 6);
         ledger.AddChild(MiniStat("LIQUID CREDITS", $"{credits:N0} cr", Gold));
         ledger.AddChild(MiniStat("CARGO VALUE", $"{cargoVal:N0} cr", Cyan));
-        ledger.AddChild(MiniStat("FLEET ASSETS", $"{shipCount} ships (~{fleetAssets:N0} cr)", Emerald));
+        ledger.AddChild(MiniStat("FLEET ASSETS", $"{shipCount} {(shipCount == 1 ? "ship" : "ships")} (~{fleetAssets:N0} cr)", Emerald));
         ledger.AddChild(MiniStat("EST. NET WORTH", $"{netWorth:N0} cr", Colors.White));
         AddCard(ledger);
         var telemetry = new VBoxContainer();
