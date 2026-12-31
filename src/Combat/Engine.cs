@@ -63,7 +63,7 @@ public static class CombatEngine
             if (idx < 0 || idx >= ship.Turrets.Length) continue;
             var w = WeaponCatalog.TryGet(weaponId);
             if (w == null) continue;
-            ship.Turrets[idx] = new TurretState { Def = ship.Turrets[idx].Def.WithWeapon(w), AimAngle = ship.Turrets[idx].AimAngle };
+            ship.Turrets[idx] = new TurretState { Def = ship.Turrets[idx].Def.WithWeapon(w), AimAngle = ship.Turrets[idx].AimAngle, HoldFire = ship.Turrets[idx].HoldFire };
         }
     }
 
@@ -754,6 +754,14 @@ public static class CombatEngine
         {
             var turret = s.Turrets[ti];
             if (turret.Cooldown > 0) turret.Cooldown--;
+            // Per-turret fire control: HOLD suppresses autofire/AI fire, but
+            // an explicit manual primary fire (Fire held) overrides it.
+            if (turret.HoldFire && manualPrimaryFire != true)
+            {
+                turret.BurstRemaining = 0;
+                turret.BurstTimer = 0;
+                continue;
+            }
             var hp = turret.Def;
             double wx = s.X + hp.LocalX * cos - hp.LocalY * sin;
             double wy = s.Y + hp.LocalX * sin + hp.LocalY * cos;

@@ -142,17 +142,43 @@ public partial class Atlas
         }
     }
 
+    Rect2[] _lastWeaponSlotRects = Array.Empty<Rect2>();
+
+    // Shared geometry for the weapon strip so input hit-testing matches _Draw.
+    Rect2 GetWeaponSlotRect(int index, int count, Vector2 viewSize)
+    {
+        const float slotW = 200f, slotH = 26f, gap = 4f;
+        float x = LeftWidth + 16f + 300f + 12f;
+        float bottom = viewSize.Y - 32f;
+        float totalH = Math.Max(1, count) * slotH + Math.Max(0, Math.Max(1, count) - 1) * gap;
+        float top = bottom - totalH;
+        return new Rect2(new Vector2(x, top + index * (slotH + gap)), new Vector2(slotW, slotH));
+    }
+
+    void ToggleWeaponHoldFire(int index)
+    {
+        if (combatWorld == null || index < 0) return;
+        var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null || index >= player.Turrets.Length) return;
+        var turret = player.Turrets[index];
+        turret.HoldFire = !turret.HoldFire;
+        SpawnFloater(player.X, player.Y, $"{turret.Def.Name}: {(turret.HoldFire ? "HOLD" : "AUTO")}", turret.HoldFire ? amber : emerald);
+        QueueRedraw();
+    }
+
     // Visual Slice 31: weapon hardpoint strip to the right of the Ship Status Console.
     // Pure _Draw calls only; no Control allocations.
     void DrawWeaponHardpointStrip(CanvasItem canvas, CombatWorld world, Vector2 viewSize)
     {
         var player = world.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
-        if (player == null || player.Turrets.Length == 0) return;
-        const float slotW = 178f, slotH = 26f, gap = 4f;
+        if (player == null || player.Turrets.Length == 0) { _lastWeaponSlotRects = Array.Empty<Rect2>(); return; }
+        const float slotW = 200f, slotH = 26f, gap = 4f;
         float x = LeftWidth + 16f + 300f + 12f; // 12px gap right of the 300px console
         float bottom = viewSize.Y - 32f; // bottom-aligned with the console
         float totalH = player.Turrets.Length * slotH + Math.Max(0, player.Turrets.Length - 1) * gap;
         float top = bottom - totalH;
+        _lastWeaponSlotRects = new Rect2[player.Turrets.Length];
+        for (int i = 0; i < player.Turrets.Length; i++) _lastWeaponSlotRects[i] = GetWeaponSlotRect(i, player.Turrets.Length, viewSize);
         var font = ThemeDB.FallbackFont;
         bool fluxBlocked = player.IsOverloaded || player.Venting;
         // Autofire indicator pill above the strip.
@@ -170,8 +196,16 @@ public partial class Atlas
             var turret = player.Turrets[i];
             var origin = new Vector2(x, top + i * (slotH + gap));
             var rect = new Rect2(origin, new Vector2(slotW, slotH));
-            canvas.DrawRect(rect, HudPanelBg);
-            canvas.DrawRect(rect, HudBorder, filled: false, width: 1f);
+            canvas.DrawRect(rect, turret.HoldFire ? new Color(0.043f, 0.075f, 0.133f, 0.6f) : HudPanelBg);
+            canvas.DrawRect(rect, turret.HoldFire ? new Color(0.45f, 0.5f, 0.55f, 0.9f) : HudBorder, filled: false, width: 1f);
+            // [F1]..[F4] index badge in the free top-right strip.
+            const float fBadgeW = 24f;
+            var fBadgeRect = new Rect2(origin + new Vector2(slotW - 28f, 2f), new Vector2(fBadgeW, 10f));
+            canvas.DrawRect(fBadgeRect, new Color(turret.HoldFire ? amber : cyan, 0.25f));
+            canvas.DrawRect(fBadgeRect, turret.HoldFire ? amber : cyan, filled: false, width: 1f);
+            string idxText = $"F{i + 1}";
+            float idxW = font.GetStringSize(idxText, HorizontalAlignment.Left, -1, 8).X;
+            canvas.DrawString(font, fBadgeRect.Position + new Vector2((fBadgeRect.Size.X - idxW) / 2f, 8f), idxText, fontSize: 8, modulate: turret.HoldFire ? amber : cyan);
             // Archetype/role badge.
             string badge;
             Color badgeCol;
@@ -192,22 +226,23 @@ public partial class Atlas
             canvas.DrawString(font, badgeRect.Position + new Vector2((badgeRect.Size.X - badgeTextW) / 2f, 11f), badge, fontSize: 9, modulate: new Color(0.05f, 0.07f, 0.12f));
             // Flux/shot or range readout at the right edge (measured first so the
             // name truncation can reserve its width and never overlap it).
-            string readout = turret.Def.BeamDurationTicks > 0 ? $"{turret.Def.Range:0}u" : $"{turret.Def.Damage:0} dmg";
+            string readout = turret.HoldFire ? "HOLD" : turret.Def.BeamDurationTicks > 0 ? $"{turret.Def.Range:0}u" : $"{turret.Def.Damage:0} dmg";
             float statW = font.GetStringSize(readout, HorizontalAlignment.Left, -1, 9).X;
-            float nameMaxW = slotW - 38f - 6f - (statW + 8f);
+            float statX = fBadgeRect.Position.X - statW - 6f;
+            float nameMaxW = slotW - 38f - (fBadgeW + statW + 16f);
             string name = turret.Def.Name;
             while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
                 name = name[..^1];
             if (name != turret.Def.Name && name.Length > 1) name = name[..^1] + "…";
             canvas.DrawString(font, origin + new Vector2(38f, 16f), name, fontSize: 10, modulate: pale);
-            canvas.DrawString(font, origin + new Vector2(slotW - statW - 4f, 16f), readout, fontSize: 9, modulate: dim);
+            canvas.DrawString(font, new Vector2(statX, origin.Y + 16f), readout, fontSize: 9, modulate: turret.HoldFire ? amber : dim);
             // Reload bar along the bottom edge.
             float frac = turret.Cooldown <= 0 ? 1f
                 : turret.Def.CooldownTicks > 0 ? (float)Math.Clamp(1.0 - (double)turret.Cooldown / turret.Def.CooldownTicks, 0.0, 1.0) : 1f;
             var barPos = origin + new Vector2(4f, slotH - 4f);
             float barW = slotW - 8f;
             canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 3f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
-            if (frac > 0)
+            if (!turret.HoldFire && frac > 0)
             {
                 Color fill = fluxBlocked ? new Color(0.7f, 0.2f, 0.15f, 0.6f) : badgeCol;
                 canvas.DrawRect(new Rect2(barPos, new Vector2(barW * frac, 3f)), fill);
@@ -393,14 +428,40 @@ public partial class Atlas
         Vector2 vTl = center + new Vector2((float)tl.X, (float)tl.Y) * scale;
         Vector2 vBr = center + new Vector2((float)br.X, (float)br.Y) * scale;
         DrawRect(new Rect2(vTl, vBr - vTl), new Color(cyan, 0.35f), filled: false, width: 1f);
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
         foreach (var s in w.Ships)
         {
             if (!s.Alive || s.Retreated) continue;
             Vector2 p = center + new Vector2((float)s.X, (float)s.Y) * scale;
             if (p.DistanceTo(center) > 76f) p = center + (p - center).Normalized() * 76f;
-            if (s.IsPlayerControlled) DrawCircle(p, 4.5f, new Color(0.85f, 0.98f, 1f));
-            else if (s.Team == 0) DrawCircle(p, 2.5f, emerald);
-            else DrawCircle(p, 2.5f, coral);
+            if (s.IsPlayerControlled)
+            {
+                var fwd = new Vector2((float)Math.Cos(s.Angle), (float)Math.Sin(s.Angle));
+                var perp = new Vector2(-fwd.Y, fwd.X);
+                var tri = new Vector2[] { p + fwd * 7f, p - fwd * 5f + perp * 4.5f, p - fwd * 5f - perp * 4.5f };
+                DrawColoredPolygon(tri, new Color(0.85f, 0.98f, 1f));
+                DrawPolyline([tri[0], tri[1], tri[2], tri[0]], new Color(0.36f, 0.78f, 1f), 1.2f, true);
+            }
+            else if (s.Hull.Role is "cruiser" or "carrier" or "destroyer")
+            {
+                Color col = s.Team == 0 ? emerald : coral;
+                var dia = new Vector2[] { p + new Vector2(0, -4.5f), p + new Vector2(4.5f, 0), p + new Vector2(0, 4.5f), p + new Vector2(-4.5f, 0), p + new Vector2(0, -4.5f) };
+                DrawPolyline(dia, col, 1.6f, true);
+                DrawCircle(p, 1.5f, col);
+            }
+            else if (s.Hull.Role == "freighter")
+                DrawRect(new Rect2(p - new Vector2(3f, 3f), new Vector2(6f, 6f)), s.Team == 0 ? emerald : coral);
+            else
+                DrawCircle(p, 2.5f, s.Team == 0 ? emerald : coral);
+        }
+        // Hostile missile pings: pulsing amber dots.
+        float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f);
+        foreach (var pr in w.Projectiles)
+        {
+            if (!pr.Active || pr.Kind != "missile" || pr.Team == (player?.Team ?? 0)) continue;
+            Vector2 p = center + new Vector2((float)pr.X, (float)pr.Y) * scale;
+            if (p.DistanceTo(center) > 76f) p = center + (p - center).Normalized() * 76f;
+            DrawCircle(p, 1.5f + 0.5f * pulse, new Color(1f, 0.75f, 0.25f, 0.6f + 0.4f * pulse));
         }
     }
 

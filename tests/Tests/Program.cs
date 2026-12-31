@@ -1122,6 +1122,20 @@ Test("Phase 3 Autofire fires non-PD turrets in range/arc without Fire; Autofire:
     Assert(!off.Projectiles.Any(p=>p.SourceShipId==off.Ships[0].Id),"Autofire:false + Fire:false fires nothing");
 });
 
+Test("Phase 9 HoldFire suppresses autofire for held turret only; manual Fire overrides",()=>{
+    CombatWorld Mk(){ var w=new CombatWorld{ ScenarioName="holdfire", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+        CombatEngine.SpawnShip(w,"Enemy",1,"interceptor",200,0,Math.PI,FleetOrder.Hold); return w; }
+    var held=Mk(); held.Ships[0].Turrets[0].HoldFire=true;
+    CombatEngine.Step(held,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Autofire:true));
+    Assert(held.Ships[0].Turrets[0].Cooldown==0,"Held turret does not fire on autofire");
+    Assert(held.Ships[0].Turrets[1].Cooldown>0,"Non-held turret still fires on autofire");
+    Assert(held.Projectiles.Any(p=>p.SourceShipId==held.Ships[0].Id),"Non-held turret produced projectiles");
+    var manual=Mk(); manual.Ships[0].Turrets[0].HoldFire=true;
+    CombatEngine.Step(manual,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true,Autofire:false));
+    Assert(manual.Ships[0].Turrets[0].Cooldown>0,"Manual Fire overrides HoldFire");
+});
+
 Test("Phase 3 BastionCarrier launches up to 2 interceptors with CarrierParentId and cooldown",()=>{
     var w=new CombatWorld{ ScenarioName="carrier", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var carrier=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold);

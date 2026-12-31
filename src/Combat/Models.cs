@@ -64,6 +64,7 @@ public sealed class TurretState
     public int Cooldown { get; set; }
     public int BurstRemaining { get; set; }
     public int BurstTimer { get; set; }
+    public bool HoldFire { get; set; }
 }
 
 public sealed class CombatShip

@@ -473,6 +473,45 @@ public partial class Atlas
         if (pdRange > 0 && pdRange < maxRange) DrawArc(c, (float)pdRange * combatZoom, 0, MathF.Tau, 48, new Color(amber, 0.10f), 1.2f, true);
     }
 
+    void DrawOffscreenHostileIndicators(CombatWorld w)
+    {
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        var playable = new Rect2(new Vector2(LeftWidth + 24f, 74f), new Vector2(Size.X - ActiveRightWidth - 24f - (LeftWidth + 24f), Size.Y - 40f - 74f));
+        if (playable.Size.X <= 0 || playable.Size.Y <= 0) return;
+        var offscreen = new List<(CombatShip Ship, Vector2 Screen, double Dist)>();
+        foreach (var s in w.Ships)
+        {
+            if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
+            var sp = CombatToScreen(s.X, s.Y);
+            if (sp.X >= playable.Position.X && sp.X <= playable.Position.X + playable.Size.X && sp.Y >= playable.Position.Y && sp.Y <= playable.Position.Y + playable.Size.Y) continue;
+            double dx = s.X - player.X, dy = s.Y - player.Y;
+            offscreen.Add((s, sp, Math.Sqrt(dx * dx + dy * dy)));
+        }
+        offscreen.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+        var font = ThemeDB.FallbackFont;
+        foreach (var (ship, sp, dist) in offscreen.Take(6))
+        {
+            var dir = sp - Center;
+            if (dir.LengthSquared() < 1e-6f) continue;
+            dir = dir.Normalized();
+            float tMax = float.MaxValue;
+            if (dir.X > 1e-6f) tMax = Math.Min(tMax, (playable.Position.X + playable.Size.X - Center.X) / dir.X);
+            else if (dir.X < -1e-6f) tMax = Math.Min(tMax, (playable.Position.X - Center.X) / dir.X);
+            if (dir.Y > 1e-6f) tMax = Math.Min(tMax, (playable.Position.Y + playable.Size.Y - Center.Y) / dir.Y);
+            else if (dir.Y < -1e-6f) tMax = Math.Min(tMax, (playable.Position.Y - Center.Y) / dir.Y);
+            if (tMax <= 0 || float.IsInfinity(tMax)) continue;
+            var edge = Center + dir * Math.Max(0f, tMax - 10f);
+            var perp = new Vector2(-dir.Y, dir.X);
+            var chevron = new Vector2[] { edge + dir * 8f, edge + perp * 6f - dir * 4f, edge - perp * 6f - dir * 4f };
+            DrawColoredPolygon(chevron, new Color(coral, 0.9f));
+            DrawPolyline([chevron[0], chevron[1], chevron[2], chevron[0]], new Color(1f, 0.85f, 0.8f, 0.95f), 1.2f, true);
+            string label = $"{dist:0}u";
+            float lw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 9).X;
+            DrawString(font, edge + perp * 10f - new Vector2(lw / 2f, 3f), label, fontSize: 9, modulate: coral);
+        }
+    }
+
     Vector2 CombatToScreen(double wx, double wy) =>
         Center + shakeOffset + (new Vector2((float)wx, (float)wy) - combatCamPos) * combatZoom;
 
@@ -895,6 +934,7 @@ public partial class Atlas
 
         DrawFloaters();
         DrawKillFeed();
+        DrawOffscreenHostileIndicators(w);
         DrawIncomingMissileWarning(w);
         DrawTargetLockReticle(w);
         DrawBattleHeader(w);

@@ -253,6 +253,8 @@ public partial class Atlas : Node2D
         UiTheme.StyleAccentButton(dockBtn, mint);
         fightBtn = AddBtn(ui, "Engage Raiders", ToggleEncounter);
         UiTheme.StyleAccentButton(fightBtn, coral);
+        var capitalBtn = AddBtn(ui, "Capital Fleet Skirmish", StartCapitalFleetSkirmish);
+        UiTheme.StyleAccentButton(capitalBtn, amber);
 
         var ioRow = new HBoxContainer();
         ui.AddChild(ioRow);
@@ -887,6 +889,27 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
         _combatPaused = false;
+        RefreshUi();
+        QueueRedraw();
+    }
+
+    void StartCapitalFleetSkirmish()
+    {
+        if (campaign == null) return;
+        if (InCombat)
+        {
+            CampaignEngine.ResolveEncounter(campaign);
+            PlaceShipAtCurrentSystem();
+        }
+        campaign.ActiveEncounter = CombatScenarios.CapitalFleetBattle(campaign.Seed ^ campaign.World.Tick);
+        campaign.EncounterSystemId = campaign.World.Economy.Player?.CurrentSystemId;
+        combatWorld = campaign.ActiveEncounter;
+        combatZoom = 0.55f;
+        _targetCombatZoom = combatZoom;
+        combatFollowPlayer = false;
+        _combatPaused = false;
+        combatCamPos = new Vector2((float)campaign.ActiveEncounter.Ships.Average(s => s.X), (float)campaign.ActiveEncounter.Ships.Average(s => s.Y));
+        campaign.LastStatus = "Capital Fleet Skirmish started.";
         RefreshUi();
         QueueRedraw();
     }
@@ -1698,7 +1721,17 @@ public partial class Atlas : Node2D
                 if (pl != null) SpawnFloater(pl.X, pl.Y, _combatAutofire ? "AUTOFIRE ON" : "AUTOFIRE OFF", _combatAutofire ? emerald : amber);
                 QueueRedraw(); return;
             }
-            if (e is InputEventMouseButton lb && lb.Pressed && lb.ButtonIndex == MouseButton.Left) { LockTargetAtScreen(lb.Position); QueueRedraw(); return; }
+            if (e is InputEventKey fk2 && fk2.Pressed && !fk2.Echo && fk2.Keycode is Key.F1 or Key.F2 or Key.F3 or Key.F4)
+            {
+                int idx = (int)(fk2.Keycode - Key.F1);
+                ToggleWeaponHoldFire(idx); QueueRedraw(); return;
+            }
+            if (e is InputEventMouseButton lb && lb.Pressed && lb.ButtonIndex == MouseButton.Left)
+            {
+                for (int i = 0; i < _lastWeaponSlotRects.Length; i++)
+                    if (_lastWeaponSlotRects[i].HasPoint(lb.Position)) { ToggleWeaponHoldFire(i); QueueRedraw(); return; }
+                LockTargetAtScreen(lb.Position); QueueRedraw(); return;
+            }
             if (e is InputEventKey fk && fk.Pressed && !fk.Echo)
             {
                 FleetOrder? order = fk.Keycode switch
