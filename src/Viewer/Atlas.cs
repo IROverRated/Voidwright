@@ -155,6 +155,8 @@ public partial class Atlas : Node2D
     HudOverlay? hudOverlay;
     Button? cmdIntelBtn, cmdMapBtn, cmdFleetBtn, cmdFittingsBtn, cmdCargoBtn, cmdStationBtn, cmdMenuBtn;
     LineEdit? nuSeedEdit;
+    LineEdit? galaxySearchEdit;
+    HBoxContainer? galaxySearchRow;
     OptionButton? nuSizeOpt, nuShapeOpt, nuPresetOpt;
     Label? nuBriefLine1, nuBriefLine2;
     bool NewUniverseOpen => newUniverseBackdrop != null && newUniverseBackdrop.Visible;
@@ -298,6 +300,20 @@ public partial class Atlas : Node2D
         ui.AddChild(bookmarksOpt);
 
         AddBtn(ui, "New Universe...", OpenNewUniverseModal);
+
+        // Phase 62: galaxy map quick-search (hidden during Combat via RefreshUi).
+        galaxySearchRow = new HBoxContainer();
+        ui.AddChild(galaxySearchRow);
+        galaxySearchEdit = new LineEdit
+        {
+            PlaceholderText = "Find star system...",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        galaxySearchEdit.TextSubmitted += _ => DoGalaxySearch();
+        galaxySearchRow.AddChild(galaxySearchEdit);
+        var galaxySearchGoBtn = new Button { Text = "Go", CustomMinimumSize = new Vector2(36, 24) };
+        galaxySearchGoBtn.Pressed += DoGalaxySearch;
+        galaxySearchRow.AddChild(galaxySearchGoBtn);
 
         var capCard = UiTheme.AddCard(ui, "CAPTAIN & SHIP", cyan);
         capCard.AddChild(dossierLabel);
@@ -958,6 +974,31 @@ public partial class Atlas : Node2D
     }
 
     void ZoomToGalaxy() { ClearEngineTrail(); zoom = 0.88f; pan = Vector2.Zero; _panGlideTarget = null; sysPan = Vector2.Zero; cameraLocked = true; RefreshUi(); QueueRedraw(); }
+
+    /// <summary>Phase 62: quick-search the first star system whose name
+    /// contains the query (case-insensitive) and focus it on the map.</summary>
+    void DoGalaxySearch()
+    {
+        if (campaign == null || galaxySearchEdit == null || InCombat) return;
+        string query = galaxySearchEdit.Text.Trim();
+        if (string.IsNullOrEmpty(query)) return;
+        var match = campaign.World.Economy.Map.Systems
+            .FirstOrDefault(s => !string.IsNullOrEmpty(s.Name) && s.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+        {
+            FocusSystemOnMap(match.Id);
+            galaxySearchEdit.ReleaseFocus();
+            campaign.LastStatus = $"Located {match.Name}.";
+            RefreshUi();
+            QueueRedraw();
+        }
+        else
+        {
+            campaign.LastStatus = $"No star system matching '{query}'.";
+            RefreshUi();
+            QueueRedraw();
+        }
+    }
 
     /// <summary>IntelMenu <c>[Map]</c> focus: close Intel, leave Local Flight
     /// for the Galactic Map, select the system and centre the camera on it.</summary>
@@ -2038,6 +2079,10 @@ public partial class Atlas : Node2D
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
         if (AnyModalOpen) return; // Modals (incl. SkirmishMenu) block map zoom/pan and shortcuts.
 
+        // Phase 62: while a LineEdit has focus (galaxy quick-search, Intel
+        // search, Fleet ship rename, ...) never steal single-letter hotkeys.
+        if (e is InputEventKey && GetViewport().GuiGetFocusOwner() is LineEdit) return;
+
         if (e is InputEventKey hk && hk.Pressed && !hk.Echo)
         {
             if (GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit)
@@ -2259,6 +2304,7 @@ public partial class Atlas : Node2D
     void RefreshUi()
     {
         ApplyTitleVisibility();
+        if (galaxySearchRow != null) galaxySearchRow.Visible = !InCombat;
         if (campaign?.World.Economy != null)
         {
             var econ0 = campaign.World.Economy;
