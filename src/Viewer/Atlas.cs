@@ -2055,6 +2055,11 @@ public partial class Atlas : Node2D
             jobLabel.AddThemeColorOverride("font_color", job.IsUrgentShortage ? coral : amber);
             jobLabel.Text = $"{(job.IsUrgentShortage ? "[URGENT] " : "")}{job.Delivered}/{job.Quantity} {job.Commodity} -> {job.DestStationName} (+{job.BonusCredits}cr)";
         }
+        else if (p.ActiveBounty is { } bounty)
+        {
+            jobLabel.AddThemeColorOverride("font_color", amber);
+            jobLabel.Text = $"BOUNTY: Clear Raiders in {bounty.TargetSystemName} (+{bounty.RewardCredits:N0} cr)";
+        }
         else
         {
             jobLabel.AddThemeColorOverride("font_color", dim);

@@ -263,6 +263,9 @@ public static class CampaignEngine
 
         // Victory! Award conserved bounty from LaborPool and clear any active blockade in this system!
         state.EncountersWon++;
+        bool team1Lost = battle.Ships.Any(s => s.Team == 1 && !s.Alive && !s.Retreated);
+        if (playerShip.Alive && !raidersLeft && team1Lost && econ.Player?.ActiveBounty is { } activeBounty && econ.Player.CurrentSystemId == activeBounty.TargetSystemId)
+            PlayerActions.CompleteActiveBounty(econ);
         long bounty = Math.Min(450, state.World.Economy.LaborPoolCredits);
         if (bounty > 0)
             Simulator.TryTransfer(econ, EconomyWorld.LaborPoolAccountId, p.FirmId, bounty, $"Combat bounty in system #{sysId}");

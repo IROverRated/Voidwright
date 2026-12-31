@@ -478,6 +478,7 @@ public sealed partial class DockMenu : PanelContainer
             contracts.AddChild(MakeLabel($"ACTIVE: {active.Delivered}/{active.Quantity} {active.Commodity} → {active.DestStationName} (+{active.BonusCredits} cr)", Amber, 12, autowrap: true));
             contracts.AddChild(MakeLabel($"Deadline tick {active.DeadlineTick}", Muted, 11));
         }
+        AddBountyRow(contracts, world, station);
         var local = PlayerActions.GetAvailableJobs(world)
             .Where(j => j.DestStationId == station.Id || j.IsUrgentShortage)
             .Take(3).ToList();
@@ -554,6 +555,40 @@ public sealed partial class DockMenu : PanelContainer
             }
             AddCardTo(right, sibCard);
         }
+    }
+
+    void AddBountyRow(VBoxContainer parent, EconomyWorld world, Station station)
+    {
+        var p = world.Player!;
+        if (p.ActiveBounty is { } active)
+        {
+            var banner = MakeLabel($"ACTIVE BOUNTY: Clear Raiders in {active.TargetSystemName} (+{active.RewardCredits:N0} cr, +{active.StandingBonus} standing)", Colors.White, 12, autowrap: true);
+            banner.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Amber.R, Amber.G, Amber.B, 0.35f), Emerald, 1, 8, 8, 2));
+            parent.AddChild(banner);
+            return;
+        }
+        if (PlayerActions.GetStationBounty(world, station) is { } offer)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            var desc = MakeLabel($"[BOUNTY] Clear Raiders in {offer.TargetSystemName} (+{offer.RewardCredits:N0} cr · +{offer.StandingBonus} standing)", Amber, 12, autowrap: true);
+            desc.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            row.AddChild(desc);
+            var accept = new Button { Text = "[Accept Bounty]", CustomMinimumSize = new Vector2(118, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            accept.Pressed += () => { var (ok, msg) = PlayerActions.AcceptBounty(world); SetStatus(msg, ok); Refresh(world); };
+            row.AddChild(accept);
+            parent.AddChild(row);
+        }
+    }
+
+    void AddBountyCard(EconomyWorld world, Station station)
+    {
+        var card = new VBoxContainer();
+        card.AddThemeConstantOverride("separation", 4);
+        card.AddChild(MakeLabel("RAIDER BOUNTY", Amber, 12));
+        AddBountyRow(card, world, station);
+        if (card.GetChildCount() == 1) card.AddChild(MakeLabel("No faction bounty available at this station.", Muted, 12, autowrap: true));
+        AddCard(card);
     }
 
     void AddJumpButton(GridContainer grid, string title, string badge, int tab)
@@ -994,6 +1029,7 @@ public sealed partial class DockMenu : PanelContainer
         }
         card.AddChild(row);
         AddCard(card);
+        AddBountyCard(world, station);
 
         // 4-tier Market Intel ladder
         AddSection("MARKET INTEL", Violet);

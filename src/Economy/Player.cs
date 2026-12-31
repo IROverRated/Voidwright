@@ -44,6 +44,14 @@ public sealed class PlayerEscortShip
     public Dictionary<int, string> FittedWeapons { get; } = new();
 }
 
+public sealed record BountyContract(
+    int IssuerFirmId,
+    int IssuerFactionId,
+    int TargetSystemId,
+    string TargetSystemName,
+    long RewardCredits,
+    int StandingBonus);
+
 public sealed class PlayerShip
 {
     public int FirmId { get; init; }
@@ -64,6 +72,8 @@ public sealed class PlayerShip
     public int EngineTier { get; set; } = 1;
     public int FuelTankTier { get; set; } = 1;
     public PlayerJob? ActiveJob { get; set; }
+    public BountyContract? ActiveBounty { get; set; }
+    public int BountiesCompleted { get; set; }
     public int JobsCompleted { get; set; }
     public int TradesCompleted { get; set; }
     public int JumpsCompleted { get; set; }
@@ -598,6 +608,64 @@ public static class PlayerActions
         p.AddLog(world.Tick, $"Fitted {weaponId} on {escort.Name} hardpoint #{hardpointIndex + 1} at {st.Name} (-{creditCost} cr).");
         world.Events.Add(new SimEvent(world.Tick, "player_escort_weapon_fitted", $"{p.ShipName} fitted {weaponId} on {escort.Name} hardpoint #{hardpointIndex + 1} at {st.Name} for {creditCost} cr."));
         return (true, $"Fitted {weaponId} on {escort.Name} hardpoint #{hardpointIndex + 1} for {creditCost:N0} cr.");
+    }
+
+    public static BountyContract? GetStationBounty(EconomyWorld world, Station station)
+    {
+        var owner = world.GetFirm(station.OwnerFirmId);
+        if (owner.FactionId <= 0) return null;
+        string targetName = station.SystemId >= 0 && station.SystemId < world.Map.Systems.Length
+            ? (string.IsNullOrEmpty(world.Map.Systems[station.SystemId].Name) ? $"VW-{station.SystemId:D5}" : world.Map.Systems[station.SystemId].Name)
+            : $"System {station.SystemId}";
+        return new BountyContract(station.OwnerFirmId, owner.FactionId, station.SystemId, targetName, 450, 8);
+    }
+
+    public static (bool Ok, string Message) AcceptBounty(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to accept a bounty.");
+        if (p.ActiveBounty != null) return (false, "Already carrying an active bounty contract.");
+        var station = world.GetStation(p.DockedStationId.Value);
+        var bounty = GetStationBounty(world, station);
+        if (bounty == null) return (false, "This station has no faction bounty available.");
+        p.ActiveBounty = bounty;
+        world.Events.Add(new SimEvent(world.Tick, "bounty_accepted", $"{p.ShipName} accepted Raider Bounty in {bounty.TargetSystemName} (+{bounty.RewardCredits:N0} cr, +{bounty.StandingBonus} standing)."));
+        p.AddLog(world.Tick, $"Accepted Raider Bounty in {bounty.TargetSystemName} (+{bounty.RewardCredits:N0} cr, +{bounty.StandingBonus} standing).");
+        return (true, $"Accepted Raider Bounty in {bounty.TargetSystemName} (+{bounty.RewardCredits:N0} cr, +{bounty.StandingBonus} standing).");
+    }
+
+    public static (bool Ok, string Message) CompleteActiveBounty(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (p.ActiveBounty is not { } b) return (false, "No active bounty contract.");
+        if (p.CurrentSystemId != b.TargetSystemId) return (false, $"Bounty target is {b.TargetSystemName}, not the current system.");
+        long paid = 0;
+        if (b.IssuerFirmId != p.FirmId)
+        {
+            long issuerCredits = b.IssuerFirmId >= 0 && b.IssuerFirmId < world.Firms.Count ? world.GetFirm(b.IssuerFirmId).Credits : 0;
+            long fromIssuer = Math.Min(b.RewardCredits, Math.Max(0, issuerCredits));
+            if (fromIssuer > 0 && Simulator.TryTransfer(world, b.IssuerFirmId, p.FirmId, fromIssuer, "bounty_payout"))
+                paid += fromIssuer;
+            long shortfall = b.RewardCredits - paid;
+            if (shortfall > 0)
+            {
+                long fromPool = Math.Min(shortfall, Math.Max(0, world.LaborPoolCredits));
+                if (fromPool > 0 && Simulator.TryTransfer(world, EconomyWorld.LaborPoolAccountId, p.FirmId, fromPool, "bounty_payout"))
+                    paid += fromPool;
+            }
+        }
+        else
+        {
+            paid = b.RewardCredits;
+        }
+        p.AdjustStanding(b.IssuerFactionId, b.StandingBonus);
+        p.BountiesCompleted++;
+        p.ActiveBounty = null;
+        world.Events.Add(new SimEvent(world.Tick, "bounty_completed", $"{p.ShipName} completed Raider Bounty in {b.TargetSystemName} (+{paid:N0} cr, +{b.StandingBonus} standing)."));
+        p.AddLog(world.Tick, $"Completed Raider Bounty in {b.TargetSystemName} (+{paid:N0} cr, +{b.StandingBonus} standing).");
+        return (true, $"Bounty completed: +{paid:N0} cr, +{b.StandingBonus} standing.");
     }
 
     public static (bool Ok, string Message) AcceptCommission(EconomyWorld world, int factionId)

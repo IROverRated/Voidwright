@@ -34,7 +34,7 @@ public sealed partial class HudOverlay : Control
         "diplomacy_embargo", "diplomacy_detente", "diplomacy_treaty",
         "galaxy_event", "patrol_built", "patrol_cleared_blockade",
         "system_claimed", "player_commission", "captain_level_up",
-        "player_bought_escort", "player_hullmod_installed",
+        "player_bought_escort", "player_hullmod_installed", "bounty_completed",
     };
 
     readonly PanelContainer _topBar = new();

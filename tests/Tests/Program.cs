@@ -599,6 +599,51 @@ Test("P3 complete playable voyage: jump, buy, deliver, refuel and refit with exa
     Assert(pf.Credits>0);
 });
 
+Test("P20 station bounty: accept rejects double-accept, completion pays conserved credits and standing",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction { Id = 1, Name = "Test Hegemony", Code = "TH" });
+    var issuer=w.GetFirm(w.Stations[1].OwnerFirmId);
+    issuer.FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Bounty",startingCredits:4000);
+    Assert(p.DockedStationId==1,$"Expected docked at refinery, got {p.DockedStationId}");
+    Assert(PlayerActions.GetStationBounty(w,w.Stations[0])==null,"Non-faction station should offer no bounty");
+    var offer=PlayerActions.GetStationBounty(w,w.Stations[1]);
+    Assert(offer!=null && offer.RewardCredits==450 && offer.StandingBonus==8 && offer.IssuerFactionId==1 && offer.TargetSystemId==1,"Bounty offer mismatch");
+    var accept=PlayerActions.AcceptBounty(w);
+    Assert(accept.Ok,accept.Message);
+    Assert(p.ActiveBounty!=null && p.ActiveBounty.RewardCredits==450);
+    Assert(!PlayerActions.AcceptBounty(w).Ok,"Double-accept should be rejected");
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits;
+    long issuerBefore=issuer.Credits;
+    int standingBefore=p.GetStanding(1);
+    var done=PlayerActions.CompleteActiveBounty(w);
+    Assert(done.Ok,done.Message);
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore+450,"Player should gain 450 cr");
+    Assert(issuer.Credits==issuerBefore-450,"Issuer should lose 450 cr");
+    Assert(p.GetStanding(1)==standingBefore+8,"Standing should increase by 8");
+    Assert(p.BountiesCompleted==1 && p.ActiveBounty==null,"Bounty should be counted and cleared");
+    Assert(!PlayerActions.CompleteActiveBounty(w).Ok,"Completing with no active bounty should fail");
+    EconomyChecks.Reconcile(w);
+});
+
+Test("P20 station bounty: low issuer credits fall back to LaborPool conservatively",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    w.Factions.Add(new Faction { Id = 1, Name = "Test Hegemony", Code = "TH" });
+    var issuer=w.GetFirm(w.Stations[1].OwnerFirmId);
+    issuer.FactionId=1;
+    var p=PlayerActions.EnablePlayer(w,"Capt. Fallback",startingCredits:4000);
+    w.LaborPoolCredits += issuer.Credits - 100; issuer.Credits=100; // conserve total; completion must top up from LaborPool
+    Assert(PlayerActions.AcceptBounty(w).Ok);
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits;
+    long poolBefore=w.LaborPoolCredits;
+    Assert(PlayerActions.CompleteActiveBounty(w).Ok);
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore+450,"Player should still gain full 450 cr");
+    Assert(issuer.Credits==0,"Issuer should be drained to 0");
+    Assert(w.LaborPoolCredits==poolBefore-350,"LaborPool should cover the 350 cr shortfall");
+    Assert(p.BountiesCompleted==1 && p.ActiveBounty==null);
+    EconomyChecks.Reconcile(w);
+});
+
 Test("P3 player spots urgent refinery shortage, delivers Ore for bonus and production resumes",()=>{
     var w=Scenarios.MinimalCycle(42);
     PlayerActions.EnablePlayer(w,"Capt. Relief",startingCredits:3500);
