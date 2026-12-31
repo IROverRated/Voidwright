@@ -401,6 +401,7 @@ public static class CombatEngine
     // Continuity handoff: apply real destroyed convoy cargo & losses back to EconomyWorld!
     public static int ApplyOutcomeToEconomy(CombatWorld battle, EconomyWorld economy)
     {
+        if (battle.OutcomeAppliedToEconomy) return 0;
         int totalDestroyed = 0;
         foreach (var s in battle.Ships)
         {
@@ -533,6 +534,7 @@ public static class CombatEngine
             }
         }
         EconomyChecks.Reconcile(economy);
+        battle.OutcomeAppliedToEconomy = true;
         return totalDestroyed;
     }
 

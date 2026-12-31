@@ -3729,17 +3729,32 @@ Test("Phase 58 full end-to-end campaign playtest: trade, bounty, fit, combat, re
     Assert(spawnedEscort.Turrets.Any(t=>t.Def.Name=="Hammerhead Torpedo Pod"),"escort has siege_torpedo");
     Assert(spawnedEscort.Order==FleetOrder.Flank,"escort order is Flank");
     Assert(battle.Team0Formation==FleetFormation.Line,"Team0Formation is Line");
+    Assert(battle.Obstacles.Count==4,"StartEncounter spawns 4 asteroid obstacles");
     // 5. Run combat to a decisive player victory, then resolve into the campaign.
+    // ResolveEncounter alone must apply the economy handoff (no explicit ApplyOutcomeToEconomy).
     var outcome=CombatEngine.Run(battle,1800);
     Assert(outcome.IsOver && outcome.Team1Alive==0 && flagship.Alive,$"decisive player victory: {outcome.Scenario} t1Alive={outcome.Team1Alive} flagshipAlive={flagship.Alive}");
-    CombatEngine.ApplyOutcomeToEconomy(battle,econ);
+    spawnedEscort.BattleKills=1;
+    int xpBefore=p.CombatXp, salvageBefore=econ.TotalSalvageUnitsRecovered;
+    var escortBefore=p.Escorts.First(e=>e.Id==escortId);
+    int escortKillsBefore=escortBefore.Kills, escortBattlesBefore=escortBefore.BattlesSurvived;
     var (res,summary)=CampaignEngine.ResolveEncounter(camp);
     Assert(res=="Victory",$"ResolveEncounter victory: {res}: {summary}");
+    Assert(battle.OutcomeAppliedToEconomy,"ResolveEncounter applied outcome to economy");
+    Assert(p.CombatXp>xpBefore,"ResolveEncounter awarded Captain XP");
+    Assert(econ.TotalSalvageUnitsRecovered>salvageBefore,"ResolveEncounter awarded salvage");
     Assert(p.BountiesCompleted==1,"BountiesCompleted == 1");
     Assert(p.ActiveBounty==null,"ActiveBounty cleared");
     Assert(p.EnemiesDestroyed>0,"EnemiesDestroyed > 0");
     Assert(p.BattlesWon>=1,"BattlesWon >= 1");
+    var escortAfter=p.Escorts.First(e=>e.Id==escortId);
+    Assert(escortAfter.Kills>escortKillsBefore,"ResolveEncounter synced escort Kills");
+    Assert(escortAfter.BattlesSurvived>escortBattlesBefore,"ResolveEncounter synced escort BattlesSurvived");
     Assert(p.GetStanding(bountyFaction)>standingBefore,"faction standing increased");
+    // Idempotency: a second direct application must be a no-op returning 0.
+    int xpAfter=p.CombatXp, battlesAfter=p.BattlesWon, enemiesAfter=p.EnemiesDestroyed;
+    Assert(CombatEngine.ApplyOutcomeToEconomy(battle,econ)==0,"second ApplyOutcomeToEconomy returns 0");
+    Assert(p.CombatXp==xpAfter && p.BattlesWon==battlesAfter && p.EnemiesDestroyed==enemiesAfter,"second ApplyOutcomeToEconomy does not double-apply");
     EconomyChecks.Reconcile(econ);
     // 6. Dock, repair/restore, remove a hull mod, then save & reload.
     var home=econ.Stations.First(s=>s.SystemId==p.CurrentSystemId);

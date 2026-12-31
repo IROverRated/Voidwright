@@ -219,6 +219,8 @@ public static class CampaignEngine
             CombatEngine.SpawnShip(battle, $"Corsair-{i + 1}", 1, hull, 320, yOff, Math.PI, FleetOrder.Attack);
         }
 
+        CombatScenarios.SpawnAsteroidField(battle, 4);
+
         state.ActiveEncounter = battle;
         state.EncounterSystemId = p.CurrentSystemId;
         state.LastStatus = $"Combat encounter started: {reason} ({raiderCount} raiders).";
@@ -255,6 +257,7 @@ public static class CampaignEngine
 
         if (playerShip.Retreated || raidersLeft)
         {
+            CombatEngine.ApplyOutcomeToEconomy(battle, econ);
             state.EncountersFled++;
             state.LastStatus = "Disengaged from raiders with cargo intact.";
             p.AddLog(state.World.Tick, state.LastStatus);
@@ -262,7 +265,8 @@ public static class CampaignEngine
             return ("Retreat", state.LastStatus);
         }
 
-        // Victory! Award conserved bounty from LaborPool and clear any active blockade in this system!
+        // Victory! Apply XP/salvage/escort sync first, then award conserved bounty.
+        CombatEngine.ApplyOutcomeToEconomy(battle, econ);
         state.EncountersWon++;
         bool team1Lost = battle.Ships.Any(s => s.Team == 1 && !s.Alive && !s.Retreated);
         if (playerShip.Alive && !raidersLeft && team1Lost && econ.Player?.ActiveBounty is { } activeBounty && econ.Player.CurrentSystemId == activeBounty.TargetSystemId)
