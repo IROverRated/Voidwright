@@ -294,26 +294,72 @@ public sealed partial class IntelMenu : PanelContainer
             AddCard(card);
         }
 
-        AddSection("DIPLOMACY", Violet);
+        AddSection("DIPLOMACY MATRIX", Violet);
+        var factions = world.Factions.OrderBy(f => f.Id).ToList();
+        if (factions.Count < 2)
+        {
+            AddNote("Diplomacy matrix needs at least two factions.");
+        }
+        else
+        {
+            var grid = new GridContainer { Columns = 1 + factions.Count };
+            grid.AddThemeConstantOverride("h_separation", 4);
+            grid.AddThemeConstantOverride("v_separation", 4);
+            grid.AddChild(new Control { CustomMinimumSize = new Vector2(64, 22) });
+            foreach (var col in factions)
+            {
+                var h = MakeLabel(col.Code, FactionColor(col.Id, col.Code), 12);
+                h.HorizontalAlignment = HorizontalAlignment.Center;
+                h.CustomMinimumSize = new Vector2(84, 22);
+                h.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                grid.AddChild(h);
+            }
+            foreach (var rowFaction in factions)
+            {
+                var rh = MakeLabel(rowFaction.Code, FactionColor(rowFaction.Id, rowFaction.Code), 12);
+                rh.HorizontalAlignment = HorizontalAlignment.Center;
+                rh.CustomMinimumSize = new Vector2(64, 44);
+                rh.VerticalAlignment = VerticalAlignment.Center;
+                grid.AddChild(rh);
+                foreach (var colFaction in factions)
+                {
+                    if (rowFaction.Id == colFaction.Id)
+                    {
+                        var diag = new PanelContainer();
+                        diag.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(Muted.R, Muted.G, Muted.B, 0.08f), UiTheme.BorderSubtle, 1, 4, 6, 4));
+                        diag.CustomMinimumSize = new Vector2(84, 44);
+                        diag.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                        var d = MakeLabel("—", Muted, 14);
+                        d.HorizontalAlignment = HorizontalAlignment.Center;
+                        d.VerticalAlignment = VerticalAlignment.Center;
+                        d.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+                        diag.AddChild(d);
+                        grid.AddChild(diag);
+                        continue;
+                    }
+                    var rel = world.GetRelation(rowFaction.Id, colFaction.Id);
+                    (string status, Color statusColor) = rel.Embargo ? ("EMBARGO", Coral)
+                        : rel.Standing >= 25 ? ("ALLY", Emerald)
+                        : rel.Standing >= 5 ? ("TRADE", Cyan)
+                        : rel.Standing >= -20 ? ("NEUTRAL", Muted)
+                        : ("TENSE", Amber);
+                    var cell = new PanelContainer();
+                    cell.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(statusColor.R, statusColor.G, statusColor.B, 0.12f), statusColor, 1, 4, 6, 4));
+                    cell.CustomMinimumSize = new Vector2(84, 44);
+                    cell.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                    var lbl = MakeLabel($"{rel.Standing:+#;-#;0}\n{status} · {rel.TariffBps / 100.0:F1}%", statusColor, 11);
+                    lbl.HorizontalAlignment = HorizontalAlignment.Center;
+                    lbl.VerticalAlignment = VerticalAlignment.Center;
+                    lbl.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+                    cell.AddChild(lbl);
+                    grid.AddChild(cell);
+                }
+            }
+            _body.AddChild(grid);
+        }
         if (world.FactionRelations.Count == 0) AddNote("No faction relations recorded.");
         foreach (var r in world.FactionRelations.OrderBy(r => r.FactionAId).ThenBy(r => r.FactionBId))
-        {
-            var card = new VBoxContainer();
-            card.AddThemeConstantOverride("separation", 3);
-            var head = new HBoxContainer();
-            head.AddThemeConstantOverride("separation", 6);
-            head.AddChild(MakeLabel($"{FactionCode(world, r.FactionAId)} ↔ {FactionCode(world, r.FactionBId)}", Primary, 12));
-            if (r.Embargo)
-            {
-                var pill = MakeLabel("EMBARGO", Colors.White, 11);
-                pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Coral.R, Coral.G, Coral.B, 0.35f), Coral, 1, 8, 8, 2));
-                head.AddChild(pill);
-            }
-            card.AddChild(head);
-            Color standingColor = r.Standing >= 25 ? Emerald : r.Standing <= -25 ? Coral : Muted;
-            card.AddChild(MakeLabel($"Standing: {r.Standing:+#;-#;0}   ·   Tariff: {r.TariffBps / 100.0:F1}%   ·   Cross-faction deliveries: {r.DeliveriesCompleted}", standingColor, 12));
-            AddCard(card);
-        }
+            AddNote($"{FactionCode(world, r.FactionAId)} ↔ {FactionCode(world, r.FactionBId)}: standing {r.Standing:+#;-#;0} · tariff {r.TariffBps / 100.0:F1}% · {r.DeliveriesCompleted} cross-faction deliveries{(r.Embargo ? " · EMBARGO" : "")}");
     }
 
     // ---- Tab 2: Market & Trade ----
@@ -586,26 +632,56 @@ public sealed partial class IntelMenu : PanelContainer
 
     void BuildCorporations(EconomyWorld world)
     {
-        AddSection("CORPORATE NET-WORTH LEADERBOARD", Amber);
-        var board = EconomyReporting.ComputeFirmLeaderboard(world);
-        if (board.Count == 0) AddNote("No firms in this galaxy.");
+        AddSection("CORPORATE LEADERBOARD", Amber);
+        var ranked = world.Firms.Select(f =>
+        {
+            int stations = world.Stations.Count(st => st.OwnerFirmId == f.Id);
+            int haulers = world.Haulers.Count(h => h.OwnerFirmId == f.Id)
+                + world.HaulerPools.Where(p => p.OwnerFirmId == f.Id).Sum(p => p.Count);
+            int patrols = world.Patrols.Count(p => p.OwnerFirmId == f.Id);
+            long assets = f.Credits + stations * 1500L + haulers * 800L;
+            return (Firm: f, Stations: stations, Haulers: haulers, Patrols: patrols, Assets: assets);
+        }).OrderByDescending(r => r.Assets).ThenBy(r => r.Firm.Id).ToList();
+        if (ranked.Count == 0) AddNote("No firms in this galaxy.");
         int rank = 0;
-        foreach (var v in board)
+        foreach (var r in ranked)
         {
             rank++;
+            var firm = r.Firm;
             var card = new VBoxContainer();
             card.AddThemeConstantOverride("separation", 2);
             var head = new HBoxContainer();
             head.AddThemeConstantOverride("separation", 6);
-            head.AddChild(MakeLabel($"#{rank}  {v.Name}  [{v.Kind}]", Primary, 12));
-            if (v.Bankrupt)
+            Color rankColor = rank == 1 ? Gold : rank == 2 ? Cyan : Muted;
+            var rankPill = MakeLabel($"#{rank}", Colors.White, 11);
+            rankPill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(rankColor.R, rankColor.G, rankColor.B, 0.35f), rankColor, 1, 8, 8, 2));
+            rankPill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            head.AddChild(rankPill);
+            if (firm.FactionId > 0) AddFactionEmblem(head, firm.FactionId);
+            head.AddChild(MakeLabel(firm.Name, Primary, 12));
+            var factionPill = MakeLabel(firm.FactionId > 0 ? FactionCode(world, firm.FactionId) : "INDEPENDENT", Colors.White, 11);
+            Color factionPillColor = firm.FactionId > 0 ? FactionColor(firm.FactionId, FactionCode(world, firm.FactionId)) : Muted;
+            factionPill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(factionPillColor.R, factionPillColor.G, factionPillColor.B, 0.35f), factionPillColor, 1, 8, 8, 2));
+            factionPill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            head.AddChild(factionPill);
+            if (firm.Bankrupt)
             {
                 var pill = MakeLabel("BANKRUPT", Colors.White, 11);
                 pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Coral.R, Coral.G, Coral.B, 0.35f), Coral, 1, 8, 8, 2));
+                pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
                 head.AddChild(pill);
             }
+            var firstStation = world.Stations.FirstOrDefault(st => st.OwnerFirmId == firm.Id);
+            if (firstStation != null)
+            {
+                var hqBtn = new Button { Text = "[HQ Map]", CustomMinimumSize = new Vector2(64, 22), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                UiTheme.StyleAccentButton(hqBtn, Cyan);
+                int hqSystem = firstStation.SystemId;
+                hqBtn.Pressed += () => OnFocusSystem?.Invoke(hqSystem);
+                head.AddChild(hqBtn);
+            }
             card.AddChild(head);
-            card.AddChild(MakeLabel($"Stations: {v.StationCount}   ·   Credits: {v.Credits:N0} cr   ·   Net worth: {v.NetWorth:N0} cr", v.Bankrupt ? Coral : Muted, 12));
+            card.AddChild(MakeLabel($"Credits: {firm.Credits:N0} cr   ·   Stations: {r.Stations}   ·   Haulers: {r.Haulers}   ·   Patrols: {r.Patrols}   ·   Assets: {r.Assets:N0} cr", firm.Bankrupt ? Coral : Muted, 12));
             AddCard(card);
         }
 
