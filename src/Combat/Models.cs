@@ -72,7 +72,7 @@ public sealed class CombatShip
     public int Id { get; init; }
     public string Name { get; init; } = "";
     public int Team { get; init; } // 0 = Convoy/Player, 1 = Raiders
-    public HullDef Hull { get; init; } = null!;
+    public HullDef Hull { get; set; } = null!;
     public double X { get; set; }
     public double Y { get; set; }
     public double Vx { get; set; }
@@ -106,7 +106,7 @@ public sealed class CombatShip
     public int SystemActiveTicks { get; set; }
     public int SystemCooldownRemaining { get; set; }
     public bool IsSystemActive => SystemActiveTicks > 0;
-    public TurretState[] Turrets { get; init; } = [];
+    public TurretState[] Turrets { get; set; } = [];
 
     // Optional economy link for continuity handoff
     public int? LinkedHaulerId { get; init; }

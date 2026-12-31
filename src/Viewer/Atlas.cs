@@ -133,6 +133,7 @@ public partial class Atlas : Node2D
     IntelMenu? intelMenu;
     FleetMenu? fleetMenu;
     DockMenu? dockMenu;
+    SkirmishMenu? skirmishMenu;
     PauseMenu? pauseMenu;
     TitleScreen? titleScreen;
     bool _labMode;
@@ -253,7 +254,7 @@ public partial class Atlas : Node2D
         UiTheme.StyleAccentButton(dockBtn, mint);
         fightBtn = AddBtn(ui, "Engage Raiders", ToggleEncounter);
         UiTheme.StyleAccentButton(fightBtn, coral);
-        var capitalBtn = AddBtn(ui, "Capital Fleet Skirmish", StartCapitalFleetSkirmish);
+        var capitalBtn = AddBtn(ui, "Combat Skirmish...", OpenSkirmishMenu);
         UiTheme.StyleAccentButton(capitalBtn, amber);
 
         var ioRow = new HBoxContainer();
@@ -383,6 +384,10 @@ public partial class Atlas : Node2D
         dockMenu = new DockMenu();
         dockMenu.Layout(Size);
         AddChild(dockMenu);
+        skirmishMenu = new SkirmishMenu();
+        skirmishMenu.Layout(Size);
+        skirmishMenu.OnLaunch = StartSkirmish;
+        AddChild(skirmishMenu);
         commandBar = new PanelContainer { Visible = false };
         commandBar.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.PanelBg, UiTheme.BorderAccent, 1, 6, 10, 6));
         var cmdRow = new HBoxContainer();
@@ -424,7 +429,7 @@ public partial class Atlas : Node2D
         AddChild(pauseMenu);
         titleScreen = new TitleScreen { Visible = !isSmokeMode };
         titleScreen.OnPlayCampaign = () => { _labMode = false; _observatoryMode = false; StartNewGame(42, systems: 150, shape: "spiral"); };
-        titleScreen.OnCombatSkirmish = () => { _labMode = false; _observatoryMode = false; StartNewGame(42, systems: 150, shape: "spiral"); ToggleEncounter(); };
+        titleScreen.OnCombatSkirmish = () => { _labMode = false; _observatoryMode = false; if (campaign == null) StartNewGame(42, systems: 150, shape: "spiral"); OpenSkirmishMenu(); };
         titleScreen.OnEconomyObservatory = () => { _labMode = false; _observatoryMode = true; StartNewGame(42, systems: 150, shape: "spiral"); _observatoryMode = true; ZoomToGalaxy(); RefreshUi(); };
         titleScreen.OnGalaxyLab = () => { _labMode = true; _observatoryMode = false; ZoomToGalaxy(); RefreshUi(); };
         AddChild(titleScreen);
@@ -440,7 +445,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "system" or "pause")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "system" or "pause")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -518,6 +523,7 @@ public partial class Atlas : Node2D
                         if (campaign?.World.Economy.Player != null && campaign.World.Economy.Player.DockedStationId.HasValue)
                             PlayerActions.Undock(campaign.World.Economy);
                         ZoomToShip(); RefreshUi(); break;
+                    case "skirmish": if (skirmishMenu != null) { skirmishMenu.Layout(Size); skirmishMenu.Visible = true; } break;
                     case "pause": TogglePauseMenu(); RefreshUi(); break;
                 }
                 if (userArgs.Contains("--capture-pick"))
@@ -658,6 +664,7 @@ public partial class Atlas : Node2D
         intelMenu?.Layout(Size);
         fleetMenu?.Layout(Size);
         dockMenu?.Layout(Size);
+        skirmishMenu?.Layout(Size);
         pauseMenu?.Layout(Size);
         LayoutCommandBar();
         LayoutMapLayerBar();
@@ -947,6 +954,35 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
         _combatPaused = false;
+        RefreshUi();
+        QueueRedraw();
+    }
+
+    void OpenSkirmishMenu()
+    {
+        if (skirmishMenu == null) return;
+        skirmishMenu.Layout(Size);
+        skirmishMenu.Visible = true;
+    }
+
+    void StartSkirmish(string scenarioId, CombatMode mode, string playerHullId)
+    {
+        if (campaign == null) StartNewGame(42, systems: 150, shape: "spiral");
+        if (campaign == null) return;
+        if (InCombat) CampaignEngine.ResolveEncounter(campaign);
+        if (skirmishMenu != null) skirmishMenu.Visible = false;
+        if (titleScreen != null) titleScreen.Visible = false;
+        campaign.ActiveEncounter = CombatScenarios.CreateById(scenarioId, campaign.Seed ^ campaign.World.Tick, mode, playerHullId);
+        campaign.EncounterSystemId = campaign.World.Economy.Player?.CurrentSystemId;
+        combatWorld = campaign.ActiveEncounter;
+        combatZoom = 0.85f;
+        _targetCombatZoom = combatZoom;
+        combatFollowPlayer = true;
+        _combatPaused = false;
+        var pl = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+        combatCamPos = pl != null ? new Vector2((float)pl.X, (float)pl.Y) : new Vector2((float)combatWorld.Ships.Average(s => s.X), (float)combatWorld.Ships.Average(s => s.Y));
+        campaign.LastStatus = $"Skirmish started: {scenarioId} ({mode}, flagship {playerHullId}).";
+        ApplyTitleVisibility();
         RefreshUi();
         QueueRedraw();
     }

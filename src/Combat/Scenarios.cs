@@ -50,14 +50,14 @@ public static class CombatScenarios
     // Phase 7: combined-arms capital fleet battle for visual/functional
     // verification of carriers, Beam Lances, Railguns, missile salvos,
     // PD beams and flak airbursts in one engagement.
-    public static CombatWorld CapitalFleetBattle(int seed = 42)
+    public static CombatWorld CapitalFleetBattle(int seed = 42, CombatMode mode = CombatMode.Continuous)
     {
         var world = new CombatWorld
         {
             ScenarioName = "capital-fleet",
-            Mode = CombatMode.Continuous,
+            Mode = mode,
             Seed = seed,
-            BoundaryRadius = 1800,
+            BoundaryRadius = mode == CombatMode.Arena ? 1100 : 1800,
             RngState = (ulong)(uint)seed ^ 0x4341504954UL
         };
         // Friendly task force (flagship carrier is player-controlled).
@@ -74,6 +74,78 @@ public static class CombatScenarios
         CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 300, 230, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 300, -230, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 300, -320, Math.PI, FleetOrder.Attack);
+        return world;
+    }
+
+    public static CombatWorld DestroyerWolfpack(int seed = 42, CombatMode mode = CombatMode.Continuous)
+    {
+        var world = new CombatWorld
+        {
+            ScenarioName = "destroyer-wolfpack",
+            Mode = mode,
+            Seed = seed,
+            BoundaryRadius = mode == CombatMode.Arena ? 1100 : 2000,
+            RngState = (ulong)(uint)seed ^ 0x574F4C4650UL
+        };
+        // Friendly strike group: Lancer flagship + frigates + interceptors.
+        CombatEngine.SpawnShip(world, "VNS Lancer (Player)", team: 0, "destroyer_lancer", -360, 0, 0, FleetOrder.Attack, isPlayer: true);
+        CombatEngine.SpawnShip(world, "VNS Aegis-1", team: 0, "patrol_frigate", -320, -120, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "VNS Aegis-2", team: 0, "patrol_frigate", -320, 120, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -280, -220, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-2", team: 0, "interceptor", -280, 220, 0, FleetOrder.Attack);
+        // Hostile wolfpack: two Lancers, two raiders, two interceptors.
+        CombatEngine.SpawnShip(world, "Corsair Lancer-1", team: 1, "destroyer_lancer", 360, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Lancer-2", team: 1, "destroyer_lancer", 360, -130, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang-1", team: 1, "raider_corvette", 320, 120, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 320, -220, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 280, 220, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 280, -220, Math.PI, FleetOrder.Attack);
+        return world;
+    }
+
+    public static CombatWorld FrigateDuel(int seed = 42, CombatMode mode = CombatMode.Arena)
+    {
+        var world = new CombatWorld
+        {
+            ScenarioName = "frigate-duel",
+            Mode = mode,
+            Seed = seed,
+            BoundaryRadius = 1100,
+            RngState = (ulong)(uint)seed ^ 0x4652494745UL
+        };
+        CombatEngine.SpawnShip(world, "VNS Aegis (Player)", team: 0, "patrol_frigate", -300, 0, 0, FleetOrder.Attack, isPlayer: true);
+        CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -260, -110, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang", team: 1, "raider_corvette", 300, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 260, 110, Math.PI, FleetOrder.Attack);
+        return world;
+    }
+
+    public static CombatWorld CreateById(string scenarioId, int seed, CombatMode mode, string? playerHullOverride = null)
+    {
+        CombatWorld world = scenarioId switch
+        {
+            "convoy_ambush" => ConvoyAmbush(seed, mode),
+            "capital_fleet" => CapitalFleetBattle(seed, mode),
+            "destroyer_wolfpack" => DestroyerWolfpack(seed, mode),
+            "frigate_duel" => FrigateDuel(seed, mode),
+            _ => throw new ArgumentException($"Unknown skirmish scenario '{scenarioId}'.")
+        };
+        if (!string.IsNullOrEmpty(playerHullOverride))
+        {
+            HullDef hull;
+            try { hull = HullCatalog.Get(playerHullOverride); }
+            catch (ArgumentException) { return world; }
+            var player = world.Ships.FirstOrDefault(s => s.IsPlayerControlled);
+            if (player != null)
+            {
+                player.Hull = hull;
+                player.FrontShield = hull.MaxShield * 0.5;
+                player.RearShield = hull.MaxShield * 0.5;
+                player.Armor = hull.MaxArmor;
+                player.HullHp = hull.MaxHull;
+                player.Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, AimAngle = player.Angle + hp.NeutralAngle }).ToArray();
+            }
+        }
         return world;
     }
 

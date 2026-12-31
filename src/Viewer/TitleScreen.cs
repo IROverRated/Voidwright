@@ -126,7 +126,7 @@ public sealed partial class TitleScreen : Control
         root.AddChild(playBtn);
 
         var skirmishBtn = MakeButton("Combat Skirmish");
-        skirmishBtn.Pressed += () => { Visible = false; OnCombatSkirmish?.Invoke(); };
+        skirmishBtn.Pressed += () => OnCombatSkirmish?.Invoke();
         root.AddChild(skirmishBtn);
 
         var obsBtn = MakeButton("Economy Observatory");

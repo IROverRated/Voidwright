@@ -1015,6 +1015,35 @@ Test("Phase 7 CapitalFleetBattle(42) is deterministic with identical OutcomeHash
     Assert(o1.OutcomeHash==o2.OutcomeHash,$"CapitalFleetBattle replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
 });
 
+Test("Phase 13 DestroyerWolfpack(42) is deterministic with identical OutcomeHash",()=>{
+    var w=CombatScenarios.DestroyerWolfpack(42);
+    Assert(w.Ships.Count==11,$"DestroyerWolfpack should field 11 ships, got {w.Ships.Count}");
+    Assert(w.Ships.Count(s=>s.Team==0)==5 && w.Ships.Count(s=>s.Team==1)==6,"DestroyerWolfpack should be 5v6");
+    Assert(w.Ships.Any(s=>s.Hull.Id=="destroyer_lancer" && s.IsPlayerControlled),"DestroyerWolfpack flagship should be player-controlled Lancer");
+    var o1=CombatEngine.Run(CombatScenarios.DestroyerWolfpack(42),600);
+    var o2=CombatEngine.Run(CombatScenarios.DestroyerWolfpack(42),600);
+    Assert(o1.OutcomeHash==o2.OutcomeHash,$"DestroyerWolfpack replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
+});
+
+Test("Phase 13 FrigateDuel(42) is deterministic with identical OutcomeHash",()=>{
+    var w=CombatScenarios.FrigateDuel(42);
+    Assert(w.Mode==CombatMode.Arena && w.BoundaryRadius==1100,"FrigateDuel should be a bounded arena of radius 1100");
+    Assert(w.Ships.Count==4 && w.Ships.Count(s=>s.Team==0)==2 && w.Ships.Count(s=>s.Team==1)==2,"FrigateDuel should be 2v2");
+    var o1=CombatEngine.Run(CombatScenarios.FrigateDuel(42),600);
+    var o2=CombatEngine.Run(CombatScenarios.FrigateDuel(42),600);
+    Assert(o1.OutcomeHash==o2.OutcomeHash,$"FrigateDuel replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
+});
+
+Test("Phase 13 CreateById capital_fleet overrides player flagship hull",()=>{
+    var w=CombatScenarios.CreateById("capital_fleet", 42, CombatMode.Arena, "destroyer_lancer");
+    Assert(w.Mode==CombatMode.Arena,"CreateById should honour CombatMode.Arena");
+    var pl=w.Ships.FirstOrDefault(s=>s.IsPlayerControlled);
+    Assert(pl!=null,"CreateById capital_fleet should have a player-controlled ship");
+    Assert(pl!.Hull.Id=="destroyer_lancer","Player flagship hull should be overridden to destroyer_lancer");
+    Assert(pl.Turrets.Length==4,$"destroyer_lancer flagship should have 4 turrets, got {pl.Turrets.Length}");
+    Assert(pl.HullHp==HullCatalog.LancerDestroyer.MaxHull && pl.Armor==HullCatalog.LancerDestroyer.MaxArmor && pl.FrontShield+pl.RearShield==HullCatalog.LancerDestroyer.MaxShield,"Overridden flagship should use Lancer shields/armor/hull");
+});
+
 Test("Phase 2 PointDefense intercept spawns PD beam and pd_intercept impact",()=>{
     var w=new CombatWorld{ ScenarioName="pd-beam", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     CombatEngine.SpawnShip(w,"PD",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
