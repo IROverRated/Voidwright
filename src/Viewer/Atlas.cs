@@ -76,6 +76,9 @@ public partial class Atlas : Node2D
     PopupMenu? poiMenu;
     Label? poiInfoLabel;
     Button? poiActionButton;
+    Button? poiBookmarkButton;
+    OptionButton? bookmarksOpt;
+    string _lastBookmarkSignature = "";
     string poiActionKind = "";
     int poiActionStationId = -1;
     int poiActionTargetSys = -1;
@@ -98,7 +101,8 @@ public partial class Atlas : Node2D
     // Visual Slice 42: diegetic milestone toasts. Pure _Draw, zero Controls.
     EconomyWorld? _toastEconomy; // identity guard: reset baseline on world change
     int _lastMilestoneEventCount;
-    float _toastTimer; // 3.2s milestone toast lifetime
+    float _toastTimer; // remaining toast lifetime (3.2s milestone / 2.6s save-load)
+    float _toastDuration = 3.2f; // full lifetime of the current toast, for fade math
     string _toastTitle = "";
     string _toastDetail = "";
     Color _toastAccent = new("ffd166");
@@ -276,6 +280,16 @@ public partial class Atlas : Node2D
         ioRow.AddChild(bSave);
         ioRow.AddChild(bLoad);
 
+        // Phase 54: bookmarks quick-jump dropdown (hidden until >=1 bookmark).
+        bookmarksOpt = new OptionButton
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new(0, 24),
+            Visible = false
+        };
+        bookmarksOpt.ItemSelected += idx => OnBookmarksSelected(idx);
+        ui.AddChild(bookmarksOpt);
+
         AddBtn(ui, "New Universe...", OpenNewUniverseModal);
 
         var capCard = UiTheme.AddCard(ui, "CAPTAIN & SHIP", cyan);
@@ -376,6 +390,15 @@ public partial class Atlas : Node2D
         poiActionButton = new Button { Text = "Set Destination", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22), Visible = false };
         poiActionButton.Pressed += OnPoiActionPressed;
         poiCard.AddChild(poiActionButton);
+        // Phase 54: bookmark toggle for the inspected system, no IntelMenu needed.
+        poiBookmarkButton = new Button { Text = "★ Bookmark", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 22), Visible = false };
+        poiBookmarkButton.Pressed += () =>
+        {
+            if (campaign?.World.Economy.Player == null || inspectedSystemId < 0) return;
+            PlayerActions.ToggleBookmark(campaign.World.Economy, inspectedSystemId);
+            RefreshUi();
+        };
+        poiCard.AddChild(poiBookmarkButton);
 
         var chronCard = UiTheme.AddCard(rui, "GALACTIC CHRONICLE", dim);
         chronCard.AddChild(chronicleLabel);
@@ -1108,12 +1131,25 @@ public partial class Atlas : Node2D
         QueueRedraw();
     }
 
+    // Phase 54: diegetic save/reload confirmation reusing the milestone toast.
+    void ShowSaveToast(string title, string detail, Color accent)
+    {
+        _toastTitle = title;
+        _toastDetail = detail;
+        _toastAccent = accent;
+        _toastDuration = 2.6f;
+        _toastTimer = 2.6f;
+        QueueRedraw();
+    }
+
     void SaveCampaign()
     {
         if (campaign == null || InCombat) { pauseMenu?.SetStatus("No campaign to save."); return; }
         CampaignEngine.Save(campaign, SavePath);
         campaign.LastStatus = $"Saved campaign (Year {campaign.World.CurrentYear}, tick {campaign.World.Tick}).";
         pauseMenu?.SetStatus(campaign.LastStatus);
+        long credits = PlayerActions.GetPlayerFirm(campaign.World.Economy).Credits;
+        ShowSaveToast("CAMPAIGN SAVED", $"Year {campaign.World.CurrentYear} · Tick {campaign.World.Tick} · {credits:N0} cr", emerald);
         RefreshUi();
     }
 
@@ -1125,8 +1161,45 @@ public partial class Atlas : Node2D
         PlaceShipAtCurrentSystem();
         campaign.LastStatus = $"Reloaded campaign (Year {campaign.World.CurrentYear}, tick {campaign.World.Tick}).";
         pauseMenu?.SetStatus(campaign.LastStatus);
+        // Prime the milestone baseline so PollMilestoneToasts does not clear
+        // the CAMPAIGN LOADED toast on the next frame (new EconomyWorld).
+        _toastEconomy = campaign.World.Economy;
+        _lastMilestoneEventCount = campaign.World.Economy.Events.Count;
+        ShowSaveToast("CAMPAIGN LOADED", $"Restored Year {campaign.World.CurrentYear} · Tick {campaign.World.Tick}", cyan);
         RefreshUi();
         QueueRedraw();
+    }
+
+    // Phase 54: rebuild the left-sidebar bookmarks dropdown from
+    // Player.BookmarkedSystems. Hidden when empty; header item 0 is
+    // non-selectable in effect (handler ignores idx <= 0).
+    void RefreshBookmarksOpt(EconomyWorld econ)
+    {
+        if (bookmarksOpt == null) return;
+        var ids = econ.Player?.BookmarkedSystems.OrderBy(id => id).ToArray() ?? [];
+        string signature = string.Join(",", ids);
+        bookmarksOpt.Visible = ids.Length > 0;
+        if (ids.Length == 0 || signature == _lastBookmarkSignature) return;
+        _lastBookmarkSignature = signature;
+        bookmarksOpt.Clear();
+        bookmarksOpt.AddItem($"★ Bookmarks ({ids.Length})");
+        foreach (int id in ids)
+        {
+            if (id < 0 || id >= econ.Map.Systems.Length) continue;
+            int idx = bookmarksOpt.ItemCount;
+            bookmarksOpt.AddItem($"★ {SystemDisplayName(econ, id)}");
+            bookmarksOpt.SetItemMetadata(idx, id);
+        }
+        bookmarksOpt.Selected = 0;
+    }
+
+    void OnBookmarksSelected(long idxLong)
+    {
+        int idx = (int)idxLong;
+        if (idx <= 0 || bookmarksOpt == null) return;
+        int sysId = (int)bookmarksOpt.GetItemMetadata(idx);
+        FocusSystemOnMap(sysId); // glides camera + inspects in right sidebar
+        bookmarksOpt.Selected = 0; // reset to header for next jump
     }
 
     Vector2 LocalStationPos(EconomyWorld w, Station st)
@@ -2201,6 +2274,17 @@ public partial class Atlas : Node2D
 
         chronicleLabel.Text = string.Join("\n", w.History.TakeLast(5).Reverse().Select(h => $"[{h.Year}] {h.Summary}"));
 
+        // Phase 54: bookmarks dropdown + POI bookmark toggle for the
+        // inspected system (any layer, including the player's own system).
+        RefreshBookmarksOpt(econ);
+        if (poiBookmarkButton != null)
+        {
+            bool hasInspected = !InCombat && inspectedSystemId >= 0 && inspectedSystemId < econ.Map.Systems.Length;
+            poiBookmarkButton.Visible = hasInspected;
+            if (hasInspected)
+                poiBookmarkButton.Text = p.BookmarkedSystems.Contains(inspectedSystemId) ? "★ Bookmarked" : "★ Bookmark";
+        }
+
         // Phase 19: inspected non-current system on the galactic map gets
         // a Plot Autopilot action in the POINT OF INTEREST card.
         if (!InCombat && !InSystemLayer && inspectedSystemId >= 0 && inspectedSystemId < econ.Map.Systems.Length && inspectedSystemId != p.CurrentSystemId)
@@ -2375,6 +2459,7 @@ public partial class Atlas : Node2D
                 "diplomacy_embargo" => coral,
                 _ => amber, // galaxy_event
             };
+            _toastDuration = 3.2f;
             _toastTimer = 3.2f;
         }
         _lastMilestoneEventCount = econ.Events.Count;
@@ -2421,7 +2506,7 @@ public partial class Atlas : Node2D
     void DrawMilestoneToast()
     {
         if (_toastTimer <= 0f || _toastTitle.Length == 0) return;
-        float elapsed = 3.2f - _toastTimer;
+        float elapsed = _toastDuration - _toastTimer;
         float alpha = Math.Clamp(elapsed / 0.25f, 0f, 1f); // fade-in, first 0.25s
         if (_toastTimer < 0.6f) alpha *= Math.Clamp(_toastTimer / 0.6f, 0f, 1f); // fade-out, last 0.6s
         if (alpha <= 0f) return;
