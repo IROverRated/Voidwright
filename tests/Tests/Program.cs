@@ -2623,6 +2623,36 @@ Test("Slice 16 BuyEscortShip consumes physical inputs, transfers credits, reject
     Assert(!PlayerActions.BuyEscortShip(w3,"").Ok,"empty hull rejected");
     EconomyChecks.Reconcile(w3);
 });
+Test("Phase 24 SellEscortShip pays conserved hull-scaled resale, removes escort, rejects undocked/unknown",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Seller",startingCredits:4000);
+    var st=w.Stations[1];
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", HullFraction=1.0 });
+    p.Escorts.Add(new PlayerEscortShip{ Id=2, Name="Dart-1", HullId="interceptor", HullFraction=0.5 });
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits, ownerBefore=w.GetFirm(st.OwnerFirmId).Credits;
+    var ok=PlayerActions.SellEscortShip(w,1);
+    Assert(ok.Ok,ok.Message);
+    Assert(p.Escorts.Count==1 && p.Escorts[0].Id==2,"full-hull escort removed");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore+300 && w.GetFirm(st.OwnerFirmId).Credits==ownerBefore-300,"300 cr conserved transfer at 100% hull");
+    Assert(w.Events.Any(e=>e.Kind=="player_sold_escort"),"player_sold_escort event logged");
+    EconomyChecks.Reconcile(w);
+    // Hull-scaled: 50% hull -> 150 cr (300*0.5)
+    long playerBefore2=PlayerActions.GetPlayerFirm(w).Credits;
+    var ok2=PlayerActions.SellEscortShip(w,2);
+    Assert(ok2.Ok && ok2.Message.Contains("150"),"50% hull resale is 150 cr: "+ok2.Message);
+    Assert(p.Escorts.Count==0,"damaged escort removed");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore2+150,"150 cr paid for 50% hull");
+    EconomyChecks.Reconcile(w);
+    // Unknown id rejected
+    Assert(!PlayerActions.SellEscortShip(w,99).Ok,"unknown escort rejected");
+    // Undocked rejected
+    var w2=Scenarios.MinimalCycle(42); var p2=PlayerActions.EnablePlayer(w2,"Capt. Undocked",startingCredits:4000);
+    p2.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", HullFraction=1.0 });
+    PlayerActions.Undock(w2);
+    Assert(!PlayerActions.SellEscortShip(w2,1).Ok,"undocked rejected");
+    Assert(p2.Escorts.Count==1,"escort kept while undocked");
+    EconomyChecks.Reconcile(w2);
+});
 Test("Slice 16 SpawnPlayerEscorts and ApplyOutcomeToEconomy sync hull/CR and losses",()=>{
     var w=Scenarios.MinimalCycle(42);
     var p=PlayerActions.EnablePlayer(w,"Capt. Fleet",startingCredits:4000);

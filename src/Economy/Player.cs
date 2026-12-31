@@ -513,6 +513,43 @@ public static class PlayerActions
         return (true, $"Bought escort {escort.Name} ({hullId}) for 600 cr.");
     }
 
+    public static long EscortResaleValue(PlayerEscortShip escort) =>
+        Math.Max(150, (long)Math.Round(300.0 * Math.Clamp(escort.HullFraction, 0.25, 1.0)));
+
+    public static (bool Ok, string Message) SellEscortShip(EconomyWorld world, int escortId)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to decommission an escort.");
+        var escort = p.Escorts.FirstOrDefault(e => e.Id == escortId);
+        if (escort == null) return (false, $"Escort {escortId} not found.");
+        var st = world.GetStation(p.DockedStationId.Value);
+        long refund = EscortResaleValue(escort);
+        long paid = 0;
+        if (st.OwnerFirmId == p.FirmId)
+        {
+            paid = refund;
+        }
+        else
+        {
+            long ownerCredits = st.OwnerFirmId >= 0 && st.OwnerFirmId < world.Firms.Count ? world.GetFirm(st.OwnerFirmId).Credits : 0;
+            long fromOwner = Math.Min(refund, Math.Max(0, ownerCredits));
+            if (fromOwner > 0 && Simulator.TryTransfer(world, st.OwnerFirmId, p.FirmId, fromOwner, "escort_resale"))
+                paid += fromOwner;
+            long shortfall = refund - paid;
+            if (shortfall > 0)
+            {
+                long fromPool = Math.Min(shortfall, Math.Max(0, world.LaborPoolCredits));
+                if (fromPool > 0 && Simulator.TryTransfer(world, EconomyWorld.LaborPoolAccountId, p.FirmId, fromPool, "escort_resale"))
+                    paid += fromPool;
+            }
+        }
+        p.Escorts.Remove(escort);
+        world.Events.Add(new SimEvent(world.Tick, "player_sold_escort", $"{p.ShipName} decommissioned escort {escort.Name} ({escort.HullId}) at {st.Name} for {paid:N0} cr."));
+        p.AddLog(world.Tick, $"Decommissioned escort {escort.Name} at {st.Name} (+{paid:N0} cr).");
+        return (true, $"Decommissioned {escort.Name} for {paid:N0} cr.");
+    }
+
     /// <summary>Transfers command flag to an escort: swaps ship name, hull
     /// identity, combat readiness and fitted weapons with the flagship.
     /// Economy has no Combat reference, so the caller (Viewer) resolves the

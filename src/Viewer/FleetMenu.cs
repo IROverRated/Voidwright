@@ -415,6 +415,25 @@ public sealed partial class FleetMenu : PanelContainer
         profile.AddChild(MakeLabel(legend, Muted, 11));
         AddCard(profile);
 
+        if (p.Escorts.Count > 0)
+        {
+            var doctrineStrip = new HBoxContainer();
+            doctrineStrip.AddThemeConstantOverride("separation", 6);
+            doctrineStrip.AddChild(MakeLabel("Set All Escorts:", Cyan, 12));
+            foreach (var order in new[] { "Escort", "Attack", "Flank", "Intercept" })
+            {
+                var btn = new Button { Text = order, CustomMinimumSize = new Vector2(84, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                string capturedOrder = order;
+                btn.Pressed += () =>
+                {
+                    foreach (var e in p.Escorts) e.DefaultOrder = capturedOrder;
+                    SetStatus($"Set all {p.Escorts.Count} escorts to {capturedOrder}.", true);
+                    Rebuild();
+                };
+                doctrineStrip.AddChild(btn);
+            }
+            AddCard(doctrineStrip);
+        }
         AddSection("FLEET ROSTER", Emerald);
         BuildRosterCard(world, 0, true, FlagshipHull(p), p.ShipName, p.CombatReadiness, p.CombatReadiness, null);
         foreach (var escort in p.Escorts)

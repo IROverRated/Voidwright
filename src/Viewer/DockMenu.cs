@@ -971,6 +971,37 @@ public sealed partial class DockMenu : PanelContainer
 
     void BuildShipyard(EconomyWorld world, Station station)
     {
+        var p = world.Player!;
+        if (p.Escorts.Count > 0)
+        {
+            AddSection("COMMISSIONED ESCORTS (SELL / DECOMMISSION)", Coral);
+            foreach (var escort in p.Escorts.ToList())
+            {
+                HullDef hull;
+                try { hull = HullCatalog.Get(escort.HullId); } catch { hull = HullCatalog.PatrolFrigate; }
+                long resale = PlayerActions.EscortResaleValue(escort);
+                var card = new HBoxContainer();
+                card.AddThemeConstantOverride("separation", 10);
+                AddSpritePreview(card, SpriteBank.HullSpriteName(hull.Id), 40);
+                var center = new VBoxContainer();
+                center.AddThemeConstantOverride("separation", 2);
+                center.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                var head = new HBoxContainer();
+                head.AddThemeConstantOverride("separation", 6);
+                head.AddChild(MakeLabel(escort.Name, Primary, 13));
+                head.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
+                center.AddChild(head);
+                center.AddChild(MakeLabel($"Hull {escort.HullFraction * 100:0}%  ·  CR {escort.CombatReadiness * 100:0}%  ·  Order: {escort.DefaultOrder}", Muted, 12));
+                center.AddChild(MakeLabel($"+{resale:N0} cr", Emerald, 12));
+                card.AddChild(center);
+                var sell = new Button { Text = $"[Decommission (+{resale:N0} cr)]", CustomMinimumSize = new Vector2(190, 32), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                UiTheme.StyleAccentButton(sell, Coral);
+                int escortId = escort.Id;
+                sell.Pressed += () => { var (ok, msg) = PlayerActions.SellEscortShip(world, escortId); SetStatus(msg, ok); Refresh(world); };
+                card.AddChild(sell);
+                AddCard(card);
+            }
+        }
         AddSection("ESCORT HULLS", Cyan);
         foreach (var hullId in EscortHulls)
         {
