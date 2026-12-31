@@ -976,6 +976,45 @@ Test("Phase 2 BeamLance spawns ActiveBeam and deals deterministic damage",()=>{
     Assert(w.TotalDamageDealt>0,"BeamLance damage counted");
 });
 
+Test("Phase 7 FlakCannon airburst intercepts nearby hostile missiles and records flak_burst",()=>{
+    var w=new CombatWorld{ ScenarioName="flak", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"Shooter",0,"interceptor",0,0,0,FleetOrder.Hold);
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",120,0,Math.PI,FleetOrder.Hold);
+    target.ShieldsUp=false; target.HardFlux=100;
+    double hullBefore=target.HullHp;
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=110, Y=0, Vx=-100, Vy=0, Damage=36, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30, Archetype=WeaponArchetype.MissileSalvo, SplashRadius=24, BaseSpeed=300 });
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=0, SourceShipId=1, Kind="pd", X=100, Y=0, Vx=100, Vy=0, Damage=14, DamageType=DamageType.Fragmentation, Radius=2.8, RemainingTicks=30, Archetype=WeaponArchetype.FlakCannon, SplashRadius=36 });
+    CombatEngine.Step(w);
+    Assert(w.Impacts.Any(i=>i.Kind=="flak_burst" && i.DamageType==DamageType.Fragmentation && i.Radius>=32),"Flak airburst should record a flak_burst impact");
+    Assert(w.MissilesIntercepted>=1,"Flak airburst should intercept the nearby hostile missile");
+    Assert(target.HullHp<hullBefore || target.Armor<110,"Flak airburst should damage opposing ship within splash radius");
+});
+
+Test("Phase 7 ActiveBeam tracks moving source ship turret position",()=>{
+    var w=new CombatWorld{ ScenarioName="beam-track", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var shooter=CombatEngine.SpawnShip(w,"Lancer",0,"raider_corvette",0,0,0,FleetOrder.Hold);
+    CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",200,0,Math.PI,FleetOrder.Hold);
+    CombatEngine.Step(w);
+    var beam=w.Beams.FirstOrDefault(b=>b.Archetype==WeaponArchetype.BeamLance);
+    Assert(beam!=null,"BeamLance should spawn an ActiveBeam");
+    double startX0=beam!.StartX, startY0=beam.StartY;
+    shooter.X+=50; shooter.Y+=30;
+    CombatEngine.Step(w);
+    var tracked=w.Beams.FirstOrDefault(b=>b.Archetype==WeaponArchetype.BeamLance);
+    Assert(tracked!=null,"Beam should persist after source ship moves");
+    Assert(Math.Abs(tracked.StartX-(startX0+50))<3.0 && Math.Abs(tracked.StartY-(startY0+30))<3.0,$"Beam start should track turret (was {startX0},{startY0} now {tracked.StartX},{tracked.StartY})");
+});
+
+Test("Phase 7 CapitalFleetBattle(42) is deterministic with identical OutcomeHash",()=>{
+    var w=CombatScenarios.CapitalFleetBattle(42);
+    Assert(w.Ships.Count==12,$"CapitalFleetBattle should field 12 ships, got {w.Ships.Count}");
+    Assert(w.Ships.Count(s=>s.Team==0)==6 && w.Ships.Count(s=>s.Team==1)==6,"CapitalFleetBattle should be 6v6");
+    Assert(w.Ships.Any(s=>s.Hull.Id=="carrier_bastion" && s.IsPlayerControlled),"BastionCarrier flagship should be player-controlled");
+    var o1=CombatEngine.Run(CombatScenarios.CapitalFleetBattle(42),600);
+    var o2=CombatEngine.Run(CombatScenarios.CapitalFleetBattle(42),600);
+    Assert(o1.OutcomeHash==o2.OutcomeHash,$"CapitalFleetBattle replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
+});
+
 Test("Phase 2 PointDefense intercept spawns PD beam and pd_intercept impact",()=>{
     var w=new CombatWorld{ ScenarioName="pd-beam", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     CombatEngine.SpawnShip(w,"PD",0,"patrol_frigate",0,0,0,FleetOrder.Hold);

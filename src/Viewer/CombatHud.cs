@@ -33,6 +33,15 @@ public partial class Atlas
         DrawRect(thumb, HudBorder, filled: false, width: 1f);
         if (SpriteBank.Get(SpriteBank.HullSpriteName(player.Hull.Id)) is Texture2D tex)
             SpriteBank.DrawCentered(this, tex, thumb.GetCenter(), 0f, 36f);
+        // Phase 7: front/rear shield hemisphere arcs wrapping the thumbnail.
+        if (player.Hull.MaxShield > 0)
+        {
+            double halfMax = player.Hull.MaxShield * 0.5;
+            float frontFrac = (float)Math.Clamp(player.FrontShield / halfMax, 0.0, 1.0);
+            float rearFrac = (float)Math.Clamp(player.RearShield / halfMax, 0.0, 1.0);
+            DrawArc(thumb.GetCenter(), 22f, -MathF.PI, 0f, 16, new Color(cyan, 0.25f + 0.75f * frontFrac), 1.5f + 2f * frontFrac, true);
+            DrawArc(thumb.GetCenter(), 22f, 0f, MathF.PI, 16, new Color(violet, 0.25f + 0.75f * rearFrac), 1.5f + 2f * rearFrac, true);
+        }
         DrawString(font, origin + new Vector2(52f, 22f), player.Name, fontSize: 13, modulate: pale);
         DrawString(font, origin + new Vector2(52f, 38f), player.Hull.DisplayName, fontSize: 10, modulate: dim);
         // Visual Slice 31: speed gauge in the header/status area.
@@ -83,6 +92,31 @@ public partial class Atlas
         }
         else
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
+    }
+
+    // Phase 7: pulsing incoming-missile warning pill below the battle header.
+    void DrawIncomingMissileWarning(CombatWorld w)
+    {
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        bool threatened = false;
+        foreach (var pr in w.Projectiles)
+        {
+            if (!pr.Active || pr.Team == player.Team || pr.Kind != "missile") continue;
+            double dx = pr.X - player.X, dy = pr.Y - player.Y;
+            if (dx * dx + dy * dy <= 280.0 * 280.0) { threatened = true; break; }
+        }
+        if (!threatened) return;
+        const string text = "⚠ INCOMING MISSILE";
+        var font = ThemeDB.FallbackFont;
+        float pulse = 0.6f + 0.4f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f);
+        float panelW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 13).X + 28f;
+        float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
+        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 68f), new Vector2(panelW, 22f));
+        Color accent = new Color(1f, 0.55f, 0.25f);
+        DrawRect(rect, new Color(accent, 0.25f * pulse));
+        DrawRect(rect, new Color(accent, pulse), filled: false, width: 1.5f);
+        DrawString(font, rect.Position + new Vector2(14f, 15f), text, fontSize: 13, modulate: new Color(accent, pulse));
     }
 
     // Visual Slice 37: sleek translucent top-left kill feed. Pure _Draw only.

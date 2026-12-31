@@ -29,6 +29,7 @@ public partial class Atlas
     readonly List<KillFeedEntry> fxKillFeed = new(MaxKillFeed);
     struct KillFeedEntry { public string Name; public int Team; public float Age; }
     readonly Dictionary<int, ShipFxState> fxShips = new();
+    readonly Dictionary<int, List<Vector2>> fxMissileTrails = new(); // Phase 7: capped curved missile smoke ribbons (world coords, max 12 pts)
 
     struct ExplosionFx { public double X, Y, Age, Life, Radius; }
     struct SparkFx { public double X, Y, Vx, Vy, Age, Life; public Color Color; }
@@ -59,7 +60,7 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear();
         shakeIntensity = 0f; shakeOffset = Vector2.Zero;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
@@ -258,6 +259,22 @@ public partial class Atlas
                 else { st.Trail[st.TrailHead] = new Vector2((float)s.X, (float)s.Y); st.TrailHead = (st.TrailHead + 1) % TrailPoints; }
             }
             else if (st.TrailCount > 0) { st.TrailHead = (st.TrailHead + 1) % TrailPoints; st.TrailCount--; }
+        }
+        // Phase 7: curved missile smoke ribbons, updated once per frame.
+        {
+            var liveIds = new HashSet<int>();
+            foreach (var pr in w.Projectiles) if (pr.Kind == "missile" && pr.Active) liveIds.Add(pr.Id);
+            foreach (var id in fxMissileTrails.Keys.Where(id => !liveIds.Contains(id)).ToList()) fxMissileTrails.Remove(id);
+            foreach (var pr in w.Projectiles)
+            {
+                if (pr.Kind != "missile" || !pr.Active) continue;
+                if (!fxMissileTrails.TryGetValue(pr.Id, out var trail))
+                {
+                    trail = new List<Vector2>(); fxMissileTrails[pr.Id] = trail; // empty: no uninitialized (0,0) entries
+                }
+                trail.Add(new Vector2((float)pr.X, (float)pr.Y));
+                if (trail.Count > 12) trail.RemoveAt(0); // drop oldest
+            }
         }
         for (int i = fxExplosions.Count - 1; i >= 0; i--) { var e = fxExplosions[i]; e.Age += dt; if (e.Age >= e.Life) fxExplosions.RemoveAt(i); else fxExplosions[i] = e; }
         for (int i = fxSparks.Count - 1; i >= 0; i--) { var p = fxSparks[i]; p.Age += dt; if (p.Age >= p.Life) { fxSparks.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.92; p.Vy *= 0.92; fxSparks[i] = p; }
@@ -601,6 +618,21 @@ public partial class Atlas
                     DrawCircle(p, rr * 0.7f, new Color(0.5f, 0.45f, 0.4f, 0.25f * fade));
                     break;
                 }
+                case "flak_burst":
+                {
+                    float rr = Math.Max(4f, (float)imp.Radius * combatZoom * (1.15f - 0.15f * fade));
+                    DrawCircle(p, rr * 0.7f, new Color(0.12f, 0.12f, 0.14f, 0.35f * fade)); // dark smoky concussion puff
+                    DrawArc(p, rr, 0, MathF.Tau, 28, new Color(1f, 0.85f, 0.45f, 0.9f * fade), 2.6f, true); // amber-white fragmentation ring
+                    DrawArc(p, rr * 0.55f, 0, MathF.Tau, 20, new Color(1f, 0.95f, 0.8f, 0.85f * fade), 1.6f, true);
+                    for (int k = 0; k < 7; k++) // sharp radial shrapnel streaks
+                    {
+                        double a = imp.Angle + k * Math.Tau / 7.0 + 0.2;
+                        var dir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        DrawLine(p + dir * rr * 0.3f, p + dir * rr * 1.35f, new Color(1f, 0.9f, 0.6f, 0.9f * fade), 1.4f, true);
+                    }
+                    DrawCircle(p, 3f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    break;
+                }
                 case "pd_intercept":
                 {
                     for (int k = 0; k < 4; k++)
@@ -650,6 +682,14 @@ public partial class Atlas
         bool fleetSymbols = combatZoom < 0.28f;
         bool tacticalCues = combatZoom < 0.70f;
 
+        foreach (var trail in fxMissileTrails.Values)
+        {
+            if (trail.Count < 2) continue;
+            var pts = new Vector2[trail.Count];
+            for (int i = 0; i < trail.Count; i++) pts[i] = CombatToScreen(trail[i].X, trail[i].Y);
+            DrawPolyline(pts, new Color(0.55f, 0.55f, 0.58f, 0.18f), 6f, true); // smoky outer ribbon
+            DrawPolyline(pts, new Color(1f, 0.55f, 0.15f, 0.8f), 3f, true); // warm amber-orange exhaust
+        }
         foreach (var pr in w.Projectiles) DrawProjectile(pr);
         DrawBeams(w);
         DrawImpacts(w);
@@ -855,6 +895,7 @@ public partial class Atlas
 
         DrawFloaters();
         DrawKillFeed();
+        DrawIncomingMissileWarning(w);
         DrawTargetLockReticle(w);
         DrawBattleHeader(w);
         DrawTacticalPausePill();

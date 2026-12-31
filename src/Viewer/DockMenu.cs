@@ -665,34 +665,6 @@ public sealed partial class DockMenu : PanelContainer
         flagship.AddChild(MakeLabel($"Speed/Turn: {(hasThrusters ? hull.MaxSpeed * 1.2 : hull.MaxSpeed):0} / {(hasThrusters ? hull.TurnRate * 1.2 : hull.TurnRate):0.0}" + (hasThrusters ? " (+20%)" : ""), hasThrusters ? Emerald : Muted, 12));
         AddCardTo(left, flagship);
 
-        foreach (var mod in HullModCatalog.All)
-        {
-            var card = new HBoxContainer();
-            card.AddThemeConstantOverride("separation", 8);
-            SpriteBank.AddIcon(card, SpriteBank.HullModIconName(mod.Id), 24);
-            var info = new VBoxContainer();
-            info.AddThemeConstantOverride("separation", 2);
-            info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            info.AddChild(MakeLabel(mod.Name, Primary, 12));
-            info.AddChild(MakeLabel(mod.Summary, Muted, 12, autowrap: true));
-            info.AddChild(CostCheckLabel(world, station, mod.MetalCost, mod.HullPartsCost, mod.ElectronicsCost, mod.CreditCost));
-            card.AddChild(info);
-            if (p.InstalledHullMods.Contains(mod.Id))
-            {
-                var pill = MakePill("INSTALLED", Emerald);
-                pill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
-                card.AddChild(pill);
-            }
-            else
-            {
-                var install = new Button { Text = "[Install]", CustomMinimumSize = new Vector2(84, 28), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, Disabled = p.InstalledHullMods.Count >= 3 };
-                string modId = mod.Id;
-                install.Pressed += () => { var (ok, msg) = PlayerActions.InstallHullMod(world, modId); SetStatus(msg, ok); Refresh(world); };
-                card.AddChild(install);
-            }
-            AddCardTo(right, card);
-        }
-
         AddSectionTo(right, "WEAPON HARDPOINTS", Cyan);
         for (int i = 0; i < hull.Hardpoints.Length; i++)
         {
@@ -733,6 +705,34 @@ public sealed partial class DockMenu : PanelContainer
             };
             controls.AddChild(fit);
             card.AddChild(controls);
+            AddCardTo(right, card);
+        }
+
+        foreach (var mod in HullModCatalog.All)
+        {
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 8);
+            SpriteBank.AddIcon(card, SpriteBank.HullModIconName(mod.Id), 24);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 2);
+            info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            info.AddChild(MakeLabel(mod.Name, Primary, 12));
+            info.AddChild(MakeLabel(mod.Summary, Muted, 12, autowrap: true));
+            info.AddChild(CostCheckLabel(world, station, mod.MetalCost, mod.HullPartsCost, mod.ElectronicsCost, mod.CreditCost));
+            card.AddChild(info);
+            if (p.InstalledHullMods.Contains(mod.Id))
+            {
+                var pill = MakePill("INSTALLED", Emerald);
+                pill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+                card.AddChild(pill);
+            }
+            else
+            {
+                var install = new Button { Text = "[Install]", CustomMinimumSize = new Vector2(84, 28), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, Disabled = p.InstalledHullMods.Count >= 3 };
+                string modId = mod.Id;
+                install.Pressed += () => { var (ok, msg) = PlayerActions.InstallHullMod(world, modId); SetStatus(msg, ok); Refresh(world); };
+                card.AddChild(install);
+            }
             AddCardTo(right, card);
         }
     }

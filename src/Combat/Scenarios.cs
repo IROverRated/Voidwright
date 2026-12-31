@@ -47,6 +47,36 @@ public static class CombatScenarios
         return world;
     }
 
+    // Phase 7: combined-arms capital fleet battle for visual/functional
+    // verification of carriers, Beam Lances, Railguns, missile salvos,
+    // PD beams and flak airbursts in one engagement.
+    public static CombatWorld CapitalFleetBattle(int seed = 42)
+    {
+        var world = new CombatWorld
+        {
+            ScenarioName = "capital-fleet",
+            Mode = CombatMode.Continuous,
+            Seed = seed,
+            BoundaryRadius = 1800,
+            RngState = (ulong)(uint)seed ^ 0x4341504954UL
+        };
+        // Friendly task force (flagship carrier is player-controlled).
+        CombatEngine.SpawnShip(world, "VNS Bastion (Player)", team: 0, "carrier_bastion", -420, 0, 0, FleetOrder.Attack, isPlayer: true);
+        CombatEngine.SpawnShip(world, "VNS Vanguard", team: 0, "cruiser_heavy", -380, -130, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "VNS Lancer", team: 0, "destroyer_lancer", -380, 130, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "VNS Aegis", team: 0, "patrol_frigate", -300, -230, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -300, 230, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-2", team: 0, "interceptor", -300, 320, 0, FleetOrder.Attack);
+        // Raider armada.
+        CombatEngine.SpawnShip(world, "Corsair Vanguard", team: 1, "cruiser_heavy", 420, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Lancer", team: 1, "destroyer_lancer", 380, -130, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang", team: 1, "raider_corvette", 380, 130, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 300, 230, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 300, -230, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 300, -320, Math.PI, FleetOrder.Attack);
+        return world;
+    }
+
     // Scalable fleet engagement supporting GDD Section 10's 45, 120, and 350-ship load tests.
     public static CombatWorld FleetSkirmish(int seed = 42, int totalShips = 45, CombatMode mode = CombatMode.Continuous)
     {

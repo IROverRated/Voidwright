@@ -224,8 +224,19 @@ public static class CombatEngine
         // 4. Age transient beams / impacts (bounded pools)
         for (int i = world.Beams.Count - 1; i >= 0; i--)
         {
-            world.Beams[i].RemainingTicks--;
-            if (world.Beams[i].RemainingTicks <= 0) world.Beams.RemoveAt(i);
+            // Turret-anchored tracking: keep continuous beams attached to
+            // the firing ship's moving turret barrel.
+            var beam = world.Beams[i];
+            var source = world.Ships.FirstOrDefault(s => s.Id == beam.SourceShipId && s.Alive && !s.Retreated);
+            if (source != null && beam.TurretIndex >= 0 && beam.TurretIndex < source.Turrets.Length)
+            {
+                var hp = source.Turrets[beam.TurretIndex].Def;
+                double cos = Math.Cos(source.Angle), sin = Math.Sin(source.Angle);
+                beam.StartX = source.X + hp.LocalX * cos - hp.LocalY * sin;
+                beam.StartY = source.Y + hp.LocalX * sin + hp.LocalY * cos;
+            }
+            beam.RemainingTicks--;
+            if (beam.RemainingTicks <= 0) world.Beams.RemoveAt(i);
         }
         for (int i = world.Impacts.Count - 1; i >= 0; i--)
         {
@@ -944,6 +955,62 @@ public static class CombatEngine
 
             pr.X += pr.Vx * CombatWorld.Dt;
             pr.Y += pr.Vy * CombatWorld.Dt;
+
+            // Proximity-detonating flak airbursts.
+            if (pr.Archetype == WeaponArchetype.FlakCannon)
+            {
+                double triggerRadius = Math.Max(26.0, pr.SplashRadius * 0.75);
+                bool triggered = pr.RemainingTicks <= 1;
+                if (!triggered)
+                {
+                    foreach (var other in world.Projectiles)
+                    {
+                        if (!other.Active || other.Team == pr.Team || other.Kind != "missile") continue;
+                        double dx = other.X - pr.X, dy = other.Y - pr.Y;
+                        if (dx * dx + dy * dy <= triggerRadius * triggerRadius) { triggered = true; break; }
+                    }
+                }
+                if (!triggered)
+                {
+                    foreach (var ship in world.Ships)
+                    {
+                        if (!ship.Alive || ship.Retreated || ship.Team == pr.Team) continue;
+                        if (ship.IsSystemActive && ship.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
+                        double dx = ship.X - pr.X, dy = ship.Y - pr.Y;
+                        if (dx * dx + dy * dy <= triggerRadius * triggerRadius) { triggered = true; break; }
+                    }
+                }
+                if (triggered)
+                {
+                    AddImpact(world, new CombatImpact
+                    {
+                        X = pr.X, Y = pr.Y, Angle = Math.Atan2(pr.Vy, pr.Vx),
+                        Kind = "flak_burst", DamageType = DamageType.Fragmentation,
+                        Radius = Math.Max(32.0, pr.SplashRadius), RemainingTicks = 10, MaxTicks = 10
+                    });
+                    foreach (var missile in world.Projectiles)
+                    {
+                        if (!missile.Active || missile.Team == pr.Team || missile.Kind != "missile") continue;
+                        double dx = missile.X - pr.X, dy = missile.Y - pr.Y;
+                        if (dx * dx + dy * dy <= pr.SplashRadius * pr.SplashRadius)
+                        {
+                            missile.Active = false;
+                            world.MissilesIntercepted++;
+                        }
+                    }
+                    foreach (var ship in world.Ships)
+                    {
+                        if (!ship.Alive || ship.Retreated || ship.Team == pr.Team) continue;
+                        if (ship.IsSystemActive && ship.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
+                        double dx = ship.X - pr.X, dy = ship.Y - pr.Y;
+                        if (dx * dx + dy * dy <= pr.SplashRadius * pr.SplashRadius)
+                            ApplyDamageAt(world, ship, pr.Damage * 0.65, DamageType.Fragmentation, pr.X, pr.Y);
+                    }
+                    pr.Active = false;
+                    world.Projectiles.RemoveAt(i);
+                    continue;
+                }
+            }
 
             // Check hits against opposing ships
             for (int j = 0; j < world.Ships.Count; j++)
