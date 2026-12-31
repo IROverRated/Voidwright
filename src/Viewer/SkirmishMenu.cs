@@ -15,7 +15,7 @@ public sealed partial class SkirmishMenu : PanelContainer
     static readonly Color Violet = new("b88cff");
     static readonly Color Gold = new("ffd166");
 
-    public Action<string, CombatMode, string, int>? OnLaunch;
+    public Action<string, CombatMode, string, int, Dictionary<int, string>?>? OnLaunch;
 
     static readonly (string Id, string Title, string Description, string Count)[] Scenarios =
     [
@@ -29,17 +29,29 @@ public sealed partial class SkirmishMenu : PanelContainer
     static readonly string[] HullIds =
         ["interceptor", "patrol_frigate", "raider_corvette", "destroyer_lancer", "cruiser_heavy", "carrier_bastion", "kestrel_freighter"];
 
+    // (Name, primary, secondary, PD). Factory Fit has no fitted weapons.
+    static readonly (string Name, string? Primary, string? Secondary, string? Pd)[] Loadouts =
+    [
+        ("Factory Fit", null, null, null),
+        ("Brawler", "scatter_cannon", "plasma_cannon", "flak_cannon"),
+        ("Long-Range Rail", "railgun_mk1", "missile_salvo", "pd_laser"),
+        ("Tachyon Beam", "tachyon_lance", "pulse_laser", "pd_laser"),
+        ("Siege Torpedo", "siege_torpedo", "railgun_mk1", "flak_cannon"),
+    ];
+
     readonly VBoxContainer _root = new();
     readonly Button[] _scenarioButtons = new Button[5];
     readonly LineEdit _seedEdit = new();
     readonly Button _continuousBtn = new();
     readonly Button _arenaBtn = new();
     readonly OptionButton _hullOption = new();
+    readonly OptionButton _loadoutOption = new();
     readonly VBoxContainer _preview = new();
 
     string _scenarioId = "convoy_ambush";
     CombatMode _mode = CombatMode.Continuous;
     string _playerHullId = "patrol_frigate";
+    int _loadoutIndex = 0;
 
     public string SelectedScenarioId => _scenarioId;
     public CombatMode SelectedMode => _mode;
@@ -138,6 +150,19 @@ public sealed partial class SkirmishMenu : PanelContainer
         };
         right.AddChild(_hullOption);
 
+        right.AddChild(MakeLabel("WEAPON LOADOUT", Gold, 12));
+        _loadoutOption.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _loadoutOption.CustomMinimumSize = new(0, 30);
+        foreach (var loadout in Loadouts)
+            _loadoutOption.AddItem(loadout.Name, (int)_loadoutOption.ItemCount);
+        _loadoutOption.Selected = _loadoutIndex;
+        _loadoutOption.ItemSelected += idx =>
+        {
+            _loadoutIndex = (int)idx;
+            RefreshPreview();
+        };
+        right.AddChild(_loadoutOption);
+
         var previewCard = new PanelContainer();
         previewCard.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, Cyan, 1, 6, 10, 8));
         previewCard.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
@@ -156,7 +181,7 @@ public sealed partial class SkirmishMenu : PanelContainer
         footer.AddChild(fSpacer);
         var launch = new Button { Text = "Launch Skirmish", CustomMinimumSize = new(150, 32) };
         UiTheme.StyleAccentButton(launch, Emerald);
-        launch.Pressed += () => OnLaunch?.Invoke(_scenarioId, _mode, _playerHullId, int.TryParse(_seedEdit.Text?.Trim(), out int parsedSeed) ? parsedSeed : 42);
+        launch.Pressed += () => OnLaunch?.Invoke(_scenarioId, _mode, _playerHullId, int.TryParse(_seedEdit.Text?.Trim(), out int parsedSeed) ? parsedSeed : 42, BuildFittedWeapons());
         footer.AddChild(launch);
 
         SelectScenario(0);
@@ -259,17 +284,51 @@ public sealed partial class SkirmishMenu : PanelContainer
         info.AddChild(MakeLabel($"SHD {hull.MaxShield:0} · ARM {hull.MaxArmor:0} · HULL {hull.MaxHull:0} · SPD {hull.MaxSpeed:0} · FLUX {hull.MaxFlux:0}", Muted, 12));
 
         _preview.AddChild(MakeLabel("WEAPON HARDPOINTS", Gold, 12));
-        foreach (var hp in hull.Hardpoints)
+        var fitted = BuildFittedWeapons(hull);
+        for (int i = 0; i < hull.Hardpoints.Length; i++)
         {
+            var hp = hull.Hardpoints[i];
+            string name = hp.Name;
+            WeaponArchetype archetype = hp.Archetype;
+            double damage = hp.Damage;
+            double range = hp.Range;
+            if (fitted != null && fitted.TryGetValue(i, out var weaponId) && WeaponCatalog.TryGet(weaponId) is WeaponDef w)
+            {
+                name = w.Name;
+                archetype = w.Archetype;
+                damage = w.Damage;
+                range = w.Range;
+            }
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 6);
-            row.AddChild(MakePill(ArchetypeBadge(hp.Archetype), Cyan));
-            row.AddChild(MakeLabel(hp.Name, Primary, 12));
+            row.AddChild(MakePill(ArchetypeBadge(archetype), Cyan));
+            row.AddChild(MakeLabel(name, Primary, 12));
             var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             row.AddChild(spacer);
-            row.AddChild(MakeLabel($"DMG {hp.Damage:0} · RNG {hp.Range:0}", Muted, 11));
+            row.AddChild(MakeLabel($"DMG {damage:0} · RNG {range:0}", Muted, 11));
             _preview.AddChild(row);
         }
+    }
+
+    /// <summary>Hardpoint index -> weapon id for the selected loadout, or
+    /// null for Factory Fit. Non-PD slots cycle primary/secondary; PD
+    /// slots take the preset's PD weapon (mirrors DockMenu presets).</summary>
+    Dictionary<int, string>? BuildFittedWeapons() => BuildFittedWeapons(HullCatalog.Get(_playerHullId));
+
+    Dictionary<int, string>? BuildFittedWeapons(HullDef hull)
+    {
+        var loadout = Loadouts[Math.Clamp(_loadoutIndex, 0, Loadouts.Length - 1)];
+        if (loadout.Primary == null) return null;
+        var fitted = new Dictionary<int, string>();
+        int nonPd = 0;
+        for (int i = 0; i < hull.Hardpoints.Length; i++)
+        {
+            var hp = hull.Hardpoints[i];
+            bool isPd = hp.WeaponKind == "pd" || hp.Archetype is WeaponArchetype.PointDefense or WeaponArchetype.FlakCannon;
+            fitted[i] = isPd ? loadout.Pd! : (nonPd % 2 == 0 ? loadout.Primary : loadout.Secondary!);
+            if (!isPd) nonPd++;
+        }
+        return fitted;
     }
 
     static string ArchetypeBadge(WeaponArchetype archetype) => archetype switch

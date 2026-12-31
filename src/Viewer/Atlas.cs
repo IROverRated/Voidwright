@@ -177,7 +177,7 @@ public partial class Atlas : Node2D
     float _combatSpeedScale = 1.0f; // Phase 30: 0.5x / 1.0x / 1.5x tactical speed.
 
     bool InCombat => campaign?.ActiveEncounter != null;
-    bool AnyModalOpen => NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || titleScreen?.Visible == true || poiMenu?.Visible == true;
+    bool AnyModalOpen => NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || titleScreen?.Visible == true || poiMenu?.Visible == true || skirmishMenu?.Visible == true;
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
     string CurrentLayerName => InCombat ? "COMBAT" : InSystemLayer ? "SYSTEM / PILOT" : "GALACTIC";
 
@@ -1052,9 +1052,10 @@ public partial class Atlas : Node2D
         if (skirmishMenu == null) return;
         skirmishMenu.Layout(Size);
         skirmishMenu.Visible = true;
+        UpdateMapLayerBarVisibility();
     }
 
-    void StartSkirmish(string scenarioId, CombatMode mode, string playerHullId, int seed)
+    void StartSkirmish(string scenarioId, CombatMode mode, string playerHullId, int seed, Dictionary<int, string>? fittedWeapons = null)
     {
         if (campaign == null) StartNewGame(42, systems: 150, shape: "spiral");
         if (campaign == null) return;
@@ -1064,6 +1065,11 @@ public partial class Atlas : Node2D
         campaign.ActiveEncounter = CombatScenarios.CreateById(scenarioId, seed, mode, playerHullId);
         campaign.EncounterSystemId = campaign.World.Economy.Player?.CurrentSystemId;
         combatWorld = campaign.ActiveEncounter;
+        if (fittedWeapons != null && fittedWeapons.Count > 0)
+        {
+            var playerShip = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+            if (playerShip != null) CombatEngine.ApplyFittedWeapons(playerShip, fittedWeapons);
+        }
         combatZoom = 0.85f;
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
@@ -1813,7 +1819,7 @@ public partial class Atlas : Node2D
 
     void UpdateMapLayerBarVisibility()
     {
-        bool anyModal = (intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false);
+        bool anyModal = (intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false) || (skirmishMenu?.Visible ?? false);
         if (mapLayerBar != null)
         {
             LayoutMapLayerBar();
@@ -1883,6 +1889,7 @@ public partial class Atlas : Node2D
     {
         if (e is InputEventKey esc && esc.Pressed && !esc.Echo && esc.Keycode == Key.Escape) { HandleEscape(); return; }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
+        if (AnyModalOpen) return; // Modals (incl. SkirmishMenu) block map zoom/pan and shortcuts.
 
         if (e is InputEventKey hk && hk.Pressed && !hk.Echo)
         {
@@ -2018,7 +2025,7 @@ public partial class Atlas : Node2D
         }
         else if (e is InputEventMouseButton b)
         {
-            if ((intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false)) return;
+            if ((intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false) || (skirmishMenu?.Visible ?? false)) return;
             if (b.Position.X < LeftWidth || b.Position.X > Size.X - ActiveRightWidth) return;
             if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
@@ -2114,7 +2121,7 @@ public partial class Atlas : Node2D
                 : InSystemLayer ? HudMode.Voyage : HudMode.Campaign;
             int hudSys = econ0.Player?.CurrentSystemId ?? (focusedSystemId >= 0 ? focusedSystemId : inspectedSystemId >= 0 ? inspectedSystemId : 0);
             systemEconomyPanel?.Refresh(econ0, hudSys);
-            bool anyModal = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true;
+            bool anyModal = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || skirmishMenu?.Visible == true;
             int speedMultiplier = ticksPerSec >= 12.0 ? 12 : ticksPerSec >= 4.0 ? 4 : 1;
             hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal, paused: !simRunning, speedMultiplier: speedMultiplier);
         }
@@ -2776,7 +2783,7 @@ public partial class Atlas : Node2D
     // at 236px wide) never overlaps it.
     void DrawFactionTerritoryLegend(EconomyWorld econ)
     {
-        bool anyModalOpen = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || titleScreen?.Visible == true;
+        bool anyModalOpen = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || titleScreen?.Visible == true || skirmishMenu?.Visible == true;
         if (econ == null || !_showMapTerritory || econ.Factions.Count == 0 || anyModalOpen || InSystemLayer || InCombat || _labMode) return;
         var font = ThemeDB.FallbackFont;
         const float pad = 10f, rowH = 20f, headerH = 20f;
@@ -3452,7 +3459,7 @@ public partial class Atlas : Node2D
     {
         if (_labMode || InCombat || !playerIsHere) return;
         if (NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true
-            || dockMenu?.Visible == true || pauseMenu?.Visible == true || titleScreen?.Visible == true) return;
+            || dockMenu?.Visible == true || pauseMenu?.Visible == true || titleScreen?.Visible == true || skirmishMenu?.Visible == true) return;
         var p = econ.Player;
         if (p == null) return;
         const float panelW = 224f, panelH = 110f;
