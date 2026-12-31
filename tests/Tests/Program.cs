@@ -856,6 +856,23 @@ Test("P4 flux: reaching MaxFlux triggers overload, disables weapons and recovers
     Assert(!ship.IsOverloaded && ship.ShieldsUp,$"Ship should recover after OverloadTicks, overloaded={ship.IsOverloaded} shields={ship.ShieldsUp}");
 });
 
+Test("Phase 42 overload EMP discharge fluxes nearby ships within 95u only",()=>{
+    var w=new CombatWorld{ ScenarioName="emp-discharge", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var overloader=CombatEngine.SpawnShip(w,"Overloader",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    var near=CombatEngine.SpawnShip(w,"Near",1,"patrol_frigate",60,0,Math.PI,FleetOrder.Hold);
+    var far=CombatEngine.SpawnShip(w,"Far",1,"patrol_frigate",150,0,Math.PI,FleetOrder.Hold);
+    foreach(var t in near.Turrets) t.HoldFire=true; // isolate EMP flux from weapon flux
+    foreach(var t in far.Turrets) t.HoldFire=true;
+    overloader.SoftFlux=overloader.Hull.MaxFlux+5;
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false));
+    Assert(overloader.IsOverloaded,"Overloader should enter overload");
+    Assert(near.SoftFlux>17.0 && near.SoftFlux<18.5,$"Near ship (60u) should gain ~+18 SoftFlux, got {near.SoftFlux}");
+    Assert(far.SoftFlux<1.0,$"Far ship (150u) should gain no SoftFlux, got {far.SoftFlux}");
+    var emp=w.Impacts.FirstOrDefault(i=>i.Kind=="emp_discharge");
+    Assert(emp!=null,"emp_discharge CombatImpact should be recorded");
+    Assert(emp!.Radius==95 && emp.MaxTicks==12 && emp.RemainingTicks>=11 && emp.RemainingTicks<=12,$"emp_discharge impact should be Radius 95, 12 ticks, got Radius {emp.Radius} Remaining {emp.RemainingTicks}/{emp.MaxTicks}");
+});
+
 Test("P4 escort retreat order, player ship switch and reinforcement call work mid-battle",()=>{
     var w=CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous);
     CombatEngine.IssueTeamOrder(w,0,FleetOrder.Retreat,includeFreighters:false);

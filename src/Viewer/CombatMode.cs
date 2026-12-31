@@ -654,6 +654,30 @@ public partial class Atlas
         float r = (float)player.Hull.Radius * combatZoom;
         var prow = sp + fwd * (r * 1.25f);
         DrawLine(prow, prow + fwd * 120f, new Color(cyan, 0.10f), 1.2f, true);
+        // Phase 42: primary weapon cadence arc at prow + fwd * 22.
+        var primary = player.Turrets.FirstOrDefault(t => t.Def.WeaponKind != "pd");
+        if (primary != null)
+        {
+            var arcCenter = prow + fwd * 22f;
+            bool fluxBlocked = player.IsOverloaded || player.Venting;
+            int effectiveCooldown = Math.Max(2, primary.Def.CooldownTicks - Math.Clamp(player.Skills.Gunnery, 0, 3));
+            float readyFraction = primary.Cooldown <= 0 ? 1f : Math.Clamp(1f - (float)primary.Cooldown / effectiveCooldown, 0f, 1f);
+            DrawArc(arcCenter, 10f, 0, MathF.Tau, 24, new Color(cyan, 0.18f), 1.2f, true);
+            if (fluxBlocked)
+            {
+                DrawArc(arcCenter, 10f, -MathF.PI / 2f, -MathF.PI / 2f + MathF.Tau, 24, new Color(amber, 0.9f), 2f, true);
+                DrawCircle(arcCenter, 2.5f, new Color(amber, 0.95f));
+            }
+            else if (readyFraction >= 1f)
+            {
+                DrawArc(arcCenter, 10f, 0, MathF.Tau, 24, new Color(emerald, 0.9f), 2f, true);
+                DrawCircle(arcCenter, 2.5f, new Color(emerald, 0.95f));
+            }
+            else
+            {
+                DrawArc(arcCenter, 10f, -MathF.PI / 2f, -MathF.PI / 2f + MathF.Tau * readyFraction, 24, new Color(cyan, 0.9f), 2f, true);
+            }
+        }
     }
 
     string CombatViewTier => combatZoom >= 0.70f ? "PILOT" : combatZoom >= 0.28f ? "TACTICAL" : "FLEET";
@@ -1073,6 +1097,27 @@ public partial class Atlas
                         DrawLine(p, p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * rr * 1.4f, new Color(0.72f, 0.62f, 0.45f, 0.9f * fade), 1.6f, true);
                     }
                     DrawCircle(p, 2.6f, new Color(0.85f, 0.78f, 0.62f, 0.95f * fade));
+                    break;
+                }
+                case "emp_discharge":
+                {
+                    float progress = 1f - fade;
+                    float rr = Math.Max(4f, (float)imp.Radius * combatZoom * (0.15f + 0.85f * progress));
+                    DrawCircle(p, rr * 0.55f, new Color(0.45f, 0.35f, 1f, 0.18f * fade));
+                    DrawArc(p, rr, 0, MathF.Tau, 36, new Color(cyan, 0.95f * fade), 2.6f, true);
+                    DrawArc(p, rr * 0.72f, 0, MathF.Tau, 32, new Color(violet, 0.9f * fade), 2.2f, true);
+                    for (int k = 0; k < 4; k++) // jagged radial lightning bolts
+                    {
+                        double a = imp.Angle + k * Math.PI / 2.0 + 0.35;
+                        var dir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        var perp = new Vector2(-dir.Y, dir.X);
+                        var start = p + dir * rr * 0.25f;
+                        var mid = p + dir * rr * 0.62f + perp * (k % 2 == 0 ? 7f : -7f);
+                        var end = p + dir * rr * 1.15f;
+                        DrawLine(start, mid, new Color(cyan, 0.95f * fade), 1.8f, true);
+                        DrawLine(mid, end, new Color(violet, 0.95f * fade), 1.8f, true);
+                    }
+                    DrawCircle(p, 3f, new Color(1f, 1f, 1f, 0.95f * fade));
                     break;
                 }
                 case "pd_intercept":

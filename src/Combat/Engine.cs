@@ -615,6 +615,22 @@ public static class CombatEngine
         s.Venting = false;
         world.OverloadsTriggered++;
         world.Events.Add(new CombatEvent(world.Tick, "overload", $"{s.Name} overloaded at {Math.Round(s.TotalFlux, 1)}/{s.Hull.MaxFlux} flux."));
+        // Phase 42: proximity EMP discharge on overload entry only (guard above).
+        const double empRadius = 95.0;
+        foreach (var other in world.Ships)
+        {
+            if (ReferenceEquals(other, s) || !other.Alive || other.Retreated || other.IsOverloaded) continue;
+            if (other.IsSystemActive && other.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
+            double dx = other.X - s.X, dy = other.Y - s.Y;
+            if (dx * dx + dy * dy > empRadius * empRadius) continue;
+            other.SoftFlux += 18.0;
+        }
+        AddImpact(world, new CombatImpact
+        {
+            X = s.X, Y = s.Y, Angle = s.Angle,
+            Kind = "emp_discharge", DamageType = DamageType.Energy,
+            Radius = empRadius, RemainingTicks = 12, MaxTicks = 12, TargetShipId = s.Id
+        });
         SyncHeat(s);
     }
 
