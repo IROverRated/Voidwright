@@ -3255,14 +3255,15 @@ public partial class Atlas : Node2D
         var p = econ.Player;
         if (p == null) return;
         const float panelW = 224f, panelH = 110f;
-        var origin = new Vector2(16f, Size.Y - 126f);
+        // Bottom-aligned with System Radar (Size.Y - 228f - 150f = Size.Y - 78f bottom edge).
+        var origin = new Vector2(LeftWidth + 12f, Size.Y - 188f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
-        DrawRect(rect, HudPanelBg);
-        DrawRect(rect, HudBorder, filled: false, width: 1f);
+        DrawRect(rect, UiTheme.PanelBg);
+        DrawRect(rect, UiTheme.BorderSubtle, filled: false, width: 1f);
         var font = ThemeDB.FallbackFont;
         var thumb = new Rect2(origin + new Vector2(8f, 8f), new Vector2(26f, 26f));
         DrawRect(thumb, new Color(0.09f, 0.14f, 0.22f, 0.95f));
-        DrawRect(thumb, HudBorder, filled: false, width: 1f);
+        DrawRect(thumb, UiTheme.BorderSubtle, filled: false, width: 1f);
         if (SpriteBank.Get("kestrel_freighter") is Texture2D tex)
             SpriteBank.DrawCentered(this, tex, thumb.GetCenter(), 0f, 26f);
         DrawString(font, origin + new Vector2(40f, 18f), p.ShipName, fontSize: 12, modulate: pale);
@@ -3305,7 +3306,7 @@ public partial class Atlas : Node2D
     {
         if (_labMode || InCombat) return;
         const float size = 150f;
-        var origin = new Vector2(Size.X - ActiveRightWidth - size - 16f, Size.Y - size - 16f);
+        var origin = new Vector2(Size.X - ActiveRightWidth - size - 16f, Size.Y - size - 16f - 62f);
         var rect = new Rect2(origin, new Vector2(size, size));
         DrawRect(rect, HudPanelBg);
         DrawRect(rect, HudBorder, filled: false, width: 1f);

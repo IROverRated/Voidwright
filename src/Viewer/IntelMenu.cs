@@ -173,11 +173,11 @@ public sealed partial class IntelMenu : PanelContainer
 
     /// <summary>Compact <c>[Map]</c> button; added to <paramref name="parent"/> immediately.</summary>
     /// <summary>Compact mint <c>[Autopilot]</c> button; closes Intel on press.</summary>
-    void AddAutopilotButton(Control parent, int systemId)
+    void AddAutopilotButton(Control parent, int systemId, string text = "[Autopilot]")
     {
         var btn = new Button
         {
-            Text = "[Autopilot]",
+            Text = text,
             CustomMinimumSize = new Vector2(86, 22),
             SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
@@ -414,8 +414,8 @@ public sealed partial class IntelMenu : PanelContainer
             UiTheme.StyleAccentButton(destBtn, Cyan);
             int dstSys = o.DestSystemId; destBtn.Pressed += () => OnFocusSystem?.Invoke(dstSys);
             card.AddChild(destBtn);
-            AddAutopilotButton(card, srcSys);
-            AddAutopilotButton(card, dstSys);
+            AddAutopilotButton(card, srcSys, "[Go Origin]");
+            AddAutopilotButton(card, dstSys, "[Go Dest]");
             AddCard(card);
         }
     }

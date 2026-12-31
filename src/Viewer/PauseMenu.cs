@@ -78,17 +78,29 @@ public sealed partial class PauseMenu : PanelContainer
         controlsBox.AddChild(controls);
         foreach (string line in new[]
         {
-            "WASD — Fly",
+            "GALAXY & MENUS",
+            "I — Galaxy Intel",
+            "L — Fleet Composition",
+            "O — Ship Fittings",
+            "C — Cargo & Manifest",
+            "D — Station Services",
+            "M — Galaxy/System Layer",
+            "F — Center on Ship",
             "E — Dock / Undock",
-            "J — Jump",
-            "M — Map / Flight",
-            "I — Intel",
-            "L — Fleet",
-            "D — Station",
-            "1–5 — Fleet Orders",
-            "V — Vent",
+            "Esc — Pause Menu",
+            "COMBAT",
+            "WASD — Fly",
+            "E / Shift — Manual Fire",
+            "G — Toggle Autofire",
+            "T / Click Enemy — Target Lock",
+            "F1–F4 / Click Slot — Weapon Hold-Fire",
+            "Tab — Switch Ship",
+            "V — Vent Flux",
             "X — Shields",
             "F — Ship System",
+            "1–5 — Fleet Orders",
+            "Space — Tactical Pause",
+            "Wheel — Zoom (Pilot ↔ Tactical ↔ Fleet)",
         })
         {
             var lbl = new Label { Text = line };
