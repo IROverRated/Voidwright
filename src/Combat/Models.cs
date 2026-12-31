@@ -108,6 +108,7 @@ public sealed class CombatShip
     public bool IsOverloaded => OverloadTicks > 0;
     public bool Alive { get; set; } = true;
     public int BattleKills { get; set; }
+    public double BattleDamageDealt { get; set; }
     public bool Retreated { get; set; }
     public FleetOrder Order { get; set; } = FleetOrder.Attack;
     public int FormationSlotIndex { get; set; } = -1;

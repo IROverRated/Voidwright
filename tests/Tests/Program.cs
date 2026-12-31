@@ -793,6 +793,14 @@ Test("P4 convoy ambush deterministic replay and Continuous vs Arena comparison",
     Assert(c1.ReinforcementsArrived==2,"Expected 2 QRF reinforcements to arrive");
 });
 
+Test("Phase 68 per-ship BattleDamageDealt sums to TotalDamageDealt",()=>{
+    var w=CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous);
+    CombatEngine.Run(w,900);
+    double sum=w.Ships.Sum(s=>s.BattleDamageDealt);
+    Assert(sum>0,$"Expected attributed damage > 0, got {sum}");
+    Assert(Math.Abs(sum-w.TotalDamageDealt)<=1e-6,$"Per-ship damage sum {sum} should match TotalDamageDealt {w.TotalDamageDealt} within 1e-6");
+});
+
 Test("P4 directional front vs rear shields absorb damage on correct hemisphere",()=>{
     var w=new CombatWorld{ ScenarioName="shield-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var ship=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold);

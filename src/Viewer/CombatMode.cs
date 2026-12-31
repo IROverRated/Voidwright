@@ -1615,6 +1615,7 @@ public partial class Atlas
         DrawLockedThreatRing(w);
         DrawCallsignTags(w);
         DrawBattleHeader(w);
+        if (_combatScorecardOpen) DrawCombatScorecard(w);
         DrawTacticalPausePill();
         DrawBattleConcludedBanner(w);
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);

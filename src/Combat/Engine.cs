@@ -1362,7 +1362,16 @@ public static class CombatEngine
 
     static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY, WeaponArchetype archetype = WeaponArchetype.Autocannon, int sourceShipId = -1)
     {
+        double totalApplied = dmg;
         world.TotalDamageDealt += dmg;
+        // Phase 68: attribute the raw incoming damage (the same amount added
+        // to TotalDamageDealt above) to the firing ship, so per-ship totals
+        // sum exactly to world.TotalDamageDealt.
+        if (totalApplied > 0 && sourceShipId >= 0)
+        {
+            var attacker = world.Ships.FirstOrDefault(s => s.Id == sourceShipId);
+            if (attacker != null) attacker.BattleDamageDealt += totalApplied;
+        }
         double fx = Math.Cos(ship.Angle), fy = Math.Sin(ship.Angle);
         double ix = hitX - ship.X, iy = hitY - ship.Y;
         bool hitsFront = (ix * fx + iy * fy) >= 0;
