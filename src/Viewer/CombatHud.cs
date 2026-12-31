@@ -131,11 +131,19 @@ public partial class Atlas
         {
             var entry = fxKillFeed[i];
             float alpha = entry.Age > KillFeedLifetime - 1.0f ? Math.Clamp((KillFeedLifetime - entry.Age) / 1.0f, 0f, 1f) : 1f;
-            bool kill = entry.Team == 1;
-            Color accent = kill ? emerald : coral;
-            string text = kill ? $"[KILL] {entry.Name} destroyed" : $"[LOST] {entry.Name} destroyed";
+            // Phase 23: rich event tags; fall back to Team for legacy entries.
+            string kind = string.IsNullOrEmpty(entry.Kind) ? (entry.Team == 1 ? "KILL" : "LOST") : entry.Kind;
+            Color accent = kind switch { "KILL" => emerald, "LOST" => coral, "OVL" => amber, "WING" => cyan, _ => pale };
+            string text = kind switch
+            {
+                "KILL" => $"[KILL] {entry.Name} destroyed",
+                "LOST" => $"[LOST] {entry.Name} destroyed",
+                "OVL" => $"[OVL] {entry.Name} overloaded",
+                "WING" => $"[WING] {entry.Name} launched",
+                _ => $"[KILL] {entry.Name} destroyed",
+            };
             float textW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 11).X;
-            var origin = new Vector2(16f, 68f + i * rowH);
+            var origin = new Vector2(LeftWidth + 16f, 68f + i * rowH); // Phase 23: clear of the left sidebar
             var rect = new Rect2(origin, new Vector2(textW + 16f, 18f));
             DrawRect(rect, new Color(0.043f, 0.075f, 0.133f, 0.72f * alpha));
             DrawRect(rect, new Color(accent, 0.85f * alpha), filled: false, width: 1f);

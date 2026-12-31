@@ -13,8 +13,8 @@ public partial class Atlas
     const int MaxSmoke = 128; // Visual Slice 18: capped hull-damage smoke/ember pool
     const int MaxDebris = 48; // Phase 2: capped drifting wreckage debris pool
     const int MaxEmpFx = 16; // Phase 12: capped overload EMP shockwave pool
-    const int MaxKillFeed = 4; // Visual Slice 37: capped top-left kill feed
-    const float KillFeedLifetime = 5.0f; // Visual Slice 37: seconds per kill-feed entry
+    const int MaxKillFeed = 5; // Phase 23: capped top-left combat event feed
+    const float KillFeedLifetime = 5.5f; // Phase 23: seconds per event-feed entry
     float shakeIntensity;
     float hullHitFlash;
     Vector2 shakeOffset;
@@ -30,7 +30,7 @@ public partial class Atlas
     readonly List<DebrisFx> fxDebris = new(MaxDebris);
     readonly List<EmpFx> fxEmp = new(MaxEmpFx);
     readonly List<KillFeedEntry> fxKillFeed = new(MaxKillFeed);
-    struct KillFeedEntry { public string Name; public int Team; public float Age; }
+    struct KillFeedEntry { public string Name; public int Team; public float Age; public string Kind; } // Kind: KILL/LOST/OVL/WING
     readonly Dictionary<int, ShipFxState> fxShips = new();
     readonly HashSet<string> fxSeenImpactFx = new();
     readonly Dictionary<int, List<Vector2>> fxMissileTrails = new(); // Phase 7: capped curved missile smoke ribbons (world coords, max 12 pts)
@@ -154,23 +154,60 @@ public partial class Atlas
         SpawnFloater(next.X, next.Y, $"CONTROL: {next.Name}", cyan);
     }
 
-    void SpawnExplosion(double x, double y, double radius)
+    void SpawnExplosion(double x, double y, double radius, bool isCapital = false)
     {
         if (fxExplosions.Count >= MaxExplosions) fxExplosions.RemoveAt(0);
         fxExplosions.Add(new ExplosionFx { X = x, Y = y, Age = 0, Life = 0.8, Radius = radius });
-        int count = 12 + (int)(FxRand() * 5); // 12-16 sparks
+        if (isCapital) // Phase 23: delayed/wider secondary shockwave ring.
+        {
+            if (fxExplosions.Count >= MaxExplosions) fxExplosions.RemoveAt(0);
+            fxExplosions.Add(new ExplosionFx { X = x, Y = y, Age = 0, Life = 1.15, Radius = radius * 1.6 });
+        }
+        int count = isCapital ? 24 : 12 + (int)(FxRand() * 5); // capital: 24 plasma/gold sparks
         for (int i = 0; i < count; i++)
         {
             double a = FxRand() * Math.Tau;
-            double speed = 60 + FxRand() * 220;
+            double speed = isCapital ? 80 + FxRand() * 280 : 60 + FxRand() * 220;
             if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
             fxSparks.Add(new SparkFx
             {
                 X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
                 Age = 0, Life = 0.5 + FxRand() * 0.3,
-                Color = FxRand() < 0.4 ? new Color(1f, 0.95f, 0.8f) : new Color(1f, 0.55f, 0.2f)
+                Color = isCapital && FxRand() < 0.45 ? new Color(0.75f, 0.45f, 1f) // plasma violet
+                    : FxRand() < 0.4 ? new Color(1f, 0.95f, 0.8f) : new Color(1f, 0.55f, 0.2f)
             });
         }
+    }
+
+    // Phase 23: shield-hemisphere shatter burst. 10 electric sparks radiate
+    // from the shattered hemisphere perimeter plus a crisp 0.38s ring
+    // (reuses the capped EmpFx pool, max 16).
+    void SpawnShieldShatter(CombatShip s, bool front)
+    {
+        Color col = front ? cyan : violet;
+        double centerAngle = front ? s.Angle : s.Angle + Math.PI;
+        double px = s.X + Math.Cos(centerAngle) * s.Hull.Radius * 0.9;
+        double py = s.Y + Math.Sin(centerAngle) * s.Hull.Radius * 0.9;
+        for (int i = 0; i < 10; i++)
+        {
+            double a = centerAngle + (FxRand() - 0.5) * 2.7; // fan across the hemisphere
+            double speed = 120 + FxRand() * 220;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx
+            {
+                X = px, Y = py, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
+                Age = 0, Life = 0.35 + FxRand() * 0.25, Color = col
+            });
+        }
+        if (fxEmp.Count >= MaxEmpFx) fxEmp.RemoveAt(0);
+        fxEmp.Add(new EmpFx { X = s.X, Y = s.Y, Age = 0, Life = 0.38, Radius = s.Hull.Radius });
+        if (s.Hull.Role != "fighter") SpawnFloater(s.X, s.Y, "SHIELD DOWN", cyan);
+    }
+
+    void AddKillFeed(string kind, string name, int team)
+    {
+        if (fxKillFeed.Count >= MaxKillFeed) fxKillFeed.RemoveAt(0);
+        fxKillFeed.Add(new KillFeedEntry { Name = name, Team = team, Age = 0f, Kind = kind });
     }
 
     // Visual Slice 18: one capped smoke puff or ember from a crippled hull.
@@ -223,9 +260,9 @@ public partial class Atlas
         fxEmp.Add(new EmpFx { X = x, Y = y, Age = 0, Life = 0.55, Radius = radius });
     }
 
-    void SpawnDebris(double x, double y)
+    void SpawnDebris(double x, double y, bool isCapital = false)
     {
-        int count = 5 + (int)(FxRand() * 3); // 5-7 shards
+        int count = isCapital ? 10 : 5 + (int)(FxRand() * 3); // capital: 10 shards, else 5-7
         for (int i = 0; i < count; i++)
         {
             if (fxDebris.Count >= MaxDebris) fxDebris.RemoveAt(0);
@@ -265,11 +302,12 @@ public partial class Atlas
             {
                 if (st.PrevAlive && !s.Alive && !s.Retreated)
                 {
-                    if (fxKillFeed.Count >= MaxKillFeed) fxKillFeed.RemoveAt(0);
-                    fxKillFeed.Add(new KillFeedEntry { Name = s.Name, Team = s.Team, Age = 0f });
-                    SpawnExplosion(s.X, s.Y, s.Hull.Radius);
-                    SpawnDebris(s.X, s.Y);
+                    bool isCapital = s.Hull.Radius >= 22; // cruiser/destroyer/carrier
+                    AddKillFeed(s.Team == 1 ? "KILL" : "LOST", s.Name, s.Team);
+                    SpawnExplosion(s.X, s.Y, s.Hull.Radius, isCapital);
+                    SpawnDebris(s.X, s.Y, isCapital);
                     shakeIntensity += (float)Math.Clamp(6.0 + s.Hull.Radius * 0.1, 6.0, 12.0);
+                    if (isCapital) shakeIntensity += 14f; // Phase 23: capital-ship impulse
                     SpawnFloater(s.X, s.Y, "DESTROYED", new Color(1f, 0.45f, 0.2f));
                 }
                 if (!st.PrevOverloaded && s.IsOverloaded)
@@ -277,6 +315,14 @@ public partial class Atlas
                     SpawnEmp(s.X, s.Y, s.Hull.Radius);
                     SpawnFloater(s.X, s.Y, "OVERLOAD!", new Color(1f, 0.35f, 0.1f));
                     if (s.IsPlayerControlled) shakeIntensity += 10f;
+                    if (s.IsPlayerControlled || s.Hull.Role is "cruiser" or "carrier" or "destroyer" or "corvette")
+                        AddKillFeed("OVL", s.Name, s.Team);
+                }
+                // Phase 23: shield-hemisphere shatter bursts.
+                if (s.Alive && !s.Retreated && s.ShieldsUp)
+                {
+                    if (st.PrevFront > 1.0 && s.FrontShield <= 0.1) SpawnShieldShatter(s, front: true);
+                    if (st.PrevRear > 1.0 && s.RearShield <= 0.1) SpawnShieldShatter(s, front: false);
                 }
                 if (!st.PrevVenting && s.Venting) SpawnFloater(s.X, s.Y, "VENTING", cyan);
                 if (!st.PrevCrippled && s.IsCrippled) SpawnFloater(s.X, s.Y, "CRIPPLED!", coral);
@@ -300,6 +346,8 @@ public partial class Atlas
                                     s.Y + Math.Sin(s.Angle) * s.Turrets[i].Def.LocalX + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalY,
                                     s.Turrets[i].AimAngle, s.Turrets[i].Def.Archetype);
             }
+            else if (!st.Seen && w.Tick > 5 && s.CarrierParentId.HasValue) // Phase 23: new strike craft
+                AddKillFeed("WING", s.Name, s.Team);
             st.RcsDelta = st.Seen ? WrapAngleFx(s.Angle - st.PrevAngle) : 0.0;
             st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevCrippled = s.IsCrippled; st.PrevSystemActive = s.IsSystemActive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
