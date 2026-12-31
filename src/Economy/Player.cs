@@ -611,6 +611,24 @@ public static class PlayerActions
         return (true, $"Installed {spec.Name}.");
     }
 
+    public static (bool Ok, string Message) RemoveHullMod(EconomyWorld world, string modId)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to remove hull mods.");
+        if (!p.InstalledHullMods.Contains(modId)) return (false, $"Hull mod '{modId}' is not installed.");
+        var spec = HullModCatalog.TryGet(modId);
+        if (spec == null) return (false, $"Unknown hull mod '{modId}'.");
+        if (spec.Id == "expanded_cargo_holds" && p.CargoUsed > p.CargoCapacity - 10)
+            return (false, "Unload cargo before removing Expanded Cargo Holds.");
+        p.InstalledHullMods.Remove(spec.Id);
+        if (spec.Id == "expanded_cargo_holds") p.CargoCapacity -= 10;
+        var st = world.GetStation(p.DockedStationId.Value);
+        p.AddLog(world.Tick, $"Removed hull mod {spec.Name} at {st.Name}.");
+        world.Events.Add(new SimEvent(world.Tick, "player_hullmod_removed", $"{p.ShipName} removed hull mod {spec.Id} ({spec.Name}) at {st.Name}."));
+        return (true, $"Removed {spec.Name} from {p.ShipName}.");
+    }
+
     public static (bool Ok, string Message) FitFlagshipWeapon(EconomyWorld world, int hardpointIndex, string weaponId, long creditCost)
     {
         var p = world.Player;

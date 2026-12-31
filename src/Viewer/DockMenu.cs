@@ -863,6 +863,11 @@ public sealed partial class DockMenu : PanelContainer
                 var pill = MakePill("INSTALLED", Emerald);
                 pill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
                 card.AddChild(pill);
+                var remove = new Button { Text = "[Remove]", CustomMinimumSize = new Vector2(74, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                UiTheme.StyleAccentButton(remove, Coral);
+                string modId = mod.Id;
+                remove.Pressed += () => { var (ok, msg) = PlayerActions.RemoveHullMod(world, modId); SetStatus(msg, ok); Refresh(world); };
+                card.AddChild(remove);
             }
             else
             {

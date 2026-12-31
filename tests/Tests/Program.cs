@@ -2999,6 +2999,31 @@ Test("Slice 22 InstallHullMod consumes physical inputs, transfers credits, enfor
     Assert(p2.CargoCapacity==capBefore+10,"expanded_cargo_holds +10 CargoCapacity");
     EconomyChecks.Reconcile(w2);
 });
+Test("Phase 31 RemoveHullMod frees slot, logs event, restores cargo capacity and refuses overfull hold",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. RemoveMod",startingCredits:4000);
+    var st=w.GetStation(p.DockedStationId!.Value);
+    foreach(var c in new[]{Commodity.Metal,Commodity.HullParts,Commodity.Electronics}){ st.Capacity[c]=200; st.Stock[c]=st.GetStock(c)+10; w.Inventory.Founding[c]+=10; }
+    Assert(!PlayerActions.RemoveHullMod(w,"hardened_shields").Ok,"removing uninstalled mod rejected");
+    Assert(PlayerActions.InstallHullMod(w,"hardened_shields").Ok,"mod installed");
+    Assert(p.InstalledHullMods.Count==1,"slot occupied before removal");
+    var removed=PlayerActions.RemoveHullMod(w,"hardened_shields"); Assert(removed.Ok,removed.Message);
+    Assert(p.InstalledHullMods.Count==0,"removal frees the slot");
+    Assert(w.Events.Any(e=>e.Kind=="player_hullmod_removed"),"player_hullmod_removed logged");
+    Assert(PlayerActions.InstallHullMod(w,"hardened_shields").Ok,"slot reusable after removal");
+    Assert(PlayerActions.RemoveHullMod(w,"hardened_shields").Ok,"cleanup removal");
+    int baseCap=p.CargoCapacity; Assert(PlayerActions.InstallHullMod(w,"expanded_cargo_holds").Ok,"expanded cargo installed");
+    Assert(p.CargoCapacity==baseCap+10,"expanded cargo +10");
+    p.Cargo[Commodity.Supplies]=baseCap+1; w.Inventory.Founding[Commodity.Supplies]+=baseCap+1; // CargoUsed exceeds base capacity but fits expanded hold.
+    var refused=PlayerActions.RemoveHullMod(w,"expanded_cargo_holds");
+    Assert(!refused.Ok && refused.Message=="Unload cargo before removing Expanded Cargo Holds.","overfull hold refuses removal");
+    Assert(p.InstalledHullMods.Contains("expanded_cargo_holds") && p.CargoCapacity==baseCap+10,"mod and capacity retained on refusal");
+    p.Cargo[Commodity.Supplies]=baseCap; w.Inventory.Founding[Commodity.Supplies]-=1; // CargoUsed == CargoCapacity - 10: boundary allowed.
+    var okRemove=PlayerActions.RemoveHullMod(w,"expanded_cargo_holds"); Assert(okRemove.Ok,okRemove.Message);
+    Assert(p.CargoCapacity==baseCap,"removal restores base CargoCapacity");
+    Assert(!p.InstalledHullMods.Contains("expanded_cargo_holds"),"expanded cargo mod removed");
+    EconomyChecks.Reconcile(w);
+    PlayerActions.Undock(w); Assert(!PlayerActions.RemoveHullMod(w,"hardened_shields").Ok,"undocked removal rejected");
+});
 Test("Slice 22 combat hull mods alter shields, armor, dissipation and thrust vs unmodded baseline",()=>{
     CombatWorld MakeHit(string? mod){ var w=new CombatWorld{ScenarioName="hullmod",Mode=CombatMode.Arena,Seed=7,RngState=7}; var d=CombatEngine.SpawnShip(w,"Defender",0,"patrol_frigate",0,0,0,FleetOrder.Hold); if(mod!=null) CombatEngine.ApplyHullModsToShip(d,new[]{mod}); d.FrontShield=d.Hull.MaxShield*0.5; d.RearShield=d.Hull.MaxShield*0.5; w.Projectiles.Add(new Projectile{Id=w.NextProjectileId++,Team=1,SourceShipId=99,X=-20,Y=0,Vx=600,Vy=0,Damage=22,DamageType=DamageType.Energy,Radius=2.8,RemainingTicks=10,Active=true}); return w; }
     var bw=MakeHit(null); CombatEngine.Step(bw); var bd=bw.Ships[0];
