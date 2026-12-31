@@ -413,7 +413,6 @@ public sealed partial class FleetMenu : PanelContainer
         double firepower = FlagshipFirepower(p) + p.Escorts.Sum(e => EscortFirepower(e));
         double totalShield = FlagshipHull(p).MaxShield + p.Escorts.Sum(e => HullForEscort(e).MaxShield);
         double totalHullMax = FlagshipHull(p).MaxHull + p.Escorts.Sum(e => HullForEscort(e).MaxHull);
-        double totalHullCur = FlagshipHull(p).MaxHull * p.CombatReadiness + p.Escorts.Sum(e => HullForEscort(e).MaxHull * e.HullFraction);
         double avgCr = (p.CombatReadiness + p.Escorts.Sum(e => e.CombatReadiness)) / shipCount;
         Color crColor = avgCr >= 0.70 ? Emerald : avgCr >= 0.40 ? Amber : Coral;
 
@@ -422,26 +421,12 @@ public sealed partial class FleetMenu : PanelContainer
         banner.AddThemeConstantOverride("separation", 6);
         banner.AddChild(MiniStat("SHIPS", $"{shipCount}", Cyan));
         banner.AddChild(MiniStat("TOTAL FIREPOWER", $"{firepower:0.0} DPS · {ComputeFleetCombatRating(p)}", Gold));
-        banner.AddChild(MiniStat("FLEET SHIELD / HULL", $"{totalShield:0} shield · {totalHullCur:0}/{totalHullMax:0} hull", Emerald));
+        double totalArmor = FlagshipHull(p).MaxArmor * (p.InstalledHullMods.Contains("heavy_armor") ? 1.35 : 1.0) + p.Escorts.Sum(e => HullForEscort(e).MaxArmor);
+        banner.AddChild(MiniStat("FLEET DEFENSES", $"{totalShield:N0} shd · {totalArmor:N0} arm · {totalHullMax:N0} hull", Emerald));
         banner.AddChild(MiniStat("CARGO & FUEL", $"{p.CargoUsed}/{p.CargoCapacity} cargo · {p.Fuel}/{p.FuelCapacity} fuel", Amber));
         banner.AddChild(MiniStat("AVG READINESS", $"{(int)Math.Round(avgCr * 100)}%", crColor));
         AddCard(banner);
 
-        // Phase 82: fleet-wide tactical readiness & combined firepower.
-        var flagshipHull82 = FlagshipHull(p);
-        double shieldMult = p.InstalledHullMods.Contains("shield_capacitor") ? 1.25 : 1.0;
-        double armorMult = p.InstalledHullMods.Contains("heavy_armor") ? 1.35 : 1.0;
-        double combinedShield = flagshipHull82.MaxShield * shieldMult + p.Escorts.Sum(e => HullForEscort(e).MaxShield);
-        double combinedHull = flagshipHull82.MaxHull + p.Escorts.Sum(e => HullForEscort(e).MaxHull);
-        double combinedArmor = flagshipHull82.MaxArmor * armorMult + p.Escorts.Sum(e => HullForEscort(e).MaxArmor);
-        Color readinessColor = avgCr >= 0.85 ? Emerald : avgCr >= 0.60 ? Amber : Coral;
-        var readinessStrip = new HBoxContainer();
-        readinessStrip.AddThemeConstantOverride("separation", 6);
-        readinessStrip.AddChild(MiniStat("TOTAL FIREPOWER", $"{firepower:0} DPS", Cyan));
-        readinessStrip.AddChild(MiniStat("COMBINED SHIELDS", $"{combinedShield:N0}", Cyan));
-        readinessStrip.AddChild(MiniStat("COMBINED HULL / ARM", $"{combinedHull:N0} / {combinedArmor:N0}", Emerald));
-        readinessStrip.AddChild(MiniStat("AVG READINESS", $"{avgCr * 100:0}% CR", readinessColor));
-        AddCard(readinessStrip);
         int lowCrCount = (p.CombatReadiness < 0.85 ? 1 : 0) + p.Escorts.Count(e => e.CombatReadiness < 0.85);
         if (lowCrCount > 0)
         {

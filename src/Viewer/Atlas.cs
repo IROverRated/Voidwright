@@ -9,6 +9,7 @@ public partial class Atlas : Node2D
 {
     const float LeftWidth = 240f;
     const float RightWidth = 316f;
+    const float TopBarHeight = 42f;
 
     // Seamless Zoom Layer Thresholds. Below SystemZoomThreshold the
     // view is GALACTIC (flows only — never individual ships).
@@ -85,6 +86,7 @@ public partial class Atlas : Node2D
     // DestSystemId: system containing the PoI (may differ from the
     // player's current system; autopilot hops gates until it arrives).
     sealed record AutoPilotDest(string Kind, int StationId, int TargetSys, int BodyIndex, string Label, int DestSystemId);
+    readonly List<(Rect2 Rect, int StationId)> _systemStationDockRects = new();
     int jumpTargetSys = -1;
     float jumpRemaining; // charge / vulnerable window
     float jumpTransitRemaining; // in-lane traversal after charging
@@ -2310,6 +2312,13 @@ public partial class Atlas : Node2D
             }
             else if (b.ButtonIndex == MouseButton.Left && b.Pressed)
             {
+                if (InSystemLayer && !AnyModalOpen)
+                {
+                    foreach (var (rect, stationId) in _systemStationDockRects)
+                    {
+                        if (rect.HasPoint(b.Position)) { QuickDockAtStation(stationId); return; }
+                    }
+                }
                 if (InSystemLayer && !jumping)
                 {
                     int viewSysId = (focusedSystemId >= 0 && focusedSystemId < econ.Map.Systems.Length) ? focusedSystemId : p.CurrentSystemId;
@@ -3329,6 +3338,7 @@ public partial class Atlas : Node2D
 
     void DrawSystemPilotLayer()
     {
+        _systemStationDockRects.Clear();
         var w = campaign!.World;
         var econ = w.Economy;
         var p = econ.Player!;
@@ -3736,9 +3746,98 @@ public partial class Atlas : Node2D
             : $"REMOTE SYSTEM  /  {sysLabel.ToUpperInvariant()}  (PRESS F TO RETURN TO YOUR SHIP · SCROLL OUT FOR GALAXY)";
         if (!TitleVisible)
             DrawHudPill(new(LeftWidth + 14, 50), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
+        DrawSystemStationStrip(econ, viewSysId);
         DrawStatusTicker();
         DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
         DrawFlightInstrumentPanel(econ, viewSysId, playerIsHere);
+    }
+
+    // Phase 84: compact top-right quick-dock strip for stations in the
+    // viewed system. Pure _Draw only; clickable [Dock] rects are recorded
+    // in _systemStationDockRects for the left-click handler in _Input.
+    void DrawSystemStationStrip(EconomyWorld econ, int viewSysId)
+    {
+        if (AnyModalOpen || InCombat) return;
+        var p = econ.Player;
+        if (p == null) return;
+        var stations = econ.Stations.Where(s => s.SystemId == viewSysId).Take(5).ToList();
+        if (stations.Count == 0) return;
+        const float panelW = 212f, headerH = 22f, rowH = 30f;
+        float panelX = Size.X - RightWidth - 224f;
+        float panelY = TopBarHeight + 12f;
+        var panel = new Rect2(new Vector2(panelX, panelY), new Vector2(panelW, headerH + stations.Count * rowH + 6f));
+        DrawRect(panel, HudPanelBg);
+        DrawRect(panel, HudBorder, filled: false, width: 1f);
+        var font = ThemeDB.FallbackFont;
+        DrawString(font, panel.Position + new Vector2(8f, 15f), "SYSTEM STATIONS", fontSize: 10, modulate: cyan);
+        for (int i = 0; i < stations.Count; i++)
+        {
+            var st = stations[i];
+            float rowY = panelY + headerH + i * rowH;
+            string name = st.Name;
+            if (font.GetStringSize(name, HorizontalAlignment.Left, -1, 11).X > 138f)
+            {
+                while (name.Length > 1 && font.GetStringSize(name + "…", HorizontalAlignment.Left, -1, 11).X > 138f)
+                    name = name[..^1].TrimEnd();
+                name += "…";
+            }
+            DrawString(font, new Vector2(panelX + 8f, rowY + 13f), name, fontSize: 11, modulate: pale);
+            DrawString(font, new Vector2(panelX + 8f, rowY + 26f), (st.Role ?? "station").ToUpperInvariant(), fontSize: 9, modulate: dim);
+            bool dockedHere = p.DockedStationId == st.Id;
+            var pill = new Rect2(new Vector2(panelX + panelW - 60f, rowY + 5f), new Vector2(52f, 20f));
+            if (dockedHere)
+            {
+                DrawRect(pill, new Color(emerald, 0.18f));
+                DrawRect(pill, emerald, filled: false, width: 1f);
+                float w = font.GetStringSize("[Docked]", HorizontalAlignment.Left, -1, 10).X;
+                DrawString(font, pill.Position + new Vector2((pill.Size.X - w) / 2f, 14f), "[Docked]", fontSize: 10, modulate: emerald);
+            }
+            else
+            {
+                DrawRect(pill, new Color(cyan, 0.12f));
+                DrawRect(pill, cyan, filled: false, width: 1f);
+                float w = font.GetStringSize("[Dock]", HorizontalAlignment.Left, -1, 10).X;
+                DrawString(font, pill.Position + new Vector2((pill.Size.X - w) / 2f, 14f), "[Dock]", fontSize: 10, modulate: cyan);
+                _systemStationDockRects.Add((pill, st.Id));
+            }
+        }
+    }
+
+    void QuickDockAtStation(int stationId)
+    {
+        if (campaign?.World.Economy.Player == null || InCombat || jumping) return;
+        var econ = campaign.World.Economy;
+        var p = econ.Player;
+        var st = econ.Stations.FirstOrDefault(s => s.Id == stationId);
+        if (st == null) return;
+        if (st.SystemId != p.CurrentSystemId)
+        {
+            campaign.LastStatus = "Fly to this system to dock.";
+            RefreshUi();
+            QueueRedraw();
+            return;
+        }
+        if (p.DockedStationId == stationId)
+        {
+            if (dockMenu != null) { CloseOtherMenus(dockMenu); dockMenu.SelectTab(0); dockMenu.Visible = true; dockMenu.Refresh(econ); }
+            RefreshUi();
+            QueueRedraw();
+            return;
+        }
+        var (ok, msg) = PlayerActions.Dock(econ, stationId);
+        shipVel = Vector2.Zero;
+        shipPos = LocalStationPos(econ, st);
+        campaign.LastStatus = msg;
+        CampaignEngine.RefreshLocalIntel(campaign);
+        if (ok && dockMenu != null)
+        {
+            CloseOtherMenus(dockMenu);
+            dockMenu.SelectTab(0);
+            dockMenu.Visible = true;
+            dockMenu.Refresh(econ);
+        }
+        RefreshUi();
+        QueueRedraw();
     }
 
     // Visual Slice 33: bottom-left flight instrument strip for Local Flight.
