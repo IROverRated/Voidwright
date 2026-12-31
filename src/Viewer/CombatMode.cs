@@ -937,6 +937,29 @@ public partial class Atlas
         }
     }
 
+    // Phase W9: Newtonian drift/velocity vector for the player flagship.
+    // World-space only; zero per-frame allocations (locals + DrawLine only).
+    void DrawPlayerDriftVector(CombatWorld w)
+    {
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        double speed = Math.Sqrt(player.Vx * player.Vx + player.Vy * player.Vy);
+        if (speed <= 12.0) return;
+        var sp = CombatToScreen(player.X, player.Y);
+        float r = (float)player.Hull.Radius * combatZoom;
+        double angle = Math.Atan2(player.Vy, player.Vx);
+        var dir = new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle));
+        float len = Math.Clamp((float)speed * 0.25f * combatZoom, 12f, 52f);
+        var start = sp + dir * (r + 6f);
+        var tip = start + dir * len;
+        var col = new Color(0.40f, 0.88f, 0.78f, 0.45f);
+        DrawLine(start, tip, col, 1.5f, true);
+        // Tiny open chevron arrowhead at the tip.
+        var perp = new Vector2(-dir.Y, dir.X);
+        DrawLine(tip, tip - dir * 8f + perp * 4f, col, 1.5f, true);
+        DrawLine(tip, tip - dir * 8f - perp * 4f, col, 1.5f, true);
+    }
+
     string CombatViewTier => combatZoom >= 0.70f ? "PILOT" : combatZoom >= 0.28f ? "TACTICAL" : "FLEET";
 
     // Visual Slice 26: live fleet order vectors. Shown in Tactical/Fleet
@@ -1715,6 +1738,7 @@ public partial class Atlas
         DrawFleetOrderVectors(w);
         DrawPlayerWeaponRangeRings(w);
         DrawPlayerForwardBoresight(w);
+        DrawPlayerDriftVector(w);
 
         bool fleetSymbols = combatZoom < 0.28f;
         bool tacticalCues = combatZoom < 0.70f;

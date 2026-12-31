@@ -1561,6 +1561,32 @@ Test("Phase W1 AngularInertia_CapitalTurnsSlowerThanFighter",()=>{
     Assert(fighterTicks<60,$"fighter reaches 90deg quickly ({fighterTicks} ticks)");
     Assert(carrierTicks>60 && carrierTicks>fighterTicks*3,$"carrier turns far slower ({carrierTicks} vs {fighterTicks} ticks)");
 });
+Test("Phase W9 PlayerManualTurning_CapitalCarriesRotationalMomentum",()=>{
+    var w=new CombatWorld{ ScenarioName="w9-manual-inertia", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var carrier=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold,isPlayer:true);
+    var interceptor=CombatEngine.SpawnShip(w,"Dart",0,"interceptor",0,2000,0,FleetOrder.Hold,isPlayer:true);
+    Assert(carrier.IsPlayerControlled && interceptor.IsPlayerControlled,"Both ships should be player-controlled");
+    // Full right turn (Turn=1) for 10 ticks: both build AngularVel smoothly.
+    var right=new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:true,Fire:false);
+    double carrierFirstTick=0, interceptorFirstTick=0;
+    for(int i=0;i<10;i++){
+        CombatEngine.Step(w,right);
+        if(i==0){ carrierFirstTick=carrier.AngularVel; interceptorFirstTick=interceptor.AngularVel; }
+    }
+    Assert(carrierFirstTick>0 && carrierFirstTick<carrier.Hull.TurnRate,$"Carrier AngularVel should ramp, not snap (got {carrierFirstTick})");
+    Assert(interceptorFirstTick>0 && interceptorFirstTick<interceptor.Hull.TurnRate,$"Interceptor AngularVel should ramp, not snap (got {interceptorFirstTick})");
+    Assert(carrier.AngularVel>0 && interceptor.AngularVel>0,"Both ships should build AngularVel under full right turn");
+    Assert(interceptor.AngularVel>carrier.AngularVel,$"Interceptor should spin faster than carrier ({interceptor.AngularVel} vs {carrier.AngularVel})");
+    Assert(interceptor.Angle>carrier.Angle*2,$"Interceptor should rotate significantly further than carrier ({interceptor.Angle} vs {carrier.Angle})");
+    double carrierPeak=carrier.AngularVel;
+    // Release turn (Turn=0) for 5 ticks: carrier damps gradually, not in 1 tick.
+    var released=new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false);
+    CombatEngine.Step(w,released);
+    Assert(carrier.AngularVel>0 && carrier.AngularVel<carrierPeak,$"Carrier should still carry rotational momentum after 1 released tick ({carrier.AngularVel} vs peak {carrierPeak})");
+    double afterFirstRelease=carrier.AngularVel;
+    for(int i=0;i<4;i++) CombatEngine.Step(w,released);
+    Assert(carrier.AngularVel>0 && carrier.AngularVel<afterFirstRelease,$"Carrier AngularVel should damp over multiple ticks, not snap to 0 (got {carrier.AngularVel})");
+});
 Test("Phase 3 LockedTargetId directs player turrets to locked enemy instead of nearest",()=>{
     var w=new CombatWorld{ ScenarioName="lock", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var player=CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);

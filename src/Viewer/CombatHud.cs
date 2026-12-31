@@ -45,7 +45,11 @@ public partial class Atlas
             DrawArc(thumb.GetCenter(), 22f, 0f, MathF.PI, 16, new Color(violet, 0.25f + 0.75f * rearFrac), 1.5f + 2f * rearFrac, true);
         }
         DrawString(font, origin + new Vector2(52f, 22f), player.Name, fontSize: 13, modulate: pale);
-        DrawString(font, origin + new Vector2(52f, 38f), player.Hull.DisplayName, fontSize: 10, modulate: dim);
+        // Phase W9: flagship tonnage on the hull subtitle line. The
+        // BAL/FWD/AFT tag is right-aligned on the same row; the subtitle
+        // starts at x+52 and the longest hull name + tonnage stays well
+        // clear of the right-aligned tag at panelW - tagW - 8.
+        DrawString(font, origin + new Vector2(52f, 38f), $"{player.Hull.DisplayName} · {player.Hull.Mass:0}t", fontSize: 10, modulate: dim);
         // Visual Slice 31: speed gauge in the header/status area.
         string spdText = $"SPD {Math.Sqrt(player.Vx * player.Vx + player.Vy * player.Vy):0}/{player.Hull.MaxSpeed:0}";
         float spdW = font.GetStringSize(spdText, HorizontalAlignment.Left, -1, 10).X;
