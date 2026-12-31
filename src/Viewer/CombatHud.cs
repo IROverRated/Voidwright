@@ -156,6 +156,8 @@ public partial class Atlas
     readonly (Rect2 Rect, FleetOrder Order)[] _lastOrderPillRects = new (Rect2, FleetOrder)[6];
     Rect2 _lastSysBtnRect;
     Rect2 _lastAutofirePillRect;
+    Rect2 _lastCombatSpeedPillRect;
+    Rect2 _lastFreeCamPillRect;
     readonly List<(Rect2 Rect, int ShipId)> _lastRosterCardRects = new();
 
     // Shared geometry for the weapon strip so input hit-testing matches _Draw.
@@ -560,12 +562,25 @@ public partial class Atlas
             pillsW += font.GetStringSize($"[{key}] {label}", HorizontalAlignment.Left, -1, 11).X + pillPadX * 2f + pillGap;
         pillsW -= pillGap;
         float extraW = font.GetStringSize(extraKeys, HorizontalAlignment.Left, -1, 11).X;
-        float panelW = Math.Max(font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X, pillsW + pillGap + extraW) + 24f;
+        // Phase 30: reserve top-right space for the clickable speed pill.
+        string speedText = _combatSpeedScale switch { <= 0.75f => "0.5×", >= 1.25f => "1.5×", _ => "1.0×" };
+        float speedPillW = font.GetStringSize(speedText, HorizontalAlignment.Left, -1, 11).X + 16f;
+        float panelW = Math.Max(font.GetStringSize(line1, HorizontalAlignment.Left, -1, 12).X, pillsW + pillGap + extraW) + 24f + speedPillW + 8f;
         float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
         var rect = new Rect2(new Vector2(centerX - panelW / 2f, 10f), new Vector2(panelW, 52f));
         DrawRect(rect, HudPanelBg);
         DrawRect(rect, HudBorder, filled: false, width: 1f);
         DrawString(font, rect.Position + new Vector2(12f, 16f), line1, fontSize: 12, modulate: pale);
+        {
+            var pill = new Rect2(new Vector2(rect.Position.X + rect.Size.X - speedPillW - 8f, rect.Position.Y + 4f), new Vector2(speedPillW, 18f));
+            _lastCombatSpeedPillRect = pill;
+            Color pillCol = _combatSpeedScale switch { <= 0.75f => amber, >= 1.25f => mint, _ => cyan };
+            bool hovered = pill.HasPoint(GetViewport().GetMousePosition());
+            DrawRect(pill, new Color(pillCol, hovered ? 0.35f : 0.22f));
+            DrawRect(pill, pillCol, filled: false, width: hovered ? 2f : 1f);
+            float tw = font.GetStringSize(speedText, HorizontalAlignment.Left, -1, 11).X;
+            DrawString(font, pill.Position + new Vector2((pill.Size.X - tw) / 2f, 13f), speedText, fontSize: 11, modulate: pillCol);
+        }
         float x = rect.Position.X + 12f;
         float pillY = rect.Position.Y + 26f;
         int pillIndex = 0;
@@ -594,6 +609,29 @@ public partial class Atlas
             x += pillW + pillGap;
         }
         DrawString(font, new Vector2(x, pillY + 13f), extraKeys, fontSize: 11, modulate: dim);
+        // Phase 30: subtle free-cam indicator / follow shortcut, below the header.
+        if (!combatFollowPlayer && !captureMode)
+        {
+            const string freeText = "FREE CAM · [C] FOLLOW";
+            float fw = font.GetStringSize(freeText, HorizontalAlignment.Left, -1, 10).X + 16f;
+            var pill = new Rect2(new Vector2(rect.Position.X + rect.Size.X - fw - 8f, rect.Position.Y + rect.Size.Y + 4f), new Vector2(fw, 16f));
+            _lastFreeCamPillRect = pill;
+            bool hovered = pill.HasPoint(GetViewport().GetMousePosition());
+            DrawRect(pill, new Color(cyan, hovered ? 0.3f : 0.15f));
+            DrawRect(pill, new Color(cyan, 0.7f), filled: false, width: 1f);
+            float tw = font.GetStringSize(freeText, HorizontalAlignment.Left, -1, 10).X;
+            DrawString(font, pill.Position + new Vector2((pill.Size.X - tw) / 2f, 12f), freeText, fontSize: 10, modulate: cyan);
+        }
+        else _lastFreeCamPillRect = default;
+    }
+
+    // Phase 30: cycle 1.0x -> 1.5x -> 0.5x -> 1.0x (direction +1) or reverse.
+    void CycleCombatSpeed(int direction)
+    {
+        float[] speeds = [0.5f, 1.0f, 1.5f];
+        int idx = Array.IndexOf(speeds, _combatSpeedScale);
+        if (idx < 0) idx = 1;
+        _combatSpeedScale = speeds[(idx + direction + speeds.Length) % speeds.Length];
     }
 
     void DrawBattleConcludedBanner(CombatWorld w)
@@ -674,6 +712,8 @@ public partial class Atlas
     bool TryHandleCombatHudClick(Vector2 screenPos)
     {
         if (combatWorld == null) return false;
+        if (_lastCombatSpeedPillRect.HasPoint(screenPos)) { CycleCombatSpeed(1); QueueRedraw(); return true; }
+        if (_lastFreeCamPillRect.HasPoint(screenPos)) { combatFollowPlayer = true; QueueRedraw(); return true; }
         foreach (var (rect, order) in _lastOrderPillRects)
             if (rect.HasPoint(screenPos)) { IssueFleetOrder(order); QueueRedraw(); return true; }
         if (_lastSysBtnRect.HasPoint(screenPos))

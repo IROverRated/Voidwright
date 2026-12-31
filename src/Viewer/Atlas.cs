@@ -173,6 +173,7 @@ public partial class Atlas : Node2D
     bool combatSystemKeyPrev;
     bool _combatPaused; // Visual Slice 26: tactical pause freezes CombatEngine.Step only.
     bool _combatAutofire = true;
+    float _combatSpeedScale = 1.0f; // Phase 30: 0.5x / 1.0x / 1.5x tactical speed.
 
     bool InCombat => campaign?.ActiveEncounter != null;
     bool AnyModalOpen => NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || titleScreen?.Visible == true || poiMenu?.Visible == true;
@@ -974,6 +975,7 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
         _combatPaused = false;
+        _combatSpeedScale = 1.0f;
         RefreshUi();
         QueueRedraw();
     }
@@ -999,6 +1001,7 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = true;
         _combatPaused = false;
+        _combatSpeedScale = 1.0f;
         var pl = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         combatCamPos = pl != null ? new Vector2((float)pl.X, (float)pl.Y) : new Vector2((float)combatWorld.Ships.Average(s => s.X), (float)combatWorld.Ships.Average(s => s.Y));
         campaign.LastStatus = $"Skirmish started: {scenarioId} ({mode}, flagship {playerHullId}).";
@@ -1022,6 +1025,7 @@ public partial class Atlas : Node2D
         _targetCombatZoom = combatZoom;
         combatFollowPlayer = false;
         _combatPaused = false;
+        _combatSpeedScale = 1.0f;
         combatCamPos = new Vector2((float)campaign.ActiveEncounter.Ships.Average(s => s.X), (float)campaign.ActiveEncounter.Ships.Average(s => s.Y));
         campaign.LastStatus = "Capital Fleet Skirmish started.";
         RefreshUi();
@@ -1388,7 +1392,7 @@ public partial class Atlas : Node2D
                     Autofire: _combatAutofire);
                 combatShieldKeyPrev = shieldKey;
                 combatSystemKeyPrev = systemKey;
-                combatAccum += delta;
+                combatAccum += delta * _combatSpeedScale;
                 int steps = 0;
                 while (combatAccum >= CombatWorld.Dt && steps < 3)
                 {
@@ -1840,6 +1844,27 @@ public partial class Atlas : Node2D
             {
                 int idx = (int)(fk2.Keycode - Key.F1);
                 ToggleWeaponHoldFire(idx); QueueRedraw(); return;
+            }
+            // Phase 30: tactical speed via [ / ] and free-cam follow via C / Home.
+            // Key.F stays exclusively for the Ship System (see _Process).
+            if (e is InputEventKey sk && sk.Pressed && !sk.Echo && sk.Keycode is Key.Bracketleft or Key.Bracketright)
+            {
+                CycleCombatSpeed(sk.Keycode == Key.Bracketright ? 1 : -1); QueueRedraw(); return;
+            }
+            if (e is InputEventKey ck2 && ck2.Pressed && !ck2.Echo && ck2.Keycode is Key.C or Key.Home)
+            {
+                combatFollowPlayer = true; QueueRedraw(); return;
+            }
+            if (e is InputEventMouseButton mid && mid.ButtonIndex == MouseButton.Middle)
+            {
+                if (mid.Pressed) combatFollowPlayer = false;
+                QueueRedraw(); return;
+            }
+            if (e is InputEventMouseMotion mm && mm.ButtonMask.HasFlag(MouseButtonMask.Middle))
+            {
+                combatFollowPlayer = false;
+                combatCamPos -= mm.Relative / Math.Max(0.0001f, combatZoom);
+                QueueRedraw(); return;
             }
             if (e is InputEventMouseButton lb && lb.Pressed && lb.ButtonIndex == MouseButton.Left)
             {
