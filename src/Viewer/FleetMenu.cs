@@ -690,6 +690,7 @@ public sealed partial class FleetMenu : PanelContainer
             blueprint.AddChild(MakeLabel($"{p.Escorts[_selectedShipIndex - 1].Kills} kills · {p.Escorts[_selectedShipIndex - 1].BattlesSurvived} battles", Gold, 11));
         blueprint.AddChild(bpHead);
         blueprint.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
+        blueprint.AddChild(MakeLabel(HullCatalog.RoleDoctrine(hull), Cyan, 11, autowrap: true));
         var renameRow = new HBoxContainer();
         renameRow.AddThemeConstantOverride("separation", 6);
         var renameEdit = new LineEdit { Text = shipName, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 26) };
@@ -798,6 +799,7 @@ public sealed partial class FleetMenu : PanelContainer
         double speed = hasThrusters ? hull.MaxSpeed * 1.2 : hull.MaxSpeed;
         double turn = hasThrusters ? hull.TurnRate * 1.2 : hull.TurnRate;
         AddSpecRow(specs, "TOP SPEED / TURN", $"{speed:0} u/s · {turn:0.0} rad/s" + (hasThrusters ? " (+20%)" : ""), speed / 300.0, Mint, hasThrusters ? Emerald : null, compareHull, speed, compareShort);
+        AddSpecRow(specs, "MASS / TURN", $"{hull.Mass:0}t · {hull.TurnRate:0.00} rad/s", hull.Mass / 900.0, Cyan, null, compareHull, hull.Mass, compareShort, compareHull?.Mass);
         double fittedDps = isFlagship ? FlagshipFirepower(p) : EscortFirepower(p.Escorts[_selectedShipIndex - 1]);
         AddSpecRow(specs, "DPS", $"{fittedDps:0.0} DPS", fittedDps / 300.0, Gold, null, compareHull, fittedDps, compareShort, compareHull == null ? null : HullFirepower(compareHull));
         AddCardTo(right, specs);

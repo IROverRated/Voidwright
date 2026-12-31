@@ -109,6 +109,19 @@ public sealed record HullDef(
 
 public static class HullCatalog
 {
+    /// <summary>Concise battlefield-role doctrine tagline for a hull.</summary>
+    public static string RoleDoctrine(HullDef hull) => hull.Role switch
+    {
+        "carrier" => "Backline capital anchor · Heavy siege artillery, 3× PD umbrella & 3-fighter wing",
+        "cruiser" => "Heavy line-of-battle warship · Spinal railgun, broadside lance & dual PD",
+        "destroyer" => "Mid-weight strike anchor · Twin railguns & salvo missiles for escort hunting",
+        "frigate" => "Fast fragile skirmisher · High-speed screen with fortress shield",
+        "corvette" => "Hit-and-run flanker · Sweeps behind capital arcs for +25% flank crits",
+        "fighter" => "Ultra-agile glass-cannon interceptor · High-speed dogfight swarm",
+        "freighter" => "Armored cargo hauler · Cautious standoff with burn drive",
+        _ => ""
+    };
+
     public static readonly HullDef Interceptor = new(
         Id: "interceptor",
         DisplayName: "Dart Interceptor",

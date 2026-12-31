@@ -1116,6 +1116,21 @@ public static class CombatEngine
         FireTurrets(world, s, enemy, manualPrimaryFire: null);
     }
 
+    /// <summary>Turret traverse speed (rad/s) by weapon weight: PD CIWS snaps
+    /// rapidly, massive capital siege batteries traverse slowly, medium
+    /// turrets are intermediate, light mounts are agile.</summary>
+    public static double TurretSlewRate(HardpointDef hp) => hp.WeaponKind == "pd" ? 12.0
+        : hp.Damage >= 55 ? 1.4
+        : hp.Damage >= 25 ? 3.2
+        : 6.0;
+
+    static void SlewTurret(CombatShip s, TurretState turret, HardpointDef hp, double desired)
+    {
+        double aimDiff = WrapAngle(desired - turret.AimAngle);
+        double maxSlew = TurretSlewRate(hp) * CombatWorld.Dt;
+        turret.AimAngle = ClampToTraverse(s.Angle + hp.NeutralAngle, WrapAngle(turret.AimAngle + Math.Clamp(aimDiff, -maxSlew, maxSlew)), hp.TraverseLimitRad);
+    }
+
     static void FireTurrets(CombatWorld world, CombatShip s, CombatShip? enemy, bool? manualPrimaryFire, bool autofire = false)
     {
         if (s.Venting || s.IsOverloaded || (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak))
@@ -1149,8 +1164,9 @@ public static class CombatEngine
                 if (missile != null)
                 {
                     double aim = Math.Atan2(missile.Y - wy, missile.X - wx);
-                    turret.AimAngle = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
-                    if (turret.Cooldown == 0 && !s.IsOverloaded)
+                    double pdClamped = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
+                    SlewTurret(s, turret, hp, pdClamped);
+                    if (turret.Cooldown == 0 && !s.IsOverloaded && Math.Abs(WrapAngle(aim - turret.AimAngle)) <= 0.45)
                     {
                         turret.Cooldown = Math.Max(2, hp.CooldownTicks - Math.Clamp(s.Skills.Gunnery, 0, 3));
                         s.SoftFlux += hp.Damage * 0.55 * (1.0 - 0.08 * Math.Clamp(s.Skills.Gunnery, 0, 3));
@@ -1194,14 +1210,14 @@ public static class CombatEngine
                     }
                     if (fighter != null)
                     {
-                        if (turret.Cooldown == 0 && !s.IsOverloaded)
+                        double aim = Math.Atan2(fighter.Y - wy, fighter.X - wx);
+                        double flakClamped = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
+                        SlewTurret(s, turret, hp, flakClamped);
+                        if (turret.Cooldown == 0 && !s.IsOverloaded && Math.Abs(WrapAngle(aim - turret.AimAngle)) <= 0.22)
                         {
-                            double aim = Math.Atan2(fighter.Y - wy, fighter.X - wx);
-                            double flakClamped = ClampToTraverse(s.Angle + hp.NeutralAngle, aim, hp.TraverseLimitRad);
-                            turret.AimAngle = flakClamped;
                             turret.Cooldown = Math.Max(2, hp.CooldownTicks - Math.Clamp(s.Skills.Gunnery, 0, 3));
                             s.SoftFlux += hp.Damage * 0.55 * (1.0 - 0.08 * Math.Clamp(s.Skills.Gunnery, 0, 3));
-                            FireProjectile(world, s, hp, wx, wy, flakClamped, fighter);
+                            FireProjectile(world, s, hp, wx, wy, turret.AimAngle, fighter);
                             int flakBurstCount = EffectiveBurstCount(s, hp);
                             if (flakBurstCount > 1)
                             {
@@ -1226,10 +1242,10 @@ public static class CombatEngine
                 {
                     double ba = LeadAngle(wx, wy, enemy.X, enemy.Y, enemy.Vx, enemy.Vy, hp.ProjectileSpeed);
                     double bc = ClampToTraverse(s.Angle + hp.NeutralAngle, ba, hp.TraverseLimitRad);
-                    turret.AimAngle = bc;
+                    SlewTurret(s, turret, hp, bc);
                     if (Dist(wx, wy, enemy.X, enemy.Y) <= EffectiveHardpointRange(s, hp))
                     {
-                        FireProjectile(world, s, hp, wx, wy, bc, enemy);
+                        FireProjectile(world, s, hp, wx, wy, turret.AimAngle, enemy);
                         turret.BurstRemaining--;
                         if (turret.BurstRemaining > 0) turret.BurstTimer = hp.BurstIntervalTicks;
                     }
@@ -1245,7 +1261,7 @@ public static class CombatEngine
                 : s.Angle + hp.NeutralAngle;
 
             double clamped = ClampToTraverse(s.Angle + hp.NeutralAngle, targetAngle, hp.TraverseLimitRad);
-            turret.AimAngle = clamped;
+            SlewTurret(s, turret, hp, clamped);
 
             if (turret.Cooldown > 0 || s.IsOverloaded) continue;
 
@@ -1253,11 +1269,11 @@ public static class CombatEngine
                 ? manualPrimaryFire.Value && hp.WeaponKind != "pd"
                 : (enemy != null
                    && Dist(wx, wy, enemy.X, enemy.Y) <= EffectiveHardpointRange(s, hp)
-                   && Math.Abs(WrapAngle(targetAngle - clamped)) <= 0.22);
+                   && Math.Abs(WrapAngle(targetAngle - turret.AimAngle)) <= 0.22);
             if (manualPrimaryFire.HasValue && !manualPrimaryFire.Value && autofire && hp.WeaponKind != "pd")
                 shouldFire = enemy != null
                     && Dist(wx, wy, enemy.X, enemy.Y) <= EffectiveHardpointRange(s, hp)
-                    && Math.Abs(WrapAngle(targetAngle - clamped)) <= 0.22;
+                    && Math.Abs(WrapAngle(targetAngle - turret.AimAngle)) <= 0.22;
 
             if (!shouldFire) continue;
 
@@ -1266,11 +1282,11 @@ public static class CombatEngine
 
             if (hp.BeamDurationTicks > 0 && hp.WeaponKind != "pd")
             {
-                FireBeam(world, s, hp, wx, wy, clamped, ti);
+                FireBeam(world, s, hp, wx, wy, turret.AimAngle, ti);
                 continue;
             }
 
-            FireProjectile(world, s, hp, wx, wy, clamped, enemy);
+            FireProjectile(world, s, hp, wx, wy, turret.AimAngle, enemy);
             int burstCount = EffectiveBurstCount(s, hp);
             if (burstCount > 1)
             {

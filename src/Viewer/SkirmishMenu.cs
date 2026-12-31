@@ -283,6 +283,8 @@ public sealed partial class SkirmishMenu : PanelContainer
         pills.AddChild(MakePill($"SYS: {hull.ShipSystem}", Violet));
         info.AddChild(pills);
         info.AddChild(MakeLabel($"SHD {hull.MaxShield:0} · ARM {hull.MaxArmor:0} · HULL {hull.MaxHull:0} · SPD {hull.MaxSpeed:0} · FLUX {hull.MaxFlux:0}", Muted, 12));
+        info.AddChild(MakeLabel($"MASS {hull.Mass:0}t", Cyan, 11));
+        info.AddChild(MakeLabel(HullCatalog.RoleDoctrine(hull), Cyan, 11));
 
         _preview.AddChild(MakeLabel("WEAPON HARDPOINTS", Gold, 12));
         var fitted = BuildFittedWeapons(hull);

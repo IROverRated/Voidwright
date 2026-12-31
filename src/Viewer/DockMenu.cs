@@ -1482,6 +1482,8 @@ public sealed partial class DockMenu : PanelContainer
             stats.AddChild(DeltaTag("SPD", hull.MaxSpeed, flagship.MaxSpeed));
             stats.AddChild(DeltaTag("FLUX", hull.MaxFlux, flagship.MaxFlux));
             center.AddChild(stats);
+            center.AddChild(MakeLabel($"MASS {hull.Mass:0}t", Cyan, 11));
+            center.AddChild(MakeLabel(HullCatalog.RoleDoctrine(hull), Cyan, 11, autowrap: true));
             string weapons = "Weapons: " + string.Join(" · ", hull.Hardpoints.Select(hp => $"{hp.Name} ({ArchetypeBadge(hp.Archetype)})"));
             center.AddChild(MakeLabel(weapons, Muted, 12, autowrap: true));
             center.AddChild(CostCheckLabel(world, station, 4, 3, 2, 600));

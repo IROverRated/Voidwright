@@ -847,11 +847,11 @@ Test("MarketIntel tier survives WorldSave round-trip",()=>{
 
 // P4 Combat Comparison tests
 Test("P4 convoy ambush deterministic replay and Continuous vs Arena comparison",()=>{
-    var c1=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous),900);
-    var c2=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous),900);
-    var a1=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Arena),900);
+    var c1=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous),1800);
+    var c2=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Continuous),1800);
+    var a1=CombatEngine.Run(CombatScenarios.ConvoyAmbush(42,CombatMode.Arena),1800);
     Assert(c1.OutcomeHash==c2.OutcomeHash,"Continuous replay mismatch");
-    Assert(c1.IsOver && a1.IsOver,"Convoy ambush should resolve within 900 ticks");
+    Assert(c1.IsOver && a1.IsOver,"Convoy ambush should resolve within 1800 ticks");
     Assert(c1.ShotsFired>100 && c1.MissilesIntercepted>0,"Expected shots and point-defense missile interceptions");
     Assert(c1.ReinforcementsArrived==2,"Expected 2 QRF reinforcements to arrive");
 });
@@ -1221,7 +1221,7 @@ Test("Slice 28 Fragmentation PD intercepts incoming missile; ship without PD tak
     double hullBefore=pdShip.HullHp, armorBefore=pdShip.Armor, frontBefore=pdShip.FrontShield, rearBefore=pdShip.RearShield;
     var missile=new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=100, Y=0, Vx=-100, Vy=0, Damage=36, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30 };
     w.Projectiles.Add(missile);
-    CombatEngine.Step(w);
+    for(int i=0;i<12 && w.MissilesIntercepted==0;i++) CombatEngine.Step(w);
     Assert(w.MissilesIntercepted>=1,$"PD should intercept missile, got {w.MissilesIntercepted}");
     Assert(!missile.Active,"Intercepted missile should be deactivated");
     Assert(pdShip.HullHp==hullBefore && pdShip.Armor==armorBefore && pdShip.FrontShield==frontBefore && pdShip.RearShield==rearBefore,"PD ship should take 0 damage");
@@ -1447,7 +1447,7 @@ Test("Phase 2 PointDefense intercept spawns PD beam and pd_intercept impact",()=
     var w=new CombatWorld{ ScenarioName="pd-beam", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     CombatEngine.SpawnShip(w,"PD",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
     w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=100, Y=0, Vx=-100, Vy=0, Damage=36, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30, Archetype=WeaponArchetype.MissileSalvo, BaseSpeed=300 });
-    CombatEngine.Step(w);
+    for(int i=0;i<12 && w.MissilesIntercepted==0;i++) CombatEngine.Step(w);
     Assert(w.Beams.Any(b=>b.Archetype==WeaponArchetype.PointDefense && b.HitTarget),"PD intercept should spawn a PointDefense beam");
     Assert(w.Impacts.Any(i=>i.Kind=="pd_intercept"),"PD intercept should record a pd_intercept impact");
 });
@@ -1640,6 +1640,55 @@ Test("Phase W2 FlakScreen_EngagesHostileFighters",()=>{
     Assert(w.Projectiles.Any(p=>p.SourceShipId==carrier.Id && p.Archetype==WeaponArchetype.FlakCannon && p.DamageType==DamageType.Fragmentation),"Flak projectiles fired at fighter");
 });
 
+Test("Phase W5 TurretSlew_HeavyCapitalSlowerThanPd",()=>{
+    Assert(CombatEngine.TurretSlewRate(HullCatalog.BastionCarrier.Hardpoints[0])==1.4,"Siege lance slew 1.4 rad/s");
+    Assert(CombatEngine.TurretSlewRate(HullCatalog.BastionCarrier.Hardpoints[3])==12.0,"PD slew 12 rad/s");
+    Assert(CombatEngine.TurretSlewRate(HullCatalog.HeavyCruiser.Hardpoints[2])==3.2,"Medium turret slew 3.2 rad/s");
+    Assert(CombatEngine.TurretSlewRate(HullCatalog.PatrolFrigate.Hardpoints[1])==6.0,"Light turret slew 6 rad/s");
+    var w=new CombatWorld{ ScenarioName="w5-slew", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var carrier=CombatEngine.SpawnShip(w,"Bastion",0,"carrier_bastion",0,0,0,FleetOrder.Hold);
+    CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",300*Math.Cos(0.5),300*Math.Sin(0.5),Math.PI,FleetOrder.Hold);
+    CombatEngine.Step(w);
+    var siege=carrier.Turrets.First(t=>t.Def.Name=="Port Siege Tachyon Lance");
+    var pd=carrier.Turrets.First(t=>t.Def.Name=="Fore Flak Screen");
+    Assert(Math.Abs(siege.AimAngle)>0.02 && Math.Abs(siege.AimAngle)<0.08,$"Siege slews ~1.4*Dt, not snap to 0.5 (got {siege.AimAngle})");
+    Assert(Math.Abs(pd.AimAngle)>0.3 && Math.Abs(pd.AimAngle)<=0.45,$"PD slews ~12*Dt (got {pd.AimAngle})");
+    Assert(Math.Abs(pd.AimAngle)>4*Math.Abs(siege.AimAngle),"PD slews much faster than siege");
+});
+Test("Phase W5 RoleDoctrine_AllHullsHaveTagline",()=>{
+    Assert(HullCatalog.RoleDoctrine(HullCatalog.BastionCarrier).Contains("Backline capital anchor"),"Carrier doctrine");
+    Assert(HullCatalog.RoleDoctrine(HullCatalog.HeavyCruiser).Contains("line-of-battle"),"Cruiser doctrine");
+    Assert(HullCatalog.RoleDoctrine(HullCatalog.LancerDestroyer).Contains("strike anchor"),"Destroyer doctrine");
+    Assert(HullCatalog.RoleDoctrine(HullCatalog.PatrolFrigate).Contains("skirmisher"),"Frigate doctrine");
+    Assert(HullCatalog.RoleDoctrine(HullCatalog.RaiderCorvette).Contains("flanker"),"Corvette doctrine");
+    Assert(HullCatalog.RoleDoctrine(HullCatalog.Interceptor).Contains("interceptor"),"Fighter doctrine");
+    Assert(HullCatalog.RoleDoctrine(HullCatalog.KestrelFreighter).Contains("hauler"),"Freighter doctrine");
+});
+Test("Phase W5 CollisionWeight_CarrierBarelyBudgesVsFrigate",()=>{
+    var w=new CombatWorld{ ScenarioName="w5-collision", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var frigate=CombatEngine.SpawnShip(w,"Frigate",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    var carrier=CombatEngine.SpawnShip(w,"Carrier",1,"carrier_bastion",30,0,Math.PI,FleetOrder.Hold);
+    frigate.Vx=20; carrier.Vx=-20;
+    CombatEngine.Step(w);
+    double frigateDelta=Math.Abs(frigate.Vx-0.92*20);
+    double carrierDelta=Math.Abs(carrier.Vx-0.92*(-20));
+    Assert(carrierDelta>0.001,$"Carrier received some impulse ({carrierDelta})");
+    Assert(frigateDelta>10*carrierDelta,$"Frigate impulse {frigateDelta} >10x carrier {carrierDelta}");
+});
+Test("Phase W5 FragileFrigate_DiesFasterThanCruiserUnderHeavyFire",()=>{
+    (bool alive,double hullFrac) Hit(string hullId,double hardFlux){
+        var w=new CombatWorld{ ScenarioName="w5-fragile", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var ship=CombatEngine.SpawnShip(w,"Target",0,hullId,0,0,0,FleetOrder.Hold);
+        ship.ShieldsUp=false; ship.FrontShield=0; ship.RearShield=0; ship.HardFlux=hardFlux;
+        for(int i=0;i<8;i++) w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=85, Radius=4, RemainingTicks=10, DamageType=DamageType.Kinetic });
+        CombatEngine.Step(w);
+        return (ship.Alive, ship.HullHp/ship.Hull.MaxHull);
+    }
+    var frigate=Hit("patrol_frigate",100);
+    var cruiser=Hit("cruiser_heavy",300);
+    Assert(!frigate.alive,$"Frigate destroyed under heavy railgun fire (hullFrac {frigate.hullFrac})");
+    Assert(cruiser.alive && cruiser.hullFrac>0.60,$"Cruiser retains >60% hull (got {cruiser.hullFrac})");
+});
 Test("Slice 15 BurnDrive boosts thrust and FortressShield halves hard flux from shield hits",()=>{
     CombatWorld Mk(bool activate){ var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"S",0,"kestrel_freighter",0,0,0,FleetOrder.Hold,isPlayer:true); if(activate) Assert(CombatEngine.TryActivateSystem(w,s),"BurnDrive activates"); CombatEngine.Step(w,new PlayerFlightInput(Thrust:true,Brake:false,TurnLeft:false,TurnRight:false,Fire:false)); return w; }
     var plain=Mk(false); var burned=Mk(true);

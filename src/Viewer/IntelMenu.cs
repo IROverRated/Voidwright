@@ -1050,6 +1050,7 @@ public sealed partial class IntelMenu : PanelContainer
             head.AddChild(MakePill($"SYS: {ShipSystemPill(hull.ShipSystem)}", Violet));
             info.AddChild(head);
             info.AddChild(MakeLabel($"MASS {hull.Mass:0}t · SHD {hull.MaxShield:0} · ARM {hull.MaxArmor:0} · HULL {hull.MaxHull:0} · FLUX {hull.MaxFlux:0}/{hull.FluxDissipation:0} · SPD {hull.MaxSpeed:0} · TURN {hull.TurnRate:0.0} · DPS {HullDps(hull):0}", Muted, 12));
+            info.AddChild(MakeLabel(HullCatalog.RoleDoctrine(hull), Cyan, 11, autowrap: true));
             string factory = "Factory: " + string.Join(" · ", hull.Hardpoints.Select(hp => $"{hp.Name} ({ArchetypeBadge(hp.Archetype)})") );
             info.AddChild(MakeLabel(factory, Muted, 12, autowrap: true));
             card.AddChild(info);
