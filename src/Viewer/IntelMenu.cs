@@ -60,6 +60,10 @@ public sealed partial class IntelMenu : PanelContainer
         header.AddChild(title);
         var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         header.AddChild(spacer);
+        var hint = new Label { Text = "Tabs: [ / ] · Close: [Esc]", HorizontalAlignment = HorizontalAlignment.Right, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        hint.AddThemeFontSizeOverride("font_size", 11);
+        hint.AddThemeColorOverride("font_color", Muted);
+        header.AddChild(hint);
         var close = new Button { Text = "[×] Close", CustomMinimumSize = new(0, 26) };
         close.Pressed += () => Visible = false;
         header.AddChild(close);
@@ -126,6 +130,11 @@ public sealed partial class IntelMenu : PanelContainer
             }
         }
         Rebuild();
+    }
+
+    public void CycleTab(int delta)
+    {
+        SelectTab((_activeTab + delta + TabNames.Length) % TabNames.Length);
     }
 
     /// <summary>Rebuilds the active tab. Zero work while hidden.</summary>

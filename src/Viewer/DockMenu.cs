@@ -56,6 +56,10 @@ public sealed partial class DockMenu : PanelContainer
         header.AddChild(_title);
         var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         header.AddChild(spacer);
+        var hint = new Label { Text = "Tabs: [ / ] · Close: [Esc]", HorizontalAlignment = HorizontalAlignment.Right, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        hint.AddThemeFontSizeOverride("font_size", 11);
+        hint.AddThemeColorOverride("font_color", Muted);
+        header.AddChild(hint);
         var close = new Button { Text = "[×] Close", CustomMinimumSize = new(0, 26) };
         close.Pressed += () => Visible = false;
         header.AddChild(close);
@@ -114,6 +118,11 @@ public sealed partial class DockMenu : PanelContainer
             }
         }
         Rebuild();
+    }
+
+    public void CycleTab(int delta)
+    {
+        SelectTab((_activeTab + delta + TabNames.Length) % TabNames.Length);
     }
 
     public void Refresh(EconomyWorld? world)

@@ -2059,11 +2059,12 @@ public partial class Atlas : Node2D
     void HandleEscape()
     {
         if (NewUniverseOpen) { if (newUniverseBackdrop != null) newUniverseBackdrop.Visible = false; return; }
-        if (intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true)
+        if (intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || skirmishMenu?.Visible == true)
         {
             if (intelMenu != null) intelMenu.Visible = false;
             if (fleetMenu != null) fleetMenu.Visible = false;
             if (dockMenu != null) dockMenu.Visible = false;
+            if (skirmishMenu != null) skirmishMenu.Visible = false;
             return;
         }
         if (pauseMenu != null) pauseMenu.Visible = !pauseMenu.Visible;
@@ -2084,6 +2085,18 @@ public partial class Atlas : Node2D
             return;
         }
         if (campaign?.World.Economy.Player == null || NewUniverseOpen) return;
+        if (AnyModalOpen && e is InputEventKey tabKey && tabKey.Pressed && !tabKey.Echo
+            && tabKey.Keycode is Key.Bracketleft or Key.Bracketright
+            && GetViewport().GuiGetFocusOwner() is not LineEdit)
+        {
+            int delta = tabKey.Keycode == Key.Bracketright ? 1 : -1;
+            if (dockMenu?.Visible == true) dockMenu.CycleTab(delta);
+            else if (fleetMenu?.Visible == true) fleetMenu.CycleTab(delta);
+            else if (intelMenu?.Visible == true) intelMenu.CycleTab(delta);
+            else return;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (AnyModalOpen) return; // Modals (incl. SkirmishMenu) block map zoom/pan and shortcuts.
 
         // Phase 62: while a LineEdit has focus (galaxy quick-search, Intel
