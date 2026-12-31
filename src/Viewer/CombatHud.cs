@@ -705,9 +705,16 @@ public partial class Atlas
 
     void DrawBattleHeader(CombatWorld w)
     {
-        int friendly = w.Ships.Count(s => s.Team == 0 && s.Alive && !s.Retreated);
-        int hostile = w.Ships.Count(s => s.Team == 1 && s.Alive && !s.Retreated);
-        string line1 = $"FRIENDLY: {friendly}  vs  HOSTILE: {hostile}   ·   {CombatViewTier}   ·   {w.Mode.ToString().ToUpperInvariant()}   ·   TICK {w.Tick}";
+        // Phase W11: live surviving fleet tonnage, zero allocations (simple loop).
+        int friendly = 0, hostile = 0;
+        double friendlyTons = 0.0, hostileTons = 0.0;
+        foreach (var s in w.Ships)
+        {
+            if (!s.Alive || s.Retreated) continue;
+            if (s.Team == 0) { friendly++; friendlyTons += s.Hull.Mass; }
+            else if (s.Team == 1) { hostile++; hostileTons += s.Hull.Mass; }
+        }
+        string line1 = $"FRIENDLY: {friendly} ({friendlyTons:N0}t) vs HOSTILE: {hostile} ({hostileTons:N0}t) · {CombatViewTier} · {w.Mode.ToString().ToUpperInvariant()} · TICK {w.Tick}";
         const string extraKeys = "[V] Vent · [X] Shields · [F] System";
         (string Key, string Label, FleetOrder Order)[] orders =
         [

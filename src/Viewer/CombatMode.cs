@@ -63,6 +63,7 @@ public partial class Atlas
         public float FrontFlash, RearFlash; // seconds remaining
         public int[] PrevCooldowns = [];
         public float SmokeTimer; // Visual Slice 18: hull-damage smoke accumulator (seconds)
+        public float BrakeRcsTimer; // Phase W11: bow retro-braking RCS accumulator (seconds)
         public float DamageSmokeTimer; // Phase 85: crippled-ship smoke accumulator (seconds)
         public float ArcTimer; // Phase 85: crippled-ship electrical-arc accumulator (seconds)
         public double PrevAngle; // Phase 12: previous frame angle for RCS puff detection
@@ -591,6 +592,38 @@ public partial class Atlas
                     Color = FxRand() < 0.5 ? new Color(0.36f, 0.9f, 1f) : new Color(0.85f, 0.98f, 1f)
                 });
             }
+            // Phase W11: heavy ships coasting forward fire bow retro RCS.
+            if (s.Alive && !s.Retreated && !s.Thrusting && s.Hull.Mass >= 150 && (float)s.Hull.Radius * combatZoom >= 10f)
+            {
+                double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
+                double fwdDot = speed > 0 ? (s.Vx * Math.Cos(s.Angle) + s.Vy * Math.Sin(s.Angle)) / speed : 0.0;
+                if (speed > 18.0 && fwdDot > 0.4)
+                {
+                    st.BrakeRcsTimer += dt;
+                    while (st.BrakeRcsTimer >= 0.22f)
+                    {
+                        st.BrakeRcsTimer -= 0.22f;
+                        double fx = Math.Cos(s.Angle), fy = Math.Sin(s.Angle);
+                        double rx = -fy, ry = fx; // right vector
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            double a = s.Angle + side * 0.45;
+                            double spd = 60.0 + FxRand() * 50.0;
+                            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+                            fxSparks.Add(new SparkFx
+                            {
+                                X = s.X + fx * s.Hull.Radius * 0.85 + rx * side * s.Hull.Radius * 0.35,
+                                Y = s.Y + fy * s.Hull.Radius * 0.85 + ry * side * s.Hull.Radius * 0.35,
+                                Vx = Math.Cos(a) * spd, Vy = Math.Sin(a) * spd,
+                                Age = 0, Life = 0.25 + FxRand() * 0.15,
+                                Color = new Color(0.85f, 0.93f, 1f) // cool-white
+                            });
+                        }
+                    }
+                }
+                else st.BrakeRcsTimer = 0f;
+            }
+            else st.BrakeRcsTimer = 0f;
             // Engine trail: push while thrusting, drop oldest otherwise.
             if (s.Thrusting && s.Alive && !s.Retreated)
             {
@@ -718,10 +751,15 @@ public partial class Atlas
         if (speed <= 10.0 || s.Hull.MaxSpeed <= 0) return;
         bool burnDrive = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive;
         float frac = (float)Math.Clamp(speed / s.Hull.MaxSpeed, 0.0, 1.5);
-        // Deterministic tick-based flicker (no per-frame allocation).
-        float flicker = 0.92f + 0.08f * MathF.Sin(tick * 0.9f + s.Id * 2.399f);
-        float plumeLen = r * (1.0f + 1.8f * frac) * flicker * (burnDrive ? 1.7f : 1f);
-        float plumeHalf = r * (0.22f + 0.12f * frac) * flicker;
+        // Phase W11: class-weighted plume geometry. Capitals: wider, slower
+        // flicker (0.18). Light craft: longer, narrower, sharper flicker.
+        bool capital = s.Hull.Mass >= 400;
+        bool lightCraft = s.Hull.Mass <= 60;
+        float flicker = capital ? 0.94f + 0.06f * MathF.Sin(tick * 0.18f + s.Id * 2.399f)
+            : lightCraft ? 0.90f + 0.10f * MathF.Sin(tick * 1.6f + s.Id * 2.399f)
+            : 0.92f + 0.08f * MathF.Sin(tick * 0.9f + s.Id * 2.399f);
+        float plumeLen = r * (1.0f + 1.8f * frac) * flicker * (burnDrive ? 1.7f : 1f) * (lightCraft ? 1.18f : 1f);
+        float plumeHalf = r * (0.22f + 0.12f * frac) * flicker * (capital ? 1.45f : lightCraft ? 0.7f : 1f);
         Color core = s.Team == 1 ? new Color(1f, 0.886f, 0.604f) : new Color(0.608f, 0.933f, 1f); // #ffe29a / #9beeff
         Color glow = s.Team == 1 ? new Color(1f, 0.353f, 0.133f) : new Color(0.149f, 0.47f, 1f); // #ff5a22 / #2678ff
         bool twin = s.Hull.Radius >= 18 && s.Hull.Role is "cruiser" or "carrier" or "destroyer" or "freighter";
