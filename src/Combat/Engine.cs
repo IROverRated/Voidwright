@@ -93,6 +93,7 @@ public static class CombatEngine
             var parsed = Enum.TryParse<FleetOrder>(escort.DefaultOrder, ignoreCase: true, out var order) ? order : FleetOrder.Escort;
             var ship = SpawnShip(combat, escort.Name, 0, hull.Id, flagship.X - 90, flagship.Y + yOff, flagship.Angle,
                 parsed, escortTargetId: flagship.Id, linkedPlayerEscortId: escort.Id);
+            ApplyFittedWeapons(ship, escort.FittedWeapons);
             ship.HullHp = Math.Max(1.0, hull.MaxHull * escort.HullFraction);
         }
     }

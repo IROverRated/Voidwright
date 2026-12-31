@@ -41,6 +41,7 @@ public sealed class PlayerEscortShip
     public double CombatReadiness { get; set; } = 1.0;
     public double HullFraction { get; set; } = 1.0;
     public string DefaultOrder { get; set; } = "Escort";
+    public Dictionary<int, string> FittedWeapons { get; } = new();
 }
 
 public sealed class PlayerShip
@@ -546,6 +547,25 @@ public static class PlayerActions
         p.AddLog(world.Tick, $"Fitted {weaponId} on hardpoint #{hardpointIndex + 1} at {st.Name} (-{creditCost} cr).");
         world.Events.Add(new SimEvent(world.Tick, "player_weapon_fitted", $"{p.ShipName} fitted {weaponId} on hardpoint #{hardpointIndex + 1} at {st.Name} for {creditCost} cr."));
         return (true, $"Fitted {weaponId} on hardpoint #{hardpointIndex + 1} for {creditCost:N0} cr.");
+    }
+
+    public static (bool Ok, string Message) FitEscortWeapon(EconomyWorld world, int escortId, int hardpointIndex, string weaponId, long creditCost)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to refit weapons.");
+        var escort = p.Escorts.FirstOrDefault(e => e.Id == escortId);
+        if (escort == null) return (false, $"Escort {escortId} not found.");
+        if (hardpointIndex < 0) return (false, "Hardpoint index must be non-negative.");
+        if (string.IsNullOrWhiteSpace(weaponId)) return (false, "Weapon id must be non-empty.");
+        if (creditCost < 0) return (false, "Credit cost must be non-negative.");
+        var st = world.GetStation(p.DockedStationId.Value);
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, creditCost, "weapon_refit"))
+            return (false, "Credit transfer failed.");
+        escort.FittedWeapons[hardpointIndex] = weaponId;
+        p.AddLog(world.Tick, $"Fitted {weaponId} on {escort.Name} hardpoint #{hardpointIndex + 1} at {st.Name} (-{creditCost} cr).");
+        world.Events.Add(new SimEvent(world.Tick, "player_escort_weapon_fitted", $"{p.ShipName} fitted {weaponId} on {escort.Name} hardpoint #{hardpointIndex + 1} at {st.Name} for {creditCost} cr."));
+        return (true, $"Fitted {weaponId} on {escort.Name} hardpoint #{hardpointIndex + 1} for {creditCost:N0} cr.");
     }
 
     public static (bool Ok, string Message) AcceptCommission(EconomyWorld world, int factionId)

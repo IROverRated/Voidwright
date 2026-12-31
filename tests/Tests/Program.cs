@@ -2517,6 +2517,27 @@ Test("Slice 16 SpawnPlayerEscorts and ApplyOutcomeToEconomy sync hull/CR and los
     Assert(w.Events.Any(e=>e.Kind=="player_escort_lost"),"loss event logged");
     EconomyChecks.Reconcile(w);
 });
+Test("Phase 10 FitEscortWeapon transfers conservatively and SpawnPlayerEscorts applies fitted weapon",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Refit",startingCredits:4000);
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", CombatReadiness=1.0, HullFraction=1.0 });
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits;
+    var st=w.GetStation(p.DockedStationId!.Value);
+    long ownerBefore=w.GetFirm(st.OwnerFirmId).Credits;
+    var ok=PlayerActions.FitEscortWeapon(w,1,0,"plasma_lance",520);
+    Assert(ok.Ok,ok.Message);
+    Assert(p.Escorts[0].FittedWeapons[0]=="plasma_lance","escort fitted weapon recorded");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore-520 && w.GetFirm(st.OwnerFirmId).Credits==ownerBefore+520,"credits transferred conservatively");
+    Assert(w.Events.Any(e=>e.Kind=="player_escort_weapon_fitted"),"fit event logged");
+    EconomyChecks.Reconcile(w);
+    Assert(!PlayerActions.FitEscortWeapon(w,99,0,"plasma_lance",520).Ok,"unknown escort rejected");
+    var battle=new CombatWorld{ ScenarioName="escort-refit", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var flagship=CombatEngine.SpawnShip(battle,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.SpawnPlayerEscorts(battle,w,flagship);
+    var spawned=battle.Ships.First(s=>s.LinkedPlayerEscortId==1);
+    Assert(spawned.Turrets[0].Def.Name=="Focused Plasma Lance" && spawned.Turrets[0].Def.Archetype==WeaponArchetype.BeamLance,"spawned escort uses fitted plasma_lance");
+    EconomyChecks.Reconcile(w);
+});
 Test("Slice 16 RecoverPlayerReadiness restores escort CR with Supplies",()=>{
     var w=Scenarios.MinimalCycle(42);
     var p=PlayerActions.EnablePlayer(w,"Capt. Recover",startingCredits:4000);

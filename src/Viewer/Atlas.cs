@@ -439,7 +439,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -502,6 +502,9 @@ public partial class Atlas : Node2D
                     case "fleet_captain": ToggleFleetTab(3); break;
                     case "fleet_standing": ToggleFleetTab(4); break;
                     case "fleet_empire": ToggleFleetTab(5); break;
+                    case "fleet_populated": PopulateShowcaseFleet(); ToggleFleetTab(0); break;
+                    case "fleet_fittings_populated": PopulateShowcaseFleet(); ToggleFleetTab(1); break;
+                    case "fleet_cargo_populated": PopulateShowcaseFleet(); ToggleFleetTab(2); break;
                     case "dock": ToggleDockMenu(); dockMenu?.SelectTab(0); RefreshUi(); break;
                     case "dock_overview": ToggleDockMenu(); dockMenu?.SelectTab(0); RefreshUi(); break;
                     case "dock_market": ToggleDockMenu(); dockMenu?.SelectTab(1); RefreshUi(); break;
@@ -544,6 +547,20 @@ public partial class Atlas : Node2D
             PersistenceChecks.Validate(campaign.World);
             GD.Print($"Atlas OK {m.Systems.Length} stars / {m.Lanes.Length} lanes");
         }
+    }
+
+    void PopulateShowcaseFleet()
+    {
+        if (!captureMode || campaign?.World.Economy.Player == null) return;
+        var p = campaign.World.Economy.Player;
+        p.Escorts.Clear();
+        p.Escorts.Add(new PlayerEscortShip { Id = 1, Name = "VNS Aegis", HullId = "patrol_frigate", DefaultOrder = "Flank" });
+        p.Escorts[0].FittedWeapons[0] = "plasma_lance";
+        p.Escorts.Add(new PlayerEscortShip { Id = 2, Name = "VNS Dart", HullId = "interceptor", DefaultOrder = "Intercept" });
+        if (!p.InstalledHullMods.Contains("flux_distributor")) p.InstalledHullMods.Add("flux_distributor");
+        p.FittedWeapons[1] = "railgun_mk1";
+        p.Cargo[Commodity.Metal] = 6;
+        p.Cargo[Commodity.Electronics] = 4;
     }
 
     static int ArgInt(string[] args, string name, int fallback)

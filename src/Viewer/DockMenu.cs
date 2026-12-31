@@ -33,6 +33,7 @@ public sealed partial class DockMenu : PanelContainer
 
     EconomyWorld? _world;
     int _activeTab;
+    int _refitShipIndex = 0;
 
     public DockMenu()
     {
@@ -279,6 +280,15 @@ public sealed partial class DockMenu : PanelContainer
     {
         try { return HullCatalog.Get("kestrel_freighter"); }
         catch { return HullCatalog.KestrelFreighter; }
+    }
+
+    static double HullDps(HullDef hull) => hull.Hardpoints.Sum(hp => hp.Damage * hp.BurstCount * (30.0 / Math.Max(1, hp.CooldownTicks)));
+
+    Label DeltaTag(string label, double value, double flagshipValue)
+    {
+        double delta = value - flagshipValue;
+        string sign = delta > 0.5 ? $" (+{delta:0})" : delta < -0.5 ? $" ({delta:0})" : "";
+        return MakeLabel($"{label} {value:0}{sign}", delta > 0.5 ? Emerald : delta < -0.5 ? Coral : Muted, 12);
     }
 
     static string ArchetypeBadge(WeaponArchetype a) => a switch
@@ -645,6 +655,27 @@ public sealed partial class DockMenu : PanelContainer
     void BuildRefit(EconomyWorld world, Station station)
     {
         var p = world.Player!;
+        _refitShipIndex = Math.Clamp(_refitShipIndex, 0, p.Escorts.Count);
+        bool isFlagship = _refitShipIndex == 0;
+        PlayerEscortShip? selectedEscort = isFlagship ? null : p.Escorts[_refitShipIndex - 1];
+        HullDef hull;
+        try { hull = isFlagship ? FlagshipHull() : HullCatalog.Get(selectedEscort!.HullId); }
+        catch { hull = isFlagship ? FlagshipHull() : HullCatalog.PatrolFrigate; }
+        string shipName = isFlagship ? p.ShipName : selectedEscort!.Name;
+        var fittedWeapons = isFlagship ? p.FittedWeapons : selectedEscort!.FittedWeapons;
+        // Ship selector strip: Flagship + one button per escort.
+        var selector = new HBoxContainer();
+        selector.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(selector);
+        for (int i = 0; i <= p.Escorts.Count; i++)
+        {
+            int idx = i;
+            string label = i == 0 ? $"{p.ShipName} [FLAG]" : $"{p.Escorts[i - 1].Name} [{p.Escorts[i - 1].HullId}]";
+            var btn = new Button { Text = label, CustomMinimumSize = new(0, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            if (i == _refitShipIndex) UiTheme.StyleAccentButton(btn, Cyan);
+            btn.Pressed += () => { _refitShipIndex = idx; Rebuild(); };
+            selector.AddChild(btn);
+        }
         var columns = new HBoxContainer();
         columns.AddThemeConstantOverride("separation", 12);
         _body.AddChild(columns);
@@ -657,16 +688,15 @@ public sealed partial class DockMenu : PanelContainer
         right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         columns.AddChild(right);
 
-        var hull = FlagshipHull();
         var flagship = new VBoxContainer();
         flagship.AddThemeConstantOverride("separation", 4);
         AddFramedSprite(flagship, SpriteBank.HullSpriteName(hull.Id), 96);
-        flagship.AddChild(MakeLabel(p.ShipName, Primary, 13));
+        flagship.AddChild(MakeLabel(shipName, Primary, 13));
         flagship.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
-        flagship.AddChild(MakeLabel($"Hull Mod Slots: {p.InstalledHullMods.Count}/3", Cyan, 12));
-        bool hasArmor = p.InstalledHullMods.Contains("heavy_armor");
-        bool hasFlux = p.InstalledHullMods.Contains("flux_distributor");
-        bool hasThrusters = p.InstalledHullMods.Contains("auxiliary_thrusters");
+        flagship.AddChild(MakeLabel(isFlagship ? $"Hull Mod Slots: {p.InstalledHullMods.Count}/3" : "Standard Factory Fit", Cyan, 12));
+        bool hasArmor = isFlagship && p.InstalledHullMods.Contains("heavy_armor");
+        bool hasFlux = isFlagship && p.InstalledHullMods.Contains("flux_distributor");
+        bool hasThrusters = isFlagship && p.InstalledHullMods.Contains("auxiliary_thrusters");
         flagship.AddChild(MakeLabel($"Shield: {hull.MaxShield:0}", Muted, 12));
         flagship.AddChild(MakeLabel($"Armor: {(hasArmor ? hull.MaxArmor * 1.35 : hull.MaxArmor):0}" + (hasArmor ? " (+35%)" : ""), hasArmor ? Emerald : Muted, 12));
         flagship.AddChild(MakeLabel($"Hull: {hull.MaxHull:0}", Muted, 12));
@@ -678,7 +708,7 @@ public sealed partial class DockMenu : PanelContainer
         for (int i = 0; i < hull.Hardpoints.Length; i++)
         {
             var factory = hull.Hardpoints[i];
-            string? fittedId = p.FittedWeapons.GetValueOrDefault(i);
+            string? fittedId = fittedWeapons.GetValueOrDefault(i);
             WeaponDef? fitted = fittedId == null ? null : WeaponCatalog.TryGet(fittedId);
             bool custom = fitted != null;
             var current = custom ? factory.WithWeapon(fitted!) : factory;
@@ -694,22 +724,24 @@ public sealed partial class DockMenu : PanelContainer
             card.AddChild(MakeLabel($"DMG {current.Damage:0}x{current.BurstCount} · RNG {current.Range:0}u · CD {current.CooldownTicks / 30.0:0.0}s · SPD {current.ProjectileSpeed:0}" + (current.SplashRadius > 0 ? $" · SPLASH {current.SplashRadius:0}u" : "") + (current.BeamDurationTicks > 0 ? " · BEAM" : ""), Muted, 12));
             var controls = new HBoxContainer();
             controls.AddThemeConstantOverride("separation", 6);
-            var selector = new OptionButton { CustomMinimumSize = new Vector2(280, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            var weaponSelector = new OptionButton { CustomMinimumSize = new Vector2(280, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             foreach (var w in WeaponCatalog.All)
             {
-                selector.AddItem($"{w.Name} ({ArchetypeBadge(w.Archetype)} · {w.CreditCost:N0} cr)", WeaponCatalog.All.ToList().IndexOf(w));
-                selector.SetItemMetadata(selector.ItemCount - 1, w.Id);
-                if (custom && w.Id == fittedId) selector.Selected = selector.ItemCount - 1;
+                weaponSelector.AddItem($"{w.Name} ({ArchetypeBadge(w.Archetype)} · {w.CreditCost:N0} cr)", WeaponCatalog.All.ToList().IndexOf(w));
+                weaponSelector.SetItemMetadata(weaponSelector.ItemCount - 1, w.Id);
+                if (custom && w.Id == fittedId) weaponSelector.Selected = weaponSelector.ItemCount - 1;
             }
-            controls.AddChild(selector);
+            controls.AddChild(weaponSelector);
             var fit = new Button { Text = "[Fit]", CustomMinimumSize = new Vector2(64, 28) };
             int hpIndex = i;
             fit.Pressed += () =>
             {
-                string id = (string)selector.GetItemMetadata(selector.Selected);
+                string id = (string)weaponSelector.GetItemMetadata(weaponSelector.Selected);
                 var w = WeaponCatalog.TryGet(id);
                 if (w == null) { SetStatus($"Unknown weapon '{id}'.", false); return; }
-                var (ok, msg) = PlayerActions.FitFlagshipWeapon(world, hpIndex, w.Id, w.CreditCost);
+                var (ok, msg) = isFlagship
+                    ? PlayerActions.FitFlagshipWeapon(world, hpIndex, w.Id, w.CreditCost)
+                    : PlayerActions.FitEscortWeapon(world, selectedEscort!.Id, hpIndex, w.Id, w.CreditCost);
                 SetStatus(msg, ok); Refresh(world);
             };
             controls.AddChild(fit);
@@ -717,7 +749,12 @@ public sealed partial class DockMenu : PanelContainer
             AddCardTo(right, card);
         }
 
-        foreach (var mod in HullModCatalog.All)
+        AddSectionTo(right, "HULL MODS", Amber);
+        if (!isFlagship)
+        {
+            right.AddChild(MakeLabel("Hull mods currently apply to Flagship only.", Muted, 12, autowrap: true));
+        }
+        foreach (var mod in isFlagship ? HullModCatalog.All : Array.Empty<HullModSpec>())
         {
             var card = new HBoxContainer();
             card.AddThemeConstantOverride("separation", 8);
@@ -771,7 +808,16 @@ public sealed partial class DockMenu : PanelContainer
             sysPill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
             head.AddChild(sysPill);
             center.AddChild(head);
-            center.AddChild(MakeLabel($"SHD {hull.MaxShield:0} · ARM {hull.MaxArmor:0} · HULL {hull.MaxHull:0} · SPD {hull.MaxSpeed:0} · FLUX {hull.MaxFlux:0}", Muted, 12));
+            var flagship = FlagshipHull();
+            var stats = new HBoxContainer();
+            stats.AddThemeConstantOverride("separation", 8);
+            stats.AddChild(MakeLabel($"DPS {HullDps(hull):0}", Gold, 12));
+            stats.AddChild(DeltaTag("SHD", hull.MaxShield, flagship.MaxShield));
+            stats.AddChild(DeltaTag("ARM", hull.MaxArmor, flagship.MaxArmor));
+            stats.AddChild(DeltaTag("HULL", hull.MaxHull, flagship.MaxHull));
+            stats.AddChild(DeltaTag("SPD", hull.MaxSpeed, flagship.MaxSpeed));
+            stats.AddChild(DeltaTag("FLUX", hull.MaxFlux, flagship.MaxFlux));
+            center.AddChild(stats);
             string weapons = "Weapons: " + string.Join(" · ", hull.Hardpoints.Select(hp => $"{hp.Name} ({ArchetypeBadge(hp.Archetype)})"));
             center.AddChild(MakeLabel(weapons, Muted, 12, autowrap: true));
             center.AddChild(CostCheckLabel(world, station, 4, 3, 2, 600));
