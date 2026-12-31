@@ -523,6 +523,33 @@ public static class PlayerActions
         return (true, $"Refueled +{qty} Fuel for {total} cr.");
     }
 
+    public static (bool Ok, string Message) FullServiceAtStation(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null || !p.DockedStationId.HasValue) return (false, "Must be docked at a station.");
+        var st = world.GetStation(p.DockedStationId.Value);
+        var (repairCost, _, _) = EstimateFleetRepairCost(world);
+        if (p.Fuel >= p.FuelCapacity && repairCost <= 0)
+            return (false, "Fleet is already fueled and at 100% readiness.");
+        var parts = new List<string>();
+        bool anyOk = false;
+        if (p.Fuel < p.FuelCapacity && st.AvailableToSell(Commodity.Fuel) > 0)
+        {
+            var r = Refuel(world, p.FuelCapacity - p.Fuel);
+            if (r.Ok) anyOk = true;
+            parts.Add(r.Message);
+        }
+        if (repairCost > 0)
+        {
+            var r = RepairAndRestoreFleet(world);
+            if (r.Ok) anyOk = true;
+            parts.Add(r.Message);
+        }
+        if (!anyOk)
+            return (false, parts.Count > 0 ? string.Join(" ", parts) : "No fuel available and fleet repair not needed.");
+        return (true, string.Join(" ", parts));
+    }
+
     public static (bool Ok, string Message) BuyEscortShip(EconomyWorld world, string hullId, string? name = null)
     {
         var p = world.Player ?? throw new InvalidOperationException("No player ship.");

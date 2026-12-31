@@ -456,10 +456,30 @@ public sealed partial class DockMenu : PanelContainer
         var repairBtn = new Button
         {
             Text = repairCost <= 0 ? "[Fleet Optimal 100%]" : $"[Repair & Restore CR ({repairCost:N0} cr)]",
-            CustomMinimumSize = new(0, 26), Disabled = !affordable
+            CustomMinimumSize = new(0, 26), Disabled = !affordable, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         repairBtn.Pressed += () => { var (ok, msg) = PlayerActions.RepairAndRestoreFleet(world); SetStatus(msg, ok); Refresh(world); };
-        refuelRow.AddChild(repairBtn);
+        var serviceRow = new HBoxContainer();
+        serviceRow.AddThemeConstantOverride("separation", 8);
+        maint.AddChild(serviceRow);
+        serviceRow.AddChild(repairBtn);
+        int missingFuel = Math.Max(0, p.FuelCapacity - p.Fuel);
+        int fuelAvail = station.AvailableToSell(Commodity.Fuel);
+        int fuelToBuy = Math.Min(missingFuel, fuelAvail);
+        int fuelPrice = PlayerActions.GetStationSellPrice(station, Commodity.Fuel);
+        long fuelCost = (long)fuelToBuy * fuelPrice;
+        long totalServiceCost = fuelCost + repairCost;
+        long credits = world.GetFirm(p.FirmId).Credits;
+        bool needsService = fuelToBuy > 0 || repairCost > 0;
+        bool canAffordAny = (fuelToBuy > 0 && credits >= fuelPrice) || (repairCost > 0 && credits >= repairCost);
+        var fullServiceBtn = new Button
+        {
+            Text = !needsService ? "[Full Service \u2014 Ready]" : $"[Full Service ({totalServiceCost:N0} cr)]",
+            CustomMinimumSize = new(0, 26), Disabled = !needsService || !canAffordAny, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        if (!fullServiceBtn.Disabled) UiTheme.StyleAccentButton(fullServiceBtn, Emerald);
+        fullServiceBtn.Pressed += () => { var (ok, msg) = PlayerActions.FullServiceAtStation(world); SetStatus(msg, ok); Refresh(world); };
+        serviceRow.AddChild(fullServiceBtn);
         var hull = FlagshipHull(p);
         double armor = p.InstalledHullMods.Contains("heavy_armor") ? hull.MaxArmor * 1.35 : hull.MaxArmor;
         maint.AddChild(MakeLabel($"Flagship: {p.ShipName} ({p.HullName})", Primary, 12, autowrap: true));

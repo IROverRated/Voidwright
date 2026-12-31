@@ -599,6 +599,30 @@ Test("P3 complete playable voyage: jump, buy, deliver, refuel and refit with exa
     Assert(pf.Credits>0);
 });
 
+Test("Phase 76 FullServiceAtStation: refuels and restores CR with exact conserved credits, second call is a no-op",()=>{
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. FullService",startingCredits:4000);
+    Assert(p.DockedStationId.HasValue,"Player should start docked");
+    var station=w.GetStation(p.DockedStationId.Value);
+    w.Inventory.ConsumedByDemand[Commodity.Fuel]+=30; p.Fuel=30; p.CombatReadiness=0.5;
+    int missing=p.FuelCapacity-p.Fuel;
+    Assert(station.AvailableToSell(Commodity.Fuel)>=missing,$"Station fuel {station.AvailableToSell(Commodity.Fuel)} < missing {missing}");
+    long fuelCost=(long)missing*PlayerActions.GetStationSellPrice(station,Commodity.Fuel);
+    var (repairCost,_,_)=PlayerActions.EstimateFleetRepairCost(w);
+    Assert(repairCost>0,"Repair should be needed at 50% CR");
+    long creditsBefore=PlayerActions.GetPlayerFirm(w).Credits;
+    var r=PlayerActions.FullServiceAtStation(w);
+    Assert(r.Ok,r.Message);
+    Assert(p.Fuel==p.FuelCapacity,$"Expected full fuel, got {p.Fuel}/{p.FuelCapacity}");
+    Assert(p.CombatReadiness==1.0,$"Expected CR 1.0, got {p.CombatReadiness}");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==creditsBefore-fuelCost-repairCost,$"Expected credits {creditsBefore-fuelCost-repairCost}, got {PlayerActions.GetPlayerFirm(w).Credits}");
+    EconomyChecks.Reconcile(w);
+    var again=PlayerActions.FullServiceAtStation(w);
+    Assert(!again.Ok,"Second FullServiceAtStation should fail when already full and optimal");
+    Assert(again.Message=="Fleet is already fueled and at 100% readiness.",again.Message);
+    EconomyChecks.Reconcile(w);
+});
+
 Test("P20 station bounty: accept rejects double-accept, completion pays conserved credits and standing",()=>{
     var w=Scenarios.MinimalCycle(42);
     w.Factions.Add(new Faction { Id = 1, Name = "Test Hegemony", Code = "TH" });
