@@ -3022,4 +3022,32 @@ Test("Phase 6 ApplyFittedWeapons swaps turret archetype and WorldSave round-trip
     string path=TempFile(); try{ WorldSave.Save(aw,path); var re=WorldSave.Load(path).Economy.Player!;
         Assert(re.FittedWeapons.Count==2 && re.FittedWeapons[0]=="railgun_mk1" && re.FittedWeapons[1]=="pd_laser","FittedWeapons round-trip"); } finally { if(File.Exists(path)) File.Delete(path); }
 });
+Test("Phase 8 RepairAndRestoreFleet restores hull/CR conservatively and rejects undocked/optimal",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Repair",startingCredits:4000);
+    p.CombatReadiness=0.5;
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", CombatReadiness=0.4, HullFraction=0.5 });
+    var (cost,damaged,lowCr)=PlayerActions.EstimateFleetRepairCost(w);
+    Assert(cost==60+90+60 && damaged==1 && lowCr==2,$"estimate cost={cost} damaged={damaged} lowCr={lowCr}");
+    long playerBefore=PlayerActions.GetPlayerFirm(w).Credits;
+    var st=w.GetStation(p.DockedStationId!.Value); long ownerBefore=w.GetFirm(st.OwnerFirmId).Credits;
+    var r=PlayerActions.RepairAndRestoreFleet(w); Assert(r.Ok,r.Message);
+    Assert(p.CombatReadiness==1.0 && p.Escorts[0].HullFraction==1.0 && p.Escorts[0].CombatReadiness==1.0,"fleet restored to 100%");
+    Assert(PlayerActions.GetPlayerFirm(w).Credits==playerBefore-cost && w.GetFirm(st.OwnerFirmId).Credits==ownerBefore+cost,"credits conserved to station owner");
+    Assert(w.Events.Any(e=>e.Kind=="player_fleet_repaired"),"repair event logged");
+    EconomyChecks.Reconcile(w);
+    Assert(!PlayerActions.RepairAndRestoreFleet(w).Ok,"already optimal rejected");
+    PlayerActions.Undock(w); p.CombatReadiness=0.5;
+    Assert(!PlayerActions.RepairAndRestoreFleet(w).Ok,"undocked rejected");
+    EconomyChecks.Reconcile(w);
+});
+Test("Phase 8 SpawnPlayerEscorts honors PlayerEscortShip.DefaultOrder",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Doctrine",startingCredits:4000);
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Flanker-1", HullId="interceptor", DefaultOrder="Flank" });
+    p.Escorts.Add(new PlayerEscortShip{ Id=2, Name="Bogus-1", HullId="interceptor", DefaultOrder="Bogus" });
+    var battle=new CombatWorld{ ScenarioName="doctrine", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var flagship=CombatEngine.SpawnShip(battle,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.SpawnPlayerEscorts(battle,w,flagship);
+    Assert(battle.Ships.First(s=>s.LinkedPlayerEscortId==1).Order==FleetOrder.Flank,"Flank doctrine honored");
+    Assert(battle.Ships.First(s=>s.LinkedPlayerEscortId==2).Order==FleetOrder.Escort,"invalid doctrine falls back to Escort");
+});
 Console.WriteLine($"{passed} tests passed");

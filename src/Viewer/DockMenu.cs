@@ -423,6 +423,15 @@ public sealed partial class DockMenu : PanelContainer
         refuelRow.AddThemeConstantOverride("separation", 8);
         maint.AddChild(refuelRow);
         AddRefuelButtons(refuelRow, world, station);
+        var (repairCost, _, _) = PlayerActions.EstimateFleetRepairCost(world);
+        bool affordable = repairCost > 0 && world.GetFirm(p.FirmId).Credits >= repairCost;
+        var repairBtn = new Button
+        {
+            Text = repairCost <= 0 ? "[Fleet Optimal 100%]" : $"[Repair & Restore CR ({repairCost:N0} cr)]",
+            CustomMinimumSize = new(0, 26), Disabled = !affordable
+        };
+        repairBtn.Pressed += () => { var (ok, msg) = PlayerActions.RepairAndRestoreFleet(world); SetStatus(msg, ok); Refresh(world); };
+        refuelRow.AddChild(repairBtn);
         var hull = FlagshipHull();
         double armor = p.InstalledHullMods.Contains("heavy_armor") ? hull.MaxArmor * 1.35 : hull.MaxArmor;
         maint.AddChild(MakeLabel($"Flagship: {p.ShipName} ({p.HullName})", Primary, 12, autowrap: true));

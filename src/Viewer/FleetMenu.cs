@@ -356,11 +356,11 @@ public sealed partial class FleetMenu : PanelContainer
         AddCard(breakdown);
 
         AddSection("FLEET ROSTER", Emerald);
-        BuildRosterCard(world, 0, true, FlagshipHull(p), p.ShipName, p.CombatReadiness, p.CombatReadiness);
+        BuildRosterCard(world, 0, true, FlagshipHull(p), p.ShipName, p.CombatReadiness, p.CombatReadiness, null);
         foreach (var escort in p.Escorts)
         {
             int idx = p.Escorts.IndexOf(escort) + 1;
-            BuildRosterCard(world, idx, false, HullForEscort(escort), escort.Name, escort.CombatReadiness, escort.HullFraction);
+            BuildRosterCard(world, idx, false, HullForEscort(escort), escort.Name, escort.CombatReadiness, escort.HullFraction, escort);
         }
         if (p.Escorts.Count == 0)
         {
@@ -382,7 +382,7 @@ public sealed partial class FleetMenu : PanelContainer
         return MakeCard(inner);
     }
 
-    void BuildRosterCard(EconomyWorld world, int shipIndex, bool isFlagship, HullDef hull, string name, double cr, double hullFrac)
+    void BuildRosterCard(EconomyWorld world, int shipIndex, bool isFlagship, HullDef hull, string name, double cr, double hullFrac, PlayerEscortShip? escort)
     {
         var p = world.Player!;
         var card = new HBoxContainer();
@@ -412,6 +412,22 @@ public sealed partial class FleetMenu : PanelContainer
         int captured = shipIndex;
         inspect.Pressed += () => OpenFittingsForShip(captured);
         card.AddChild(inspect);
+        if (escort != null)
+        {
+            var doctrine = new OptionButton { CustomMinimumSize = new Vector2(120, 32), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            foreach (var order in new[] { "Escort", "Attack", "Flank", "Intercept", "Hold" })
+            {
+                doctrine.AddItem(order, (int)doctrine.ItemCount);
+                if (string.Equals(order, escort.DefaultOrder, StringComparison.OrdinalIgnoreCase)) doctrine.Selected = (int)doctrine.ItemCount - 1;
+            }
+            var capturedEscort = escort;
+            doctrine.ItemSelected += idx =>
+            {
+                capturedEscort.DefaultOrder = doctrine.GetItemText((int)idx);
+                SetStatus($"{capturedEscort.Name} default doctrine set to {capturedEscort.DefaultOrder}.", true);
+            };
+            card.AddChild(doctrine);
+        }
         AddCard(card, isFlagship ? Cyan : null);
     }
 

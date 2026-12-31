@@ -17,16 +17,18 @@ public sealed partial class IntelMenu : PanelContainer
     static readonly Color Muted = new("94aac6");
     static readonly Color Primary = new("e5efff");
 
-    static readonly string[] TabNames = { "Factions", "Market", "Corporations", "Events & Security" };
+    static readonly string[] TabNames = { "Factions", "Market", "Trade Routes", "Systems Directory", "Corporations", "Events & Security" };
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
     readonly ScrollContainer _scroll = new();
     readonly VBoxContainer _body = new();
-    readonly Button[] _tabButtons = new Button[4];
+    readonly Button[] _tabButtons = new Button[6];
 
     EconomyWorld? _world;
     int _activeTab;
+    int _dirFilterFaction = -1;
+    bool _dirStationsOnly = false;
 
     /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
     public Action<int>? OnFocusSystem { get; set; }
@@ -76,8 +78,8 @@ public sealed partial class IntelMenu : PanelContainer
     /// <summary>Centres the panel on the viewport, above the Command Bar.</summary>
     public void Layout(Vector2 viewportSize)
     {
-        float w = Math.Min(880f, Math.Max(320f, viewportSize.X - 40f));
-        float h = Math.Min(580f, Math.Max(240f, viewportSize.Y - 90f));
+        float w = Math.Min(960f, Math.Max(360f, viewportSize.X - 40f));
+        float h = Math.Min(600f, Math.Max(260f, viewportSize.Y - 90f));
         Size = new Vector2(w, h);
         Position = new Vector2((viewportSize.X - w) / 2f, Math.Max(8f, (viewportSize.Y - h) / 2f - 20f));
     }
@@ -122,7 +124,9 @@ public sealed partial class IntelMenu : PanelContainer
         {
             case 0: BuildFactions(_world); break;
             case 1: BuildMarket(_world); break;
-            case 2: BuildCorporations(_world); break;
+            case 2: BuildTradeRoutes(_world); break;
+            case 3: BuildSystemsDirectory(_world); break;
+            case 4: BuildCorporations(_world); break;
             default: BuildEvents(_world); break;
         }
     }
@@ -344,7 +348,121 @@ public sealed partial class IntelMenu : PanelContainer
         }
     }
 
-    // ---- Tab 3: Corporations ----
+    // ---- Tab 2: Trade Routes ----
+
+    void BuildTradeRoutes(EconomyWorld world)
+    {
+        AddSection("GALACTIC TRADE ROUTE FINDER", Emerald);
+        var opps = EconomyReporting.ComputeTopTradeOpportunities(world, 15);
+        if (opps.Count == 0) AddNote("No profitable trade routes right now.");
+        foreach (var o in opps)
+        {
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 8);
+            var commCell = new HBoxContainer();
+            commCell.AddThemeConstantOverride("separation", 4);
+            commCell.CustomMinimumSize = new Vector2(130, 0);
+            SpriteBank.AddCommodityIcon(commCell, o.Commodity, 18);
+            commCell.AddChild(MakeLabel(o.Commodity.ToString(), Primary, 12));
+            card.AddChild(commCell);
+            var route = MakeLabel($"{SystemName(world, o.SourceSystemId)} → {SystemName(world, o.DestSystemId)}", Primary, 12);
+            route.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            card.AddChild(route);
+            card.AddChild(MakeLabel($"Buy {o.BuyPrice} → Sell {o.SellPrice} cr/u", Muted, 12));
+            var pill = MakeLabel($"+{o.UnitMargin} cr/u", Colors.White, 11);
+            pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Emerald.R, Emerald.G, Emerald.B, 0.35f), Emerald, 1, 8, 8, 2));
+            pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            card.AddChild(pill);
+            var originBtn = new Button { Text = "[Origin]", CustomMinimumSize = new Vector2(64, 22), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            UiTheme.StyleAccentButton(originBtn, Cyan);
+            int srcSys = o.SourceSystemId; originBtn.Pressed += () => OnFocusSystem?.Invoke(srcSys);
+            card.AddChild(originBtn);
+            var destBtn = new Button { Text = "[Dest]", CustomMinimumSize = new Vector2(52, 22), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            UiTheme.StyleAccentButton(destBtn, Cyan);
+            int dstSys = o.DestSystemId; destBtn.Pressed += () => OnFocusSystem?.Invoke(dstSys);
+            card.AddChild(destBtn);
+            AddCard(card);
+        }
+    }
+
+    // ---- Tab 3: Systems Directory ----
+
+    void BuildSystemsDirectory(EconomyWorld world)
+    {
+        AddSection("SYSTEMS DIRECTORY", Cyan);
+        var filterRow = new HBoxContainer();
+        filterRow.AddThemeConstantOverride("separation", 6);
+        _body.AddChild(filterRow);
+        void AddFilterButton(string text, int factionId)
+        {
+            var btn = new Button { Text = text, CustomMinimumSize = new Vector2(0, 26), Disabled = _dirFilterFaction == factionId };
+            btn.Pressed += () => { _dirFilterFaction = factionId; Rebuild(); };
+            filterRow.AddChild(btn);
+        }
+        AddFilterButton("[All]", -1);
+        foreach (var f in world.Factions.OrderBy(f => f.Id))
+            AddFilterButton($"[{f.Code}]", f.Id);
+        AddFilterButton("[Unclaimed]", 0);
+        var stationsBtn = new Button { Text = _dirStationsOnly ? "[Stations Only ✓]" : "[Stations Only]", CustomMinimumSize = new Vector2(0, 26), Disabled = _dirStationsOnly };
+        stationsBtn.Pressed += () => { _dirStationsOnly = !_dirStationsOnly; Rebuild(); };
+        filterRow.AddChild(stationsBtn);
+
+        int origin = world.Player?.CurrentSystemId ?? 0;
+        var dist = new Dictionary<int, int> { [origin] = 0 };
+        var queue = new Queue<int>(); queue.Enqueue(origin);
+        while (queue.Count > 0)
+        {
+            int cur = queue.Dequeue();
+            foreach (var lane in world.Map.Lanes)
+            {
+                int next = lane.A == cur ? lane.B : lane.B == cur ? lane.A : -1;
+                if (next >= 0 && !dist.ContainsKey(next)) { dist[next] = dist[cur] + 1; queue.Enqueue(next); }
+            }
+        }
+        var rows = new List<(int SysId, int FactionId, int StationCount, string Roles)>();
+        foreach (var sys in world.Map.Systems)
+        {
+            int fid = Simulator.GetSystemOwnerFactionId(world, sys.Id);
+            if (_dirFilterFaction >= 0 && fid != _dirFilterFaction) continue;
+            var stations = world.Stations.Where(st => st.SystemId == sys.Id).ToList();
+            if (_dirStationsOnly && stations.Count == 0) continue;
+            string roles = string.Join(", ", stations.Select(st => st.Role).Distinct());
+            rows.Add((sys.Id, fid, stations.Count, roles));
+        }
+        rows.Sort((a, b) =>
+        {
+            int da = dist.GetValueOrDefault(a.SysId, int.MaxValue), db = dist.GetValueOrDefault(b.SysId, int.MaxValue);
+            int cmp = da.CompareTo(db); return cmp != 0 ? cmp : b.StationCount.CompareTo(a.StationCount);
+        });
+        _body.AddChild(MakeLabel($"Showing {Math.Min(40, rows.Count)} of {rows.Count} systems", Muted, 12));
+        foreach (var r in rows.Take(40))
+        {
+            var card = new HBoxContainer();
+            card.AddThemeConstantOverride("separation", 8);
+            AddFactionEmblem(card, r.FactionId);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 2);
+            info.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            head.AddChild(MakeLabel(SystemName(world, r.SysId), Primary, 12));
+            var faction = world.Factions.FirstOrDefault(f => f.Id == r.FactionId);
+            head.AddChild(MakeLabel(faction != null ? $"[{faction.Code}]" : "[Unclaimed]", r.FactionId > 0 ? FactionColor(r.FactionId, faction?.Code ?? "") : Muted, 11));
+            info.AddChild(head);
+            info.AddChild(MakeLabel(r.StationCount > 0 ? $"{r.StationCount} station(s) ({r.Roles})" : "No stations", Muted, 12, autowrap: true));
+            card.AddChild(info);
+            string jumpText = !dist.TryGetValue(r.SysId, out int d) ? "Unreachable" : d == 0 ? "HERE" : d == 1 ? "1 jump" : $"{d} jumps";
+            var pill = MakeLabel(jumpText, Colors.White, 11);
+            pill.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color(Cyan.R, Cyan.G, Cyan.B, 0.35f), Cyan, 1, 8, 8, 2));
+            pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            card.AddChild(pill);
+            AddMapButton(card, r.SysId);
+            AddCard(card);
+        }
+        if (rows.Count == 0) AddNote("No systems match the current filter.");
+    }
+
+    // ---- Tab 4: Corporations ----
 
     void BuildCorporations(EconomyWorld world)
     {

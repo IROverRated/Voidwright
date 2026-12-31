@@ -437,7 +437,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -485,11 +485,13 @@ public partial class Atlas : Node2D
                             if (pl != null) combatCamPos = new Vector2((float)pl.X, (float)pl.Y);
                         }
                         break;
-                    case "intel": ToggleIntelMenu(); break;
+                    case "intel": ToggleIntelMenu(); intelMenu?.SelectTab(0); RefreshUi(); break;
                     case "intel_factions": ToggleIntelMenu(); intelMenu?.SelectTab(0); RefreshUi(); break;
                     case "intel_market": ToggleIntelMenu(); intelMenu?.SelectTab(1); RefreshUi(); break;
-                    case "intel_corps": ToggleIntelMenu(); intelMenu?.SelectTab(2); RefreshUi(); break;
-                    case "intel_events": ToggleIntelMenu(); intelMenu?.SelectTab(3); RefreshUi(); break;
+                    case "intel_routes": ToggleIntelMenu(); intelMenu?.SelectTab(2); RefreshUi(); break;
+                    case "intel_systems": ToggleIntelMenu(); intelMenu?.SelectTab(3); RefreshUi(); break;
+                    case "intel_corps": ToggleIntelMenu(); intelMenu?.SelectTab(4); RefreshUi(); break;
+                    case "intel_events": ToggleIntelMenu(); intelMenu?.SelectTab(5); RefreshUi(); break;
                     case "fleet": ToggleFleetTab(0); break;
                     case "fleet_ships": ToggleFleetTab(0); break;
                     case "fleet_composition": ToggleFleetTab(0); break;

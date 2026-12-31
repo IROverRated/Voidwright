@@ -40,6 +40,7 @@ public sealed class PlayerEscortShip
     public string HullId { get; set; } = "";
     public double CombatReadiness { get; set; } = 1.0;
     public double HullFraction { get; set; } = 1.0;
+    public string DefaultOrder { get; set; } = "Escort";
 }
 
 public sealed class PlayerShip
@@ -412,6 +413,38 @@ public static class PlayerActions
 
         p.AddLog(world.Tick, $"Sold {qty} {c} to {st.Name} for {total} cr ({unitPrice}/u){bonusNote}");
         return (true, $"Sold {qty} {c} for {total} cr{bonusNote}");
+    }
+
+    public static (long Cost, int DamagedEscorts, int LowCrShips) EstimateFleetRepairCost(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null) return (0, 0, 0);
+        long cost = p.CombatReadiness < 0.999 ? (long)Math.Ceiling((1.0 - p.CombatReadiness) * 120.0) : 0;
+        int damaged = 0, lowCr = 0;
+        if (p.CombatReadiness < 0.999) lowCr++;
+        foreach (var e in p.Escorts)
+        {
+            if (e.HullFraction < 0.999) { cost += (long)Math.Ceiling((1.0 - e.HullFraction) * 180.0); damaged++; }
+            if (e.CombatReadiness < 0.999) { cost += (long)Math.Ceiling((1.0 - e.CombatReadiness) * 100.0); lowCr++; }
+        }
+        return (cost, damaged, lowCr);
+    }
+
+    public static (bool Ok, string Message) RepairAndRestoreFleet(EconomyWorld world)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        if (!p.DockedStationId.HasValue) return (false, "Must be docked at a station to repair the fleet.");
+        var (cost, _, _) = EstimateFleetRepairCost(world);
+        if (cost <= 0) return (false, "All fleet hulls and readiness are already at 100%.");
+        var st = world.GetStation(p.DockedStationId.Value);
+        if (!Simulator.TryTransfer(world, p.FirmId, st.OwnerFirmId, cost, "fleet_repair"))
+            return (false, $"Need {cost:N0} cr for fleet repair.");
+        p.CombatReadiness = 1.0;
+        foreach (var e in p.Escorts) { e.HullFraction = 1.0; e.CombatReadiness = 1.0; }
+        world.Events.Add(new SimEvent(world.Tick, "player_fleet_repaired", $"{p.ShipName} repaired fleet and restored readiness at {st.Name} for {cost:N0} cr."));
+        p.AddLog(world.Tick, $"Repaired fleet and restored readiness at {st.Name} (-{cost:N0} cr).");
+        return (true, $"Repaired fleet and restored readiness for {cost:N0} cr.");
     }
 
     public static (bool Ok, string Message) Refuel(EconomyWorld world, int requestedQty)

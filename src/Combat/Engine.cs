@@ -90,8 +90,9 @@ public static class CombatEngine
             try { hull = HullCatalog.Get(escort.HullId); }
             catch (ArgumentException) { hull = HullCatalog.PatrolFrigate; }
             double yOff = (i - (escorts.Length - 1) * 0.5) * 60;
+            var parsed = Enum.TryParse<FleetOrder>(escort.DefaultOrder, ignoreCase: true, out var order) ? order : FleetOrder.Escort;
             var ship = SpawnShip(combat, escort.Name, 0, hull.Id, flagship.X - 90, flagship.Y + yOff, flagship.Angle,
-                FleetOrder.Escort, escortTargetId: flagship.Id, linkedPlayerEscortId: escort.Id);
+                parsed, escortTargetId: flagship.Id, linkedPlayerEscortId: escort.Id);
             ship.HullHp = Math.Max(1.0, hull.MaxHull * escort.HullFraction);
         }
     }
