@@ -4262,4 +4262,19 @@ Test("Phase W7 CombatPacing_AllSixScenariosActiveAndFinite300Ticks",()=>{
         Assert(w.Ships.Sum(s=>s.BattleDamageDealt)>0,$"{id} positive total BattleDamageDealt");
     }
 });
+Test("Phase W10 BastionSiege_CarrierProjectsWingsFromBackline",()=>{
+    var w=CombatScenarios.BastionSiege(42);
+    double backSum=0,screenSum=0; int backN=0,screenN=0;
+    for(int i=0;i<240;i++){
+        CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Autofire:true));
+        foreach(var s in w.Ships.Where(s=>s.Team==1 && s.Alive && !s.Retreated && s.Name is "Corsair Dreadnought" or "Corsair Vanguard")){ backSum+=s.X; backN++; }
+        foreach(var s in w.Ships.Where(s=>s.Team==1 && s.Alive && !s.Retreated && (s.Name.StartsWith("Corsair Fang") || s.CarrierParentId!=null))){ screenSum+=s.X; screenN++; }
+    }
+    Assert(w.Ships.Any(s=>s.CarrierParentId!=null && s.Team==1),"hostile Corsair Dreadnought launches at least 1 interceptor wing");
+    Assert(backN>0 && screenN>0,$"backline and screen sampled over 240 ticks (backN={backN} screenN={screenN})");
+    Assert(backSum/backN>screenSum/screenN,$"hostile capitals maintain backline average X greater than forward screen: backline={backSum/backN:0.0} screen={screenSum/screenN:0.0}");
+    foreach(var s in w.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy),"BastionSiege ship position/velocity finite: "+s.Name);
+    Assert(w.ShotsFired>40,$"combat actively underway: ShotsFired={w.ShotsFired}");
+    Assert(w.Ships.Sum(s=>s.BattleDamageDealt)>0,"combat actively underway: total BattleDamageDealt>0");
+});
 Console.WriteLine($"{passed} tests passed");

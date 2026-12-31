@@ -158,9 +158,11 @@ public partial class Atlas
             float alpha = entry.Age > KillFeedLifetime - 1.0f ? Math.Clamp((KillFeedLifetime - entry.Age) / 1.0f, 0f, 1f) : 1f;
             // Phase 23: rich event tags; fall back to Team for legacy entries.
             string kind = string.IsNullOrEmpty(entry.Kind) ? (entry.Team == 1 ? "KILL" : "LOST") : entry.Kind;
-            Color accent = kind switch { "KILL" => emerald, "LOST" => coral, "OVL" => amber, "WING" => cyan, "QRF" => cyan, "WAVE" => coral, _ => pale };
+            Color accent = kind switch { "KILL" => emerald, "LOST" => coral, "CAPSUNK" => new Color(1f, 0.85f, 0.28f), "CAPLOST" => new Color(1f, 0.38f, 0.34f), "OVL" => amber, "WING" => cyan, "QRF" => cyan, "WAVE" => coral, _ => pale };
             string text = kind switch
             {
+                "CAPSUNK" => $"★ CAPITAL SUNK: {entry.Name}",
+                "CAPLOST" => $"★ CAPITAL LOST: {entry.Name}",
                 "KILL" => $"[KILL] {entry.Name} destroyed",
                 "LOST" => $"[LOST] {entry.Name} destroyed",
                 "OVL" => $"[OVL] {entry.Name} overloaded",

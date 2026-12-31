@@ -431,13 +431,41 @@ public partial class Atlas
                 if (st.PrevAlive && !s.Alive && !s.Retreated)
                 {
                     bool isCapital = s.Hull.Radius >= 22; // cruiser/destroyer/carrier
-                    AddKillFeed(s.Team == 1 ? "KILL" : "LOST", s.Name, s.Team);
+                    bool isTrueCapital = s.Hull.Mass >= 400; // Phase W10: HeavyCruiser 480t / BastionCarrier 850t
+                    if (isTrueCapital)
+                    {
+                        // Phase W10: capital-ship destruction drama — bold
+                        // floater + highlighted kill-feed callout instead of
+                        // the standard ship-loss line.
+                        bool hostile = s.Team == 1;
+                        Color capitalColor = hostile ? new Color(1f, 0.85f, 0.28f) : new Color(1f, 0.38f, 0.34f);
+                        AddKillFeed(hostile ? "CAPSUNK" : "CAPLOST", s.Name, s.Team);
+                        SpawnFloater(s.X, s.Y - 14.0, $"★ {s.Hull.Role.ToUpperInvariant()} DESTROYED!", capitalColor);
+                        // 10 extra slow-drifting fiery hull-fragment sparks
+                        // into the existing capped MaxSparks pool.
+                        for (int i = 0; i < 10; i++)
+                        {
+                            double a = FxRand() * Math.Tau;
+                            double speed = 15.0 + FxRand() * 45.0;
+                            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+                            fxSparks.Add(new SparkFx
+                            {
+                                X = s.X, Y = s.Y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
+                                Age = 0, Life = 1.2 + FxRand() * 1.0,
+                                Color = FxRand() < 0.5 ? new Color(1f, 0.55f, 0.15f) : new Color(1f, 0.85f, 0.3f)
+                            });
+                        }
+                    }
+                    else
+                    {
+                        AddKillFeed(s.Team == 1 ? "KILL" : "LOST", s.Name, s.Team);
+                        SpawnFloater(s.X, s.Y, "DESTROYED", new Color(1f, 0.45f, 0.2f));
+                    }
                     SpawnExplosion(s.X, s.Y, s.Hull.Radius, isCapital);
                     SpawnDebris(s.X, s.Y, isCapital);
                     SpawnWreck(s);
                     shakeIntensity += (float)Math.Clamp(6.0 + s.Hull.Radius * 0.1, 6.0, 12.0);
                     if (isCapital) shakeIntensity += 14f; // Phase 23: capital-ship impulse
-                    SpawnFloater(s.X, s.Y, "DESTROYED", new Color(1f, 0.45f, 0.2f));
                 }
                 if (!st.PrevOverloaded && s.IsOverloaded)
                 {
