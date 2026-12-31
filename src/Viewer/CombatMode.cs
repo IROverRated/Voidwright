@@ -749,6 +749,10 @@ public partial class Atlas
     {
         double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
         if (speed <= 10.0 || s.Hull.MaxSpeed <= 0) return;
+        // r is screen-space (Hull.Radius * combatZoom, zoom floor 0.14): below
+        // ~2.5px the plume triangle collapses to sub-pixel vertices and Godot
+        // rejects it ("Invalid polygon data, triangulation failed").
+        if (r < 2.5f) return;
         bool burnDrive = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive;
         float frac = (float)Math.Clamp(speed / s.Hull.MaxSpeed, 0.0, 1.5);
         // Phase W11: class-weighted plume geometry. Capitals: wider, slower
@@ -768,9 +772,18 @@ public partial class Atlas
             float off = twin ? (nozzle == 0 ? -0.55f : 0.55f) : 0f;
             Vector2 nozzlePos = sp - fwd * (r * 0.8f) + right * (off * r);
             float half = plumeHalf * (twin ? 0.7f : 1f);
-            DrawPolygon([nozzlePos + right * half, nozzlePos - right * half, sp - fwd * plumeLen + right * (off * r)], [new Color(glow, burnDrive ? 0.85f : 0.65f)]);
-            DrawPolygon([nozzlePos + right * half * 0.45f, nozzlePos - right * half * 0.45f, sp - fwd * (plumeLen * 0.65f) + right * (off * r)], [new Color(core, 0.9f)]);
-            DrawPolygon([nozzlePos + right * half * 0.2f, nozzlePos - right * half * 0.2f, sp - fwd * (plumeLen * 0.4f) + right * (off * r)], [new Color(1f, 1f, 1f, 0.85f)]);
+            // Inner layers shrink half/length further; skip any layer whose
+            // base or tip separation is sub-pixel (degenerate triangle).
+            void Layer(float halfScale, float lenScale, Color col)
+            {
+                float h = half * halfScale;
+                float len = plumeLen * lenScale;
+                if (h < 0.5f || len < 1.2f) return;
+                DrawPolygon([nozzlePos + right * h, nozzlePos - right * h, sp - fwd * len + right * (off * r)], [col]);
+            }
+            Layer(1f, 1f, new Color(glow, burnDrive ? 0.85f : 0.65f));
+            Layer(0.45f, 0.65f, new Color(core, 0.9f));
+            Layer(0.2f, 0.4f, new Color(1f, 1f, 1f, 0.85f));
             if (twin) DrawCircle(nozzlePos, 2.5f, new Color(glow, 0.95f)); // crisp nozzle cap
         }
         if (burnDrive)
