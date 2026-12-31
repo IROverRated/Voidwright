@@ -23,7 +23,7 @@ public partial class Atlas
     void DrawShipStatusConsole(CombatShip player)
     {
         const float panelW = 300f, panelH = 148f;
-        var origin = new Vector2(LeftWidth + 16f, Size.Y - panelH - 16f);
+        var origin = new Vector2(LeftWidth + 16f, Size.Y - panelH - 32f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         DrawRect(rect, HudPanelBg);
         DrawRect(rect, HudBorder, filled: false, width: 1f);
@@ -116,7 +116,7 @@ public partial class Atlas
         if (player == null || player.Turrets.Length == 0) return;
         const float slotW = 148f, slotH = 26f, gap = 4f;
         float x = LeftWidth + 16f + 300f + 12f; // 12px gap right of the 300px console
-        float bottom = viewSize.Y - 16f; // bottom-aligned with the console
+        float bottom = viewSize.Y - 32f; // bottom-aligned with the console
         float totalH = player.Turrets.Length * slotH + Math.Max(0, player.Turrets.Length - 1) * gap;
         float top = bottom - totalH;
         var font = ThemeDB.FallbackFont;
@@ -260,8 +260,8 @@ public partial class Atlas
         int remaining = friendly.Count - shown;
         float footerH = remaining > 0 ? 14f : 0f;
         float totalH = shown * cardH + Math.Max(0, shown - 1) * gap + footerH;
-        // Bottom-anchored just above the Ship Status Console (148px tall, 16px margin).
-        float bottom = viewSize.Y - 148f - 16f - 8f;
+        // Bottom-anchored just above the Ship Status Console (148px tall, 32px margin).
+        float bottom = viewSize.Y - 148f - 32f - 8f;
         float top = bottom - totalH;
         var font = ThemeDB.FallbackFont;
         float x = LeftWidth + 16f;
@@ -310,7 +310,7 @@ public partial class Atlas
     void DrawRadarMinimap(CombatWorld w)
     {
         const float size = 160f;
-        var origin = new Vector2(Size.X - ActiveRightWidth - size - 16f, Size.Y - size - 16f);
+        var origin = new Vector2(Size.X - ActiveRightWidth - size - 16f, Size.Y - size - 32f);
         var rect = new Rect2(origin, new Vector2(size, size));
         DrawRect(rect, HudPanelBg);
         DrawRect(rect, HudBorder, filled: false, width: 1f);

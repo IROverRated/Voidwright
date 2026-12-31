@@ -430,7 +430,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "intel" or "fleet" or "dock")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "intel" or "intel_factions" or "intel_market" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "dock" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -443,9 +443,33 @@ public partial class Atlas : Node2D
                 switch (captureModeName)
                 {
                     case "combat": ToggleEncounter(); break;
+                    case "combat_action":
+                        ToggleEncounter();
+                        if (campaign?.ActiveEncounter != null)
+                        {
+                            combatWorld = campaign.ActiveEncounter;
+                            for (int i = 0; i < 65; i++) CombatEngine.Step(combatWorld);
+                            var pl = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+                            if (pl != null) combatCamPos = new Vector2((float)pl.X, (float)pl.Y);
+                        }
+                        break;
                     case "intel": ToggleIntelMenu(); break;
+                    case "intel_factions": ToggleIntelMenu(); intelMenu?.SelectTab(0); RefreshUi(); break;
+                    case "intel_market": ToggleIntelMenu(); intelMenu?.SelectTab(1); RefreshUi(); break;
+                    case "intel_corps": ToggleIntelMenu(); intelMenu?.SelectTab(2); RefreshUi(); break;
+                    case "intel_events": ToggleIntelMenu(); intelMenu?.SelectTab(3); RefreshUi(); break;
                     case "fleet": ToggleFleetMenu(); break;
+                    case "fleet_ships": ToggleFleetMenu(); fleetMenu?.SelectTab(0); RefreshUi(); break;
+                    case "fleet_captain": ToggleFleetMenu(); fleetMenu?.SelectTab(1); RefreshUi(); break;
+                    case "fleet_standing": ToggleFleetMenu(); fleetMenu?.SelectTab(2); RefreshUi(); break;
+                    case "fleet_empire": ToggleFleetMenu(); fleetMenu?.SelectTab(3); RefreshUi(); break;
                     case "dock": ToggleDockMenu(); break;
+                    case "dock_market": ToggleDockMenu(); dockMenu?.SelectTab(0); RefreshUi(); break;
+                    case "dock_refit": ToggleDockMenu(); dockMenu?.SelectTab(1); RefreshUi(); break;
+                    case "dock_shipyard": ToggleDockMenu(); dockMenu?.SelectTab(2); RefreshUi(); break;
+                    case "dock_modules": ToggleDockMenu(); dockMenu?.SelectTab(3); RefreshUi(); break;
+                    case "dock_faction": ToggleDockMenu(); dockMenu?.SelectTab(4); RefreshUi(); break;
+                    case "dock_info": ToggleDockMenu(); dockMenu?.SelectTab(5); RefreshUi(); break;
                 }
                 if (userArgs.Contains("--capture-pick"))
                 {

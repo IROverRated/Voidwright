@@ -651,8 +651,16 @@ public partial class Atlas
         DrawTargetInfoConsole(this, w, Size);
         DrawRadarMinimap(w);
         DrawZoomTierRail(this, Size);
-        DrawString(ThemeDB.FallbackFont, new(LeftWidth + 18, Size.Y - 18),
-            "WASD fly  ·  E/Shift fire  ·  Tab switch ship  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause",
-            fontSize: 12, modulate: dim);
+        // Bottom hint strip: centered pill in the 32px strip below the
+        // lifted HUD panels (panels now end at Size.Y - 32f), so it never
+        // overlaps the Ship Status Console, hardpoint strip, or radar.
+        const string hint = "WASD fly  ·  E/Shift fire  ·  Tab switch ship  ·  Wheel zoom (Pilot↔Tactical↔Fleet)  ·  Space pause";
+        var hintFont = ThemeDB.FallbackFont;
+        float hintW = hintFont.GetStringSize(hint, HorizontalAlignment.Left, -1, 12).X;
+        float hintCenterX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
+        var hintRect = new Rect2(new Vector2(hintCenterX - hintW / 2f - 8f, Size.Y - 26f), new Vector2(hintW + 16f, 20f));
+        DrawRect(hintRect, new Color(0.043f, 0.075f, 0.133f, 0.88f));
+        DrawRect(hintRect, HudBorder, filled: false, width: 1f);
+        DrawString(hintFont, new Vector2(hintCenterX - hintW / 2f, Size.Y - 10f), hint, fontSize: 12, modulate: dim);
     }
 }
