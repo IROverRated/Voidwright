@@ -104,19 +104,21 @@ public static class CombatScenarios
             RngState = (ulong)(uint)seed ^ 0x4341504954UL
         };
         // Friendly task force (flagship carrier is player-controlled).
-        CombatEngine.SpawnShip(world, "VNS Bastion (Player)", team: 0, "carrier_bastion", -420, 0, 0, FleetOrder.Attack, isPlayer: true);
-        CombatEngine.SpawnShip(world, "VNS Vanguard", team: 0, "cruiser_heavy", -380, -130, 0, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "VNS Lancer", team: 0, "destroyer_lancer", -380, 130, 0, FleetOrder.Attack);
+        // Phase W3 battle-line: carrier backline, then cruiser/destroyer,
+        // frigate and interceptor screen forward.
+        CombatEngine.SpawnShip(world, "VNS Bastion (Player)", team: 0, "carrier_bastion", -560, 0, 0, FleetOrder.Attack, isPlayer: true);
+        CombatEngine.SpawnShip(world, "VNS Vanguard", team: 0, "cruiser_heavy", -460, -130, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "VNS Lancer", team: 0, "destroyer_lancer", -360, 130, 0, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "VNS Aegis", team: 0, "patrol_frigate", -300, -230, 0, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -300, 230, 0, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Dart-2", team: 0, "interceptor", -300, 320, 0, FleetOrder.Attack);
-        // Raider armada.
-        CombatEngine.SpawnShip(world, "Corsair Vanguard", team: 1, "cruiser_heavy", 420, 0, Math.PI, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Corsair Lancer", team: 1, "destroyer_lancer", 380, -130, Math.PI, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Corsair Fang", team: 1, "raider_corvette", 380, 130, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -240, 230, 0, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Dart-2", team: 0, "interceptor", -240, 320, 0, FleetOrder.Attack);
+        // Raider armada, mirrored battle-line.
+        CombatEngine.SpawnShip(world, "Corsair Vanguard", team: 1, "cruiser_heavy", 560, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Lancer", team: 1, "destroyer_lancer", 460, -130, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang", team: 1, "raider_corvette", 360, 130, Math.PI, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 300, 230, Math.PI, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 300, -230, Math.PI, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 300, -320, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-1", team: 1, "interceptor", 240, -230, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Raider-2", team: 1, "interceptor", 240, -320, Math.PI, FleetOrder.Attack);
         SpawnAsteroidField(world, 6);
         return world;
     }
@@ -183,10 +185,10 @@ public static class CombatScenarios
         CombatEngine.SpawnShip(world, "Dart-1", team: 0, "interceptor", -280, -220, 0, FleetOrder.Attack);
         CombatEngine.SpawnShip(world, "Dart-2", team: 0, "interceptor", -280, 220, 0, FleetOrder.Attack);
         // Fortified Raider Carrier group (carrier launches interceptor wings).
-        CombatEngine.SpawnShip(world, "Corsair Dreadnought", team: 1, "carrier_bastion", 420, 0, Math.PI, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Corsair Vanguard", team: 1, "cruiser_heavy", 380, -130, Math.PI, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Corsair Fang-1", team: 1, "raider_corvette", 320, 120, Math.PI, FleetOrder.Attack);
-        CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 320, -220, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Dreadnought", team: 1, "carrier_bastion", 560, 0, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Vanguard", team: 1, "cruiser_heavy", 450, -130, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang-1", team: 1, "raider_corvette", 340, 120, Math.PI, FleetOrder.Attack);
+        CombatEngine.SpawnShip(world, "Corsair Fang-2", team: 1, "raider_corvette", 340, -220, Math.PI, FleetOrder.Attack);
         SpawnAsteroidField(world, 8);
         return world;
     }

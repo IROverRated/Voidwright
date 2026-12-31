@@ -3917,6 +3917,31 @@ Test("Phase 52 BastionCarrier AI kites away when hostile closes inside 180u",()=
     Assert(final>initial,$"carrier kites away: initial={initial:0.0} final={final:0.0}");
     Assert(!double.IsNaN(carrier.X)&&!double.IsNaN(carrier.Y)&&!double.IsNaN(carrier.Angle),"carrier state finite");
 });
+Test("Phase W3 RoleTargeting_CapitalPrefersCruiserOverFighter",()=>{
+    var w=new CombatWorld{ScenarioName="w3-targeting",Mode=CombatMode.Continuous,Seed=42,RngState=42};
+    var cruiser=CombatEngine.SpawnShip(w,"HeavyCruiser",0,"cruiser_heavy",0,0,0,FleetOrder.Attack);
+    var fighter=CombatEngine.SpawnShip(w,"Interceptor",1,"interceptor",350,0,Math.PI,FleetOrder.Hold);
+    var hostileCruiser=CombatEngine.SpawnShip(w,"HostileHeavyCruiser",1,"cruiser_heavy",480,0,Math.PI,FleetOrder.Hold);
+    var picked=CombatEngine.PickTarget(w,cruiser);
+    Assert(picked!=null && picked.Id==hostileCruiser.Id,$"cruiser prefers hostile cruiser at 480u over closer fighter at 350u (picked {picked?.Name ?? "null"})");
+    Assert(picked.Id!=fighter.Id,"cruiser does not target closer fighter");
+});
+Test("Phase W3 BacklineDoctrine_CarrierStaysBehindEscortScreen",()=>{
+    var w=CombatScenarios.CapitalFleetBattle(42);
+    // Team 1 has no carrier_bastion in this 6v6 (its backline anchor is the
+    // Corsair Vanguard cruiser); assert the AI backline anchor stays behind
+    // its forward interceptor/corvette screen on average over 120 ticks.
+    var backline=w.Ships.First(s=>s.Team==1 && s.Name=="Corsair Vanguard");
+    Assert(backline.X>w.Ships.Where(s=>s.Team==1 && s.Hull.Role is "fighter" or "corvette").Max(s=>s.X),"backline anchor starts behind screen");
+    double backSum=0,screenSum=0; int backN=0,screenN=0;
+    for(int i=0;i<120;i++){
+        CombatEngine.Step(w);
+        if(backline.Alive && !backline.Retreated){ backSum+=backline.X; backN++; }
+        foreach(var s in w.Ships.Where(s=>s.Team==1 && s.Alive && !s.Retreated && s.Hull.Role is "fighter" or "corvette")){ screenSum+=s.X; screenN++; }
+    }
+    Assert(backN>0 && screenN>0,"backline and screen sampled over 120 ticks");
+    Assert(backSum/backN>screenSum/screenN,$"backline anchor stays behind screen: avgX backline={backSum/backN:0.0} screen={screenSum/screenN:0.0}");
+});
 Test("Phase 52 AI steering directly toward asteroid biases around it",()=>{
     var w=new CombatWorld{ScenarioName="asteroid-avoid",Mode=CombatMode.Continuous,Seed=42,RngState=42};
     var ship=CombatEngine.SpawnShip(w,"Aegis",0,"patrol_frigate",0,0,0,FleetOrder.Attack);

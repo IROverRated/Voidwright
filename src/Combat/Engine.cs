@@ -1002,62 +1002,108 @@ public static class CombatEngine
             return;
         }
 
-        // Default Attack AI: role-specific engagement tactics.
+        // Default Attack AI: role-separated naval doctrine (Phase W3).
+        // Primary target from role-based PickTarget; nearest threat drives
+        // defensive kiting for carriers and frigates.
+        var threat = FindNearestEnemy(world, s);
+        double nearestThreatDist = threat == null ? double.PositiveInfinity : Dist(s.X, s.Y, threat.X, threat.Y);
         enemy = PickTarget(world, s);
         if (enemy != null)
         {
             double dx = enemy.X - s.X, dy = enemy.Y - s.Y;
             double d = Math.Sqrt(dx * dx + dy * dy);
             double toEnemy = Math.Atan2(dy, dx);
+            double side = (s.Id % 2 == 0) ? 1.0 : -1.0;
             switch (s.Hull.Role)
             {
                 case "carrier":
-                    // Long standoff: kite away inside 260u, close beyond 440u,
-                    // otherwise orbit slowly while keeping weapons on threat.
-                    if (d < 260)
-                        SteerTowardsAngle(world, s, Math.Atan2(-dy, -dx), thrust: true);
-                    else if (d > 440)
+                    // Backline flagship anchor: standoff 500u..700u. Kite
+                    // slowly away from any threat inside 400u, advance
+                    // deliberately beyond 680u, otherwise hold station and
+                    // drift stately, trained on the primary target.
+                    if (threat != null && nearestThreatDist < 400)
+                        SteerTowardsAngle(world, s, Math.Atan2(s.Y - threat.Y, s.X - threat.X), thrust: true);
+                    else if (d > 680)
                         SteerTowardsAngle(world, s, toEnemy, thrust: true);
                     else
-                        SteerTowardsAngle(world, s, toEnemy + 0.35, thrust: true);
+                    {
+                        SteerTowardsAngle(world, s, toEnemy, thrust: false);
+                        s.Vx *= CoastDrag(s);
+                        s.Vy *= CoastDrag(s);
+                    }
                     break;
                 case "cruiser":
-                    // Steady broadside standoff at 340u.
-                    if (d > 380)
+                    // Heavy artillery line-of-battle: standoff 420u..580u.
+                    // Advance beyond 580u, angled withdrawal inside 360u,
+                    // otherwise hold the line with gentle coasting drag.
+                    if (d > 580)
                         SteerTowardsAngle(world, s, toEnemy, thrust: true);
-                    else if (d < 340)
-                        SteerTowardsAngle(world, s, toEnemy + 0.70, thrust: true);
+                    else if (d < 360)
+                        SteerTowardsAngle(world, s, toEnemy + Math.PI * 0.72 * side, thrust: true);
                     else
+                    {
                         SteerTowardsAngle(world, s, toEnemy, thrust: false);
+                        s.Vx *= CoastDrag(s);
+                        s.Vy *= CoastDrag(s);
+                    }
                     break;
                 case "destroyer":
-                    // Aggressive striker holding 300u, strafing to keep railguns on target.
-                    if (d > 300)
+                    // Aggressive mid-range striker: standoff 280u..420u.
+                    if (d > 380)
                         SteerTowardsAngle(world, s, toEnemy, thrust: true);
                     else
-                        SteerTowardsAngle(world, s, toEnemy + 0.50, thrust: true);
+                        SteerTowardsAngle(world, s, toEnemy + 0.35 * side, thrust: true);
+                    break;
+                case "frigate":
+                    // Fast screen/skirmisher: disengage to recover when
+                    // shields are low or flux is high, else orbit 230u..350u.
+                    if ((s.FrontShield + s.RearShield < s.Hull.MaxShield * 0.25 || s.HardFlux > s.Hull.MaxFlux * 0.65) && threat != null && nearestThreatDist < 350)
+                        SteerTowardsAngle(world, s, Math.Atan2(-(threat.Y - s.Y), -(threat.X - s.X)), thrust: true);
+                    else if (d > 350)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else if (d < 220)
+                        SteerTowardsAngle(world, s, toEnemy + 1.05 * side, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy + 0.65 * side, thrust: true);
+                    break;
+                case "corvette":
+                    // Hit-and-run rear-arc flanker against heavier hulls.
+                    if (enemy.Hull.Role is "cruiser" or "carrier" or "destroyer" or "freighter")
+                    {
+                        double rearX = enemy.X - Math.Cos(enemy.Angle) * 210;
+                        double rearY = enemy.Y - Math.Sin(enemy.Angle) * 210;
+                        SteerTowardsAngle(world, s, Math.Atan2(rearY - s.Y, rearX - s.X), thrust: true);
+                    }
+                    else if (d > 280)
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy + 0.55 * side, thrust: true);
                     break;
                 case "fighter":
-                    // High-speed flanker: close beyond 220u, weave around the
-                    // stern inside 220u (direction deterministic by ship Id).
+                    // High-speed interceptor swarm: slashing passes 110u..240u.
                     if (d > 220)
                         SteerTowardsAngle(world, s, toEnemy, thrust: true);
                     else
-                        SteerTowardsAngle(world, s, toEnemy + 0.85 * (s.Id % 2 == 0 ? 1 : -1), thrust: true);
+                        SteerTowardsAngle(world, s, toEnemy + 0.90, thrust: true);
                     break;
                 case "freighter":
+                    // Cautious support hull: standoff 360u..480u.
                     if (d < 320)
                         SteerTowardsAngle(world, s, Math.Atan2(-dy, -dx), thrust: true);
-                    else if (d > 420)
+                    else if (d > 480)
                         SteerTowardsAngle(world, s, toEnemy, thrust: true);
                     else
-                        SteerTowardsAngle(world, s, toEnemy + 0.55, thrust: true);
+                    {
+                        SteerTowardsAngle(world, s, toEnemy, thrust: false);
+                        s.Vx *= CoastDrag(s);
+                        s.Vy *= CoastDrag(s);
+                    }
                     break;
                 default:
                     if (d > 280)
                         SteerTowardsAngle(world, s, toEnemy, thrust: true);
                     else
-                        SteerTowardsAngle(world, s, toEnemy + 0.55, thrust: true);
+                        SteerTowardsAngle(world, s, toEnemy + 0.55 * side, thrust: true);
                     break;
             }
         }
@@ -1636,12 +1682,35 @@ public static class CombatEngine
                 score *= 0.65;
             else if (dominant == DamageType.Kinetic && other.ShieldsUp && !other.IsOverloaded && !other.Venting)
                 score *= 0.75;
+            // Phase W3 role-based target priority: effectiveScore =
+            // distance - roleBonus, where roleBonus = -RoleScoreDelta.
+            // Negative deltas prefer the target, positive deltas deprioritize it.
+            score += RoleScoreDelta(self.Hull.Role, other.Hull.Role);
             if (bestTarget == null || score < bestScore - 1e-9
                 || (Math.Abs(score - bestScore) <= 1e-9 && other.Id < bestTarget.Id))
             { bestScore = score; bestTarget = other; }
         }
         return bestTarget;
     }
+
+    /// <summary>Phase W3 role-based target-priority delta added to distance
+    /// (negative = preferred, positive = deprioritized). Equivalent to
+    /// effectiveScore = distance - roleBonus with roleBonus = -delta.</summary>
+    static double RoleScoreDelta(string selfRole, string targetRole) => (selfRole, targetRole) switch
+    {
+        ("carrier", "carrier") or ("cruiser", "carrier") => -240,
+        ("carrier", "cruiser") or ("cruiser", "cruiser") => -220,
+        ("carrier", "destroyer") or ("cruiser", "destroyer") => -140,
+        ("carrier", "freighter") or ("cruiser", "freighter") => -80,
+        ("carrier", "fighter") or ("cruiser", "fighter") => 220,
+        ("destroyer", "corvette") or ("destroyer", "frigate") or ("destroyer", "destroyer")
+            or ("frigate", "corvette") or ("frigate", "frigate") or ("frigate", "destroyer") => -100,
+        ("destroyer", "fighter") or ("frigate", "fighter") => -60,
+        ("corvette", "carrier") or ("corvette", "cruiser") or ("corvette", "freighter") => -140,
+        ("fighter", "fighter") => -120,
+        ("fighter", "carrier") or ("fighter", "freighter") => -80,
+        _ => 0,
+    };
 
     static DamageType? DominantDamageType(CombatShip s)
     {
