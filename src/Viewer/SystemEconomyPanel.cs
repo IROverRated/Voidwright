@@ -126,15 +126,30 @@ public sealed partial class SystemEconomyPanel : VBoxContainer
             row.AddChild(new TextureRect { Texture = tex, CustomMinimumSize = new Vector2(20, 20), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
         }
         else row.AddChild(new ColorRect { Color = accent, CustomMinimumSize = new Vector2(20, 20), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
-        var nameLbl = new Label { Text = st.Name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var info = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        info.AddThemeConstantOverride("separation", 1);
+        row.AddChild(info);
+        var nameLbl = new Label
+        {
+            Text = st.Name,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
         nameLbl.AddThemeFontSizeOverride("font_size", 12);
         nameLbl.AddThemeColorOverride("font_color", Primary);
-        row.AddChild(nameLbl);
-        row.AddChild(new Label { Text = st.Role });
+        info.AddChild(nameLbl);
         string ownerName = st.OwnerFirmId >= 0 && st.OwnerFirmId < econ.Firms.Count ? econ.Firms[st.OwnerFirmId].Name : "Unknown";
-        var ownerLbl = new Label { Text = ownerName };
-        ownerLbl.AddThemeColorOverride("font_color", Muted);
-        row.AddChild(ownerLbl);
+        var subLbl = new Label
+        {
+            Text = $"{st.Role} · {ownerName}",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        subLbl.AddThemeFontSizeOverride("font_size", 11);
+        subLbl.AddThemeColorOverride("font_color", Muted);
+        info.AddChild(subLbl);
     }
 
     void BuildStationCard(EconomyWorld econ, Station st)

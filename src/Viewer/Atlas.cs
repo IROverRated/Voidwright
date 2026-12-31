@@ -370,7 +370,7 @@ public partial class Atlas : Node2D
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
         rightPanel.AddChild(rightScroll);
-        var rui = new VBoxContainer { CustomMinimumSize = new(RightWidth - 32, 0) };
+        var rui = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rui.AddThemeConstantOverride("separation", 6);
         rightScroll.AddChild(rui);
 
@@ -2480,9 +2480,9 @@ public partial class Atlas : Node2D
         bool showDocked = !InCombat && p.DockedStationId.HasValue && (!InSystemLayer || viewSysId == p.CurrentSystemId);
         // DockMenu (Station Terminal) supersedes the legacy sidebar cards.
         bool hideLegacyDocked = campaign != null;
-        if (stationServicesCard != null) stationServicesCard.Visible = !hideLegacyDocked;
-        if (marketCard != null) marketCard.Visible = !hideLegacyDocked;
-        if (refitCard != null) refitCard.Visible = !hideLegacyDocked;
+        if (stationServicesCard?.GetParent() is Control ssPanel) ssPanel.Visible = !hideLegacyDocked;
+        if (marketCard?.GetParent() is Control mkPanel) mkPanel.Visible = !hideLegacyDocked;
+        if (refitCard?.GetParent() is Control rfPanel) rfPanel.Visible = !hideLegacyDocked;
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
         if (commandBar != null) commandBar.Visible = !TitleVisible && !InCombat;
@@ -2531,7 +2531,8 @@ public partial class Atlas : Node2D
                 foreach (var j in PlayerActions.GetAvailableJobs(econ).Take(3))
                 {
                     var jc = j;
-                    var jb = new Button { Text = $"{(j.IsUrgentShortage ? "! " : "")}{j.Quantity} {j.Commodity} -> {j.DestStationName} (+{j.BonusCredits}cr)", Disabled = p.ActiveJob != null, CustomMinimumSize = new(0, 22) };
+                    string jobText = $"{(j.IsUrgentShortage ? "! " : "")}{j.Quantity} {j.Commodity} -> {j.DestStationName} (+{j.BonusCredits}cr)";
+                    var jb = new Button { Text = jobText, TooltipText = jobText, Disabled = p.ActiveJob != null, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new(0, 22) };
                     jb.Pressed += () => { var (_, m) = PlayerActions.AcceptJob(econ, jc); if (campaign != null) campaign.LastStatus = m; RefreshUi(); };
                     jobsBox.AddChild(jb);
                 }
