@@ -440,6 +440,25 @@ public sealed partial class FleetMenu : PanelContainer
             }
             AddCard(doctrineStrip);
         }
+        {
+            var formationStrip = new HBoxContainer();
+            formationStrip.AddThemeConstantOverride("separation", 6);
+            formationStrip.AddChild(MakeLabel("Formation:", Cyan, 12));
+            foreach (var formation in new[] { "Wedge", "Line", "Screen" })
+            {
+                var btn = new Button { Text = formation, CustomMinimumSize = new Vector2(84, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                if (string.Equals(p.FleetFormation, formation, StringComparison.OrdinalIgnoreCase)) UiTheme.StyleAccentButton(btn, Cyan);
+                string captured = formation;
+                btn.Pressed += () =>
+                {
+                    p.FleetFormation = captured;
+                    SetStatus($"Fleet formation set to {captured}.", true);
+                    Rebuild();
+                };
+                formationStrip.AddChild(btn);
+            }
+            AddCard(formationStrip);
+        }
         AddSection("FLEET ROSTER", Emerald);
         BuildRosterCard(world, 0, true, FlagshipHull(p), p.ShipName, p.CombatReadiness, p.CombatReadiness, null);
         foreach (var escort in p.Escorts)

@@ -78,10 +78,35 @@ public static class CombatEngine
     static double ThrustMultiplier(CombatShip s) => (HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0) * (HasHullMod(s, "heavy_armor") ? 0.90 : 1.0);
     static double TurnMultiplier(CombatShip s) => HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0;
 
+    public static (double OffsetX, double OffsetY) ComputeFormationOffset(FleetFormation formation, int slotIndex, double wardHeading)
+    {
+        int side = (slotIndex % 2 == 0) ? -1 : 1;
+        int rank = (slotIndex / 2) + 1;
+        double localX, localY;
+        switch (formation)
+        {
+            case FleetFormation.Line:
+                localX = 0;
+                localY = side * 80 * rank;
+                break;
+            case FleetFormation.Screen:
+                localX = 75 - 20 * rank;
+                localY = side * 70 * rank;
+                break;
+            default: // Wedge
+                localX = -65 * rank;
+                localY = side * 75 * rank;
+                break;
+        }
+        double cos = Math.Cos(wardHeading), sin = Math.Sin(wardHeading);
+        return (localX * cos - localY * sin, localX * sin + localY * cos);
+    }
+
     public static void SpawnPlayerEscorts(CombatWorld combat, EconomyWorld economy, CombatShip flagship)
     {
         var player = economy.Player;
         if (player == null) return;
+        combat.Team0Formation = Enum.TryParse<FleetFormation>(player.FleetFormation, ignoreCase: true, out var formation) ? formation : FleetFormation.Wedge;
         var escorts = player.Escorts.ToArray();
         for (int i = 0; i < escorts.Length; i++)
         {
@@ -89,10 +114,11 @@ public static class CombatEngine
             HullDef hull;
             try { hull = HullCatalog.Get(escort.HullId); }
             catch (ArgumentException) { hull = HullCatalog.PatrolFrigate; }
-            double yOff = (i - (escorts.Length - 1) * 0.5) * 60;
+            var (offX, offY) = ComputeFormationOffset(combat.Team0Formation, i, flagship.Angle);
             var parsed = Enum.TryParse<FleetOrder>(escort.DefaultOrder, ignoreCase: true, out var order) ? order : FleetOrder.Escort;
-            var ship = SpawnShip(combat, escort.Name, 0, hull.Id, flagship.X - 90, flagship.Y + yOff, flagship.Angle,
+            var ship = SpawnShip(combat, escort.Name, 0, hull.Id, flagship.X + offX, flagship.Y + offY, flagship.Angle,
                 parsed, escortTargetId: flagship.Id, linkedPlayerEscortId: escort.Id);
+            ship.FormationSlotIndex = i;
             ship.Skills.Gunnery = escort.VeteranRank;
             ship.Skills.Shields = escort.VeteranRank;
             ship.Skills.Helm = escort.VeteranRank;
@@ -718,6 +744,27 @@ public static class CombatEngine
         if (s.Order == FleetOrder.Escort && s.EscortTargetId is int eid)
         {
             var ward = world.Ships.FirstOrDefault(x => x.Id == eid && x.Alive && !x.Retreated);
+            if (ward != null && s.Team == 0 && s.FormationSlotIndex >= 0)
+            {
+                var (offX, offY) = ComputeFormationOffset(world.Team0Formation, s.FormationSlotIndex, ward.Angle);
+                double slotX = ward.X + offX, slotY = ward.Y + offY;
+                if (Dist(s.X, s.Y, slotX, slotY) > 45.0)
+                {
+                    SteerTowardsAngle(s, Math.Atan2(slotY - s.Y, slotX - s.X), thrust: true);
+                }
+                else if (enemy != null && Dist(s.X, s.Y, enemy.X, enemy.Y) < 520)
+                {
+                    SteerTowardsAngle(s, Math.Atan2(enemy.Y - s.Y, enemy.X - s.X), thrust: false);
+                }
+                else
+                {
+                    SteerTowardsAngle(s, ward.Angle, thrust: false);
+                    s.Vx *= 0.95;
+                    s.Vy *= 0.95;
+                }
+                FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                return;
+            }
             if (ward != null)
             {
                 double distWard = Dist(s.X, s.Y, ward.X, ward.Y);

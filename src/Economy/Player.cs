@@ -84,6 +84,7 @@ public sealed class PlayerShip
     public Dictionary<int, int> FactionStanding { get; } = new();
     public Dictionary<int, int> FactionMarketIntelTier { get; } = new();
     public List<PlayerEscortShip> Escorts { get; } = new();
+    public string FleetFormation { get; set; } = "Wedge";
     public List<string> InstalledHullMods { get; } = new();
     public Dictionary<int, string> FittedWeapons { get; } = new();
     public int CombatXp { get; set; }

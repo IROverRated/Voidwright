@@ -199,6 +199,7 @@ public static class CampaignEngine
         flagship.Skills.Gunnery = Math.Clamp(p.GunnerySkill, 0, 3);
         flagship.Skills.Shields = Math.Clamp(p.ShieldsSkill, 0, 3);
         flagship.Skills.Helm = Math.Clamp(p.HelmSkill, 0, 3);
+        battle.Team0Formation = Enum.TryParse<Combat.FleetFormation>(p.FleetFormation, ignoreCase: true, out var formation) ? formation : Combat.FleetFormation.Wedge;
         CombatEngine.ApplyHullModsToShip(flagship, p.InstalledHullMods);
         CombatEngine.ApplyFittedWeapons(flagship, p.FittedWeapons);
         if (p.Escorts.Count > 0) CombatEngine.SpawnPlayerEscorts(battle, econ, flagship);

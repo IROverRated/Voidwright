@@ -28,6 +28,13 @@ public enum WeaponArchetype
     FlakCannon
 }
 
+public enum FleetFormation
+{
+    Wedge,
+    Line,
+    Screen
+}
+
 public enum FleetOrder
 {
     Attack,
@@ -95,6 +102,7 @@ public sealed class CombatShip
     public int BattleKills { get; set; }
     public bool Retreated { get; set; }
     public FleetOrder Order { get; set; } = FleetOrder.Attack;
+    public int FormationSlotIndex { get; set; } = -1;
     public int? EscortTargetId { get; set; }
     public OfficerSkills Skills { get; init; } = new();
     public bool IsPlayerControlled { get; set; }
@@ -234,6 +242,7 @@ public sealed class CombatWorld
     public List<CombatImpact> Impacts { get; } = new();
     public List<ReinforcementWave> Reinforcements { get; } = new();
     public List<CombatEvent> Events { get; } = new();
+    public FleetFormation Team0Formation { get; set; } = FleetFormation.Wedge;
     public int? Team0FocusTargetId { get; set; }
     public double? Team0RallyX { get; set; }
     public double? Team0RallyY { get; set; }

@@ -3446,4 +3446,44 @@ Test("Phase 16 StartEncounter uses promoted HullId, default keeps patrol_frigate
     var invalid=CampaignEngine.StartEncounter(camp,"invalid",raiderCount:1);
     Assert(invalid.Ships.First(s=>s.IsPlayerControlled).Hull.Id=="patrol_frigate","invalid HullId falls back to patrol_frigate");
 });
+Test("Phase 35 ComputeFormationOffset distinct symmetric port/starboard for Wedge Line Screen",()=>{
+    var w0=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,0,0);
+    var w1=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,1,0);
+    var w2=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,2,0);
+    Assert(w0==(-65,-75) && w1==(-65,75) && w2==(-130,-150), $"wedge offsets: {w0} {w1} {w2}");
+    var l0=CombatEngine.ComputeFormationOffset(FleetFormation.Line,0,0);
+    var l1=CombatEngine.ComputeFormationOffset(FleetFormation.Line,1,0);
+    Assert(l0==(0,-80) && l1==(0,80), $"line offsets: {l0} {l1}");
+    var s0=CombatEngine.ComputeFormationOffset(FleetFormation.Screen,0,0);
+    var s1=CombatEngine.ComputeFormationOffset(FleetFormation.Screen,1,0);
+    var s2=CombatEngine.ComputeFormationOffset(FleetFormation.Screen,2,0);
+    Assert(s0==(55,-70) && s1==(55,70) && s2==(35,-140), $"screen offsets: {s0} {s1} {s2}");
+    Assert(w0!=l0 && l0!=s0 && w0!=s0, "formations distinct for slot 0");
+    Assert(Math.Abs(w0.OffsetY+w1.OffsetY)<1e-9 && Math.Abs(l0.OffsetY+l1.OffsetY)<1e-9 && Math.Abs(s0.OffsetY+s1.OffsetY)<1e-9, "port/starboard symmetric");
+    var rot=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,0,Math.PI/2);
+    Assert(Math.Abs(rot.OffsetX-75)<1e-9 && Math.Abs(rot.OffsetY+65)<1e-9, $"rotated wedge: {rot}");
+});
+Test("Phase 35 SpawnPlayerEscorts assigns slots/formation and Escort AI steers to slots",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Formation",startingCredits:4000);
+    p.FleetFormation="Line";
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Escort-A", HullId="patrol_frigate", DefaultOrder="Escort" });
+    p.Escorts.Add(new PlayerEscortShip{ Id=2, Name="Escort-B", HullId="patrol_frigate", DefaultOrder="Escort" });
+    var combat=new CombatWorld{ ScenarioName="formation-test", Mode=CombatMode.Continuous, Seed=42, BoundaryRadius=1800, RngState=12345 };
+    var flagship=CombatEngine.SpawnShip(combat,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack);
+    CombatEngine.SpawnPlayerEscorts(combat,w,flagship);
+    Assert(combat.Team0Formation==FleetFormation.Line, $"Team0Formation from player: {combat.Team0Formation}");
+    var spawned=combat.Ships.Where(s=>s.LinkedPlayerEscortId.HasValue).OrderBy(s=>s.FormationSlotIndex).ToArray();
+    Assert(spawned.Length==2 && spawned[0].FormationSlotIndex==0 && spawned[1].FormationSlotIndex==1, "formation slot indices assigned");
+    for(int i=0;i<spawned.Length;i++){
+        var off=CombatEngine.ComputeFormationOffset(FleetFormation.Line,i,0);
+        Assert(Math.Abs(spawned[i].X-off.OffsetX)<1e-9 && Math.Abs(spawned[i].Y-off.OffsetY)<1e-9, $"escort {i} spawned at formation offset");
+    }
+    var escort=spawned[0];
+    var slot=CombatEngine.ComputeFormationOffset(FleetFormation.Line,0,0);
+    escort.X=slot.OffsetX+400; escort.Y=slot.OffsetY+400; escort.Vx=0; escort.Vy=0;
+    double before=Math.Sqrt((escort.X-slot.OffsetX)*(escort.X-slot.OffsetX)+(escort.Y-slot.OffsetY)*(escort.Y-slot.OffsetY));
+    for(int i=0;i<60;i++) CombatEngine.Step(combat);
+    double after=Math.Sqrt((escort.X-slot.OffsetX)*(escort.X-slot.OffsetX)+(escort.Y-slot.OffsetY)*(escort.Y-slot.OffsetY));
+    Assert(after<before, $"escort steers toward formation slot: before={before:0.0} after={after:0.0}");
+});
 Console.WriteLine($"{passed} tests passed");
