@@ -141,7 +141,8 @@ public partial class Atlas : Node2D
     VBoxContainer? devDrawer, dockedGroup, intelGroup, marketBox, jobsBox, refitBox;
     Control? stationServicesCard, marketCard, refitCard;
     SystemEconomyPanel? systemEconomyPanel;
-    Button? playBtn, dockBtn, fightBtn, devToggleBtn;
+    Button? playBtn, dockBtn, fightBtn, devToggleBtn, jobPlotBtn;
+    int _activeContractPlotSystemId = -1;
     IntelMenu? intelMenu;
     FleetMenu? fleetMenu;
     DockMenu? dockMenu;
@@ -323,6 +324,10 @@ public partial class Atlas : Node2D
         capCard.AddChild(dossierLabel);
         var jobCard = UiTheme.AddCard(ui, "ACTIVE CONTRACT", amber);
         jobCard.AddChild(jobLabel);
+        jobPlotBtn = new Button { Text = "[Plot Course]", CustomMinimumSize = new Vector2(0, 24), Visible = false };
+        UiTheme.StyleAccentButton(jobPlotBtn, amber);
+        jobPlotBtn.Pressed += () => { if (_activeContractPlotSystemId >= 0) EngageAutopilotToSystem(_activeContractPlotSystemId); };
+        jobCard.AddChild(jobPlotBtn);
 
         // Collapsible Dev / Observatory Drawer
         devToggleBtn = AddBtn(ui, "▸ Dev / Observatory Tools", () =>
@@ -2396,16 +2401,31 @@ public partial class Atlas : Node2D
         {
             jobLabel.AddThemeColorOverride("font_color", job.IsUrgentShortage ? coral : amber);
             jobLabel.Text = $"{(job.IsUrgentShortage ? "[URGENT] " : "")}{job.Delivered}/{job.Quantity} {job.Commodity} -> {job.DestStationName} (+{job.BonusCredits}cr)";
+            int destSysId = econ.Stations.FirstOrDefault(s => s.Id == job.DestStationId)?.SystemId ?? -1;
+            if (jobPlotBtn != null)
+            {
+                jobPlotBtn.Visible = destSysId >= 0;
+                jobPlotBtn.Text = destSysId >= 0 ? $"[Plot \u2192 {SystemDisplayName(econ, destSysId)}]" : "[Plot Course]";
+            }
+            _activeContractPlotSystemId = destSysId;
         }
         else if (p.ActiveBounty is { } bounty)
         {
             jobLabel.AddThemeColorOverride("font_color", amber);
             jobLabel.Text = $"BOUNTY: Clear Raiders in {bounty.TargetSystemName} (+{bounty.RewardCredits:N0} cr)";
+            if (jobPlotBtn != null)
+            {
+                jobPlotBtn.Visible = true;
+                jobPlotBtn.Text = $"[Plot \u2192 {bounty.TargetSystemName}]";
+            }
+            _activeContractPlotSystemId = bounty.TargetSystemId;
         }
         else
         {
             jobLabel.AddThemeColorOverride("font_color", dim);
             jobLabel.Text = "None. Dock at a station for shortage contracts.";
+            if (jobPlotBtn != null) jobPlotBtn.Visible = false;
+            _activeContractPlotSystemId = -1;
         }
 
         long totalCr = econ.LaborPoolCredits + econ.Firms.Sum(f => f.Credits);

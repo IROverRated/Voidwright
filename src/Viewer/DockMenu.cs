@@ -665,10 +665,18 @@ public sealed partial class DockMenu : PanelContainer
             int remaining = Math.Max(0, active.Quantity - active.Delivered);
             card.AddChild(MakeLabel($"Deliver to {active.DestStationName} ({SystemName(world, active.DestSystemId)}) — {active.Delivered}/{active.Quantity} delivered, {remaining} remaining", Muted, 12, autowrap: true));
             card.AddChild(MakeLabel($"Bonus payout: +{active.BonusCredits:N0} cr · Deadline tick {active.DeadlineTick}", Emerald, 12));
+            var btnRow = new HBoxContainer();
+            btnRow.AddThemeConstantOverride("separation", 6);
             var abandon = new Button { Text = "[Abandon]", CustomMinimumSize = new Vector2(90, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
             UiTheme.StyleAccentButton(abandon, Coral);
             abandon.Pressed += () => { p.ActiveJob = null; SetStatus("Delivery contract abandoned.", true); Refresh(world); };
-            card.AddChild(abandon);
+            btnRow.AddChild(abandon);
+            var plot = new Button { Text = "[Plot Dest]", CustomMinimumSize = new Vector2(88, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+            UiTheme.StyleAccentButton(plot, Mint);
+            int destSysId = world.Stations.FirstOrDefault(s => s.Id == active.DestStationId)?.SystemId ?? -1;
+            plot.Pressed += () => { Visible = false; OnPlotRouteSystem?.Invoke(destSysId); };
+            btnRow.AddChild(plot);
+            card.AddChild(btnRow);
             AddCard(card);
         }
         if (p.ActiveBounty is { } activeBounty)
@@ -687,10 +695,17 @@ public sealed partial class DockMenu : PanelContainer
             rewards.AddChild(MakeLabel($"+{activeBounty.RewardCredits:N0} cr", Gold, 12));
             rewards.AddChild(MakeLabel($"+{activeBounty.StandingBonus} standing", Emerald, 12));
             card.AddChild(rewards);
+            var btnRow = new HBoxContainer();
+            btnRow.AddThemeConstantOverride("separation", 6);
             var abandon = new Button { Text = "[Abandon Bounty]", CustomMinimumSize = new Vector2(130, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
             UiTheme.StyleAccentButton(abandon, Coral);
             abandon.Pressed += () => { p.ActiveBounty = null; SetStatus("Raider bounty abandoned.", true); Refresh(world); };
-            card.AddChild(abandon);
+            btnRow.AddChild(abandon);
+            var plot = new Button { Text = "[Plot Target]", CustomMinimumSize = new Vector2(100, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+            UiTheme.StyleAccentButton(plot, Mint);
+            plot.Pressed += () => { Visible = false; OnPlotRouteSystem?.Invoke(activeBounty.TargetSystemId); };
+            btnRow.AddChild(plot);
+            card.AddChild(btnRow);
             AddCard(card);
         }
         if (!anyActive) AddNote("No active assignments. Accept a bounty or delivery contract below.");
@@ -737,11 +752,19 @@ public sealed partial class DockMenu : PanelContainer
             card.AddChild(head);
             card.AddChild(MakeLabel($"Deliver to {job.DestStationName} ({SystemName(world, job.DestSystemId)})", Muted, 12, autowrap: true));
             card.AddChild(MakeLabel($"+{job.BonusCredits:N0} cr", Emerald, 12));
+            var btnRow = new HBoxContainer();
+            btnRow.AddThemeConstantOverride("separation", 6);
             var accept = new Button { Text = "[Accept Contract]", CustomMinimumSize = new Vector2(140, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin, Disabled = p.ActiveJob != null };
             UiTheme.StyleAccentButton(accept, Cyan);
             var captured = job;
             accept.Pressed += () => { var (ok, msg) = PlayerActions.AcceptJob(world, captured); SetStatus(msg, ok); Refresh(world); };
-            card.AddChild(accept);
+            btnRow.AddChild(accept);
+            var plot = new Button { Text = "[Plot Dest]", CustomMinimumSize = new Vector2(88, 26), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+            UiTheme.StyleAccentButton(plot, Mint);
+            int plotDestSystemId = job.DestSystemId;
+            plot.Pressed += () => { Visible = false; OnPlotRouteSystem?.Invoke(plotDestSystemId); };
+            btnRow.AddChild(plot);
+            card.AddChild(btnRow);
             AddCard(card);
         }
     }
