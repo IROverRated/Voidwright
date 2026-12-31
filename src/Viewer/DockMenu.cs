@@ -718,6 +718,96 @@ public sealed partial class DockMenu : PanelContainer
             trade.AddChild(allBtn);
         }
         if (!any) AddNote("No commodities are traded at this station.");
+        BuildCargoHoldCard(world, station);
+    }
+
+    /// <summary>Phase 38: quick-sell strip for the player's cargo hold,
+    /// below the commodity trading table.</summary>
+    void BuildCargoHoldCard(EconomyWorld world, Station station)
+    {
+        var p = world.Player!;
+        var held = CommodityCatalog.All
+            .Select(c => (Commodity: c, Qty: p.GetCargo(c)))
+            .Where(h => h.Qty > 0)
+            .ToList();
+        var traded = held
+            .Where(h => station.GetCapacity(h.Commodity) > 0
+                && PlayerActions.GetStationBuyPrice(station, h.Commodity) > 0)
+            .ToList();
+
+        var card = new VBoxContainer();
+        card.AddThemeConstantOverride("separation", 6);
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 6);
+        header.AddChild(new ColorRect { Color = Amber, CustomMinimumSize = new Vector2(3, 12), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
+        header.AddChild(MakeLabel("YOUR CARGO HOLD", Amber, 12));
+        var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        header.AddChild(spacer);
+        if (traded.Count > 0)
+        {
+            var sellAll = new Button { Text = "[Sell All Traded Cargo]", CustomMinimumSize = new Vector2(0, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            UiTheme.StyleAccentButton(sellAll, Amber);
+            var snapshot = traded.ToList();
+            sellAll.Pressed += () =>
+            {
+                bool anyOk = false;
+                string lastMsg = "";
+                foreach (var h in snapshot)
+                {
+                    var (ok, msg) = PlayerActions.SellCommodity(world, h.Commodity, h.Qty);
+                    if (ok) anyOk = true;
+                    lastMsg = msg;
+                }
+                SetStatus(anyOk ? "Sold all traded cargo." : lastMsg, anyOk);
+                Refresh(world);
+            };
+            header.AddChild(sellAll);
+        }
+        card.AddChild(header);
+
+        if (p.CargoUsed == 0 || held.Count == 0)
+        {
+            card.AddChild(MakeLabel("Hold empty — buy surplus commodities above to trade across systems.", Muted, 12, autowrap: true));
+        }
+        else
+        {
+            var flow = new HFlowContainer();
+            flow.AddThemeConstantOverride("h_separation", 6);
+            flow.AddThemeConstantOverride("v_separation", 6);
+            flow.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            card.AddChild(flow);
+            foreach (var h in held)
+            {
+                var pill = new PanelContainer();
+                pill.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(Amber.R, Amber.G, Amber.B, 0.12f), UiTheme.BorderSubtle, 1, 8, 8, 4));
+                pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+                var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 4);
+                SpriteBank.AddCommodityIcon(row, h.Commodity, 18);
+                row.AddChild(MakeLabel($"{h.Commodity} ×{h.Qty}", Primary, 12));
+                if (station.GetCapacity(h.Commodity) > 0 && PlayerActions.GetStationBuyPrice(station, h.Commodity) > 0)
+                {
+                    int sellPrice = PlayerActions.GetStationBuyPrice(station, h.Commodity);
+                    var sell = new Button
+                    {
+                        Text = $"[Sell All (+{(long)h.Qty * sellPrice:N0} cr)]",
+                        CustomMinimumSize = new Vector2(0, 24),
+                        SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+                    };
+                    UiTheme.StyleAccentButton(sell, Amber);
+                    Commodity cc = h.Commodity; int qty = h.Qty;
+                    sell.Pressed += () => { var (ok, msg) = PlayerActions.SellCommodity(world, cc, qty); SetStatus(msg, ok); Refresh(world); };
+                    row.AddChild(sell);
+                }
+                else
+                {
+                    row.AddChild(MakeLabel("(Not traded here)", Muted, 11));
+                }
+                pill.AddChild(row);
+                flow.AddChild(pill);
+            }
+        }
+        AddCard(card);
     }
 
     void AddHeaderCell(HBoxContainer parent, string text, float width)
