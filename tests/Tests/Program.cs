@@ -3447,12 +3447,14 @@ Test("Slice 29 grand X4 x Starsector integration: frontier economy, commission, 
         EconomyChecks.Reconcile(w); EconomyChecks.Reconcile(re);
     } finally { if(File.Exists(path)) File.Delete(path); }
 });
-Test("Phase 6 WeaponCatalog has 11 weapons and WithWeapon preserves mount geometry",()=>{
-    Assert(WeaponCatalog.All.Length==11,"expected 11 catalog weapons");
-    Assert(WeaponCatalog.All.Select(w=>w.Id).Distinct().Count()==11,"weapon ids unique");
+Test("Phase 6 WeaponCatalog has 13 weapons and WithWeapon preserves mount geometry",()=>{
+    Assert(WeaponCatalog.All.Length==13,"expected 13 catalog weapons");
+    Assert(WeaponCatalog.All.Select(w=>w.Id).Distinct().Count()==13,"weapon ids unique");
     var siege=WeaponCatalog.TryGet("siege_torpedo"); Assert(siege!=null && siege.Name=="Hammerhead Torpedo Pod" && siege.WeaponKind=="missile" && siege.Archetype==WeaponArchetype.MissileSalvo && siege.DamageType==DamageType.HighExplosive && siege.Damage==68 && siege.Range==640 && siege.ProjectileSpeed==235 && siege.CooldownTicks==60 && siege.HeatCost==18 && siege.BurstCount==1 && siege.BurstIntervalTicks==1 && siege.SpreadRad==0.02 && siege.SplashRadius==48 && siege.BeamDurationTicks==0 && siege.CreditCost==620,"siege_torpedo entry");
     var tachyon=WeaponCatalog.TryGet("tachyon_lance"); Assert(tachyon!=null && tachyon.Name=="Tachyon Heavy Lance" && tachyon.WeaponKind=="energy" && tachyon.Archetype==WeaponArchetype.BeamLance && tachyon.DamageType==DamageType.Energy && tachyon.Damage==42 && tachyon.Range==580 && tachyon.ProjectileSpeed==760 && tachyon.CooldownTicks==26 && tachyon.HeatCost==19 && tachyon.BurstCount==1 && tachyon.BurstIntervalTicks==1 && tachyon.SpreadRad==0.0 && tachyon.SplashRadius==0 && tachyon.BeamDurationTicks==12 && tachyon.CreditCost==680,"tachyon_lance entry");
     var scatter=WeaponCatalog.TryGet("scatter_cannon"); Assert(scatter!=null && scatter.Name=="Broadsword Scattergun" && scatter.WeaponKind=="ballistic" && scatter.Archetype==WeaponArchetype.Autocannon && scatter.DamageType==DamageType.Kinetic && scatter.Damage==6 && scatter.Range==270 && scatter.ProjectileSpeed==540 && scatter.CooldownTicks==14 && scatter.HeatCost==8 && scatter.BurstCount==4 && scatter.BurstIntervalTicks==1 && scatter.SpreadRad==0.16 && scatter.SplashRadius==0 && scatter.BeamDurationTicks==0 && scatter.CreditCost==280,"scatter_cannon entry");
+    var ion=WeaponCatalog.TryGet("ion_cannon"); Assert(ion!=null && ion.Name=="Ion Disruptor Cannon" && ion.WeaponKind=="energy" && ion.Archetype==WeaponArchetype.IonDisruptor && ion.DamageType==DamageType.Energy && ion.Damage==16 && ion.Range==420 && ion.ProjectileSpeed==540 && ion.CooldownTicks==18 && ion.HeatCost==13 && ion.BurstCount==1 && ion.BurstIntervalTicks==1 && ion.SpreadRad==0.02 && ion.SplashRadius==0 && ion.BeamDurationTicks==0 && ion.CreditCost==490,"ion_cannon entry");
+    var heavyFlak=WeaponCatalog.TryGet("heavy_flak"); Assert(heavyFlak!=null && heavyFlak.Name=="Bastion Flak Battery" && heavyFlak.WeaponKind=="pd" && heavyFlak.Archetype==WeaponArchetype.FlakCannon && heavyFlak.DamageType==DamageType.Fragmentation && heavyFlak.Damage==12 && heavyFlak.Range==340 && heavyFlak.ProjectileSpeed==660 && heavyFlak.CooldownTicks==14 && heavyFlak.HeatCost==7 && heavyFlak.BurstCount==2 && heavyFlak.BurstIntervalTicks==3 && heavyFlak.SpreadRad==0.08 && heavyFlak.SplashRadius==42 && heavyFlak.BeamDurationTicks==0 && heavyFlak.CreditCost==440,"heavy_flak entry");
     var w=WeaponCatalog.TryGet("railgun_mk1"); Assert(w!=null && w.Name=="Coilgun Rail Turret" && w.CreditCost==420,"railgun entry");
     Assert(WeaponCatalog.TryGet("nope")==null,"unknown weapon rejected");
     var hp=HullCatalog.KestrelFreighter.Hardpoints[0];
@@ -3460,8 +3462,8 @@ Test("Phase 6 WeaponCatalog has 11 weapons and WithWeapon preserves mount geomet
     Assert(swapped.LocalX==hp.LocalX && swapped.LocalY==hp.LocalY && swapped.NeutralAngle==hp.NeutralAngle && swapped.TraverseLimitRad==hp.TraverseLimitRad,"mount geometry preserved");
     Assert(swapped.Name==w!.Name && swapped.Archetype==WeaponArchetype.Railgun && swapped.Damage==28 && swapped.Range==490 && swapped.ProjectileSpeed==720 && swapped.CooldownTicks==16 && swapped.DamageType==DamageType.Kinetic,"weapon stats swapped");
 });
-Test("Phase 27 All 11 catalog weapons fire for 90 ticks against an in-range target",()=>{
-    Assert(WeaponCatalog.All.Length==11,"expected 11 catalog weapons");
+Test("Phase 27 All 13 catalog weapons fire for 90 ticks against an in-range target",()=>{
+    Assert(WeaponCatalog.All.Length==13,"expected 13 catalog weapons");
     foreach(var weapon in WeaponCatalog.All){
         var w=new CombatWorld{ ScenarioName="phase27-"+weapon.Id, Mode=CombatMode.Arena, Seed=27, RngState=27 };
         var shooter=CombatEngine.SpawnShip(w,"Shooter",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
@@ -3475,6 +3477,16 @@ Test("Phase 27 All 11 catalog weapons fire for 90 ticks against an in-range targ
         Assert(w.Projectiles.All(p=>double.IsFinite(p.X)&&double.IsFinite(p.Y)&&double.IsFinite(p.Vx)&&double.IsFinite(p.Vy)),$"{weapon.Id} projectile state finite");
         Assert(w.Beams.All(b=>double.IsFinite(b.StartX)&&double.IsFinite(b.StartY)&&double.IsFinite(b.EndX)&&double.IsFinite(b.EndY)),$"{weapon.Id} beam state finite");
     }
+});
+Test("Phase 69 IonDisruptor hit applies +32 bonus flux and +6 turret cooldown ticks",()=>{
+    var w=new CombatWorld{ ScenarioName="ion", Mode=CombatMode.Arena, Seed=69, RngState=69 };
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    target.SoftFlux=0; foreach(var t in target.Turrets) t.Cooldown=0;
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=0, SourceShipId=99, Kind="energy", X=0, Y=0, Vx=100, Vy=0, Damage=16, DamageType=DamageType.Energy, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.IonDisruptor });
+    CombatEngine.Step(w);
+    Assert(Math.Abs(target.SoftFlux-32.0)<1e-9,$"IonDisruptor should add +32 SoftFlux, got {target.SoftFlux}");
+    Assert(target.Turrets.All(t=>t.Cooldown==6),"IonDisruptor should add +6 ticks to each turret cooldown");
+    Assert(w.Impacts.Any(i=>i.Kind=="ion_hit"),"IonDisruptor hit should record an ion_hit impact");
 });
 Test("Phase 6 FitFlagshipWeapon transfers credits conservatively and updates FittedWeapons",()=>{
     var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Refit",startingCredits:4000);

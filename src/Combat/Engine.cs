@@ -1439,6 +1439,19 @@ public static class CombatEngine
             }
         }
 
+        if (archetype == WeaponArchetype.IonDisruptor)
+        {
+            ship.SoftFlux += 32.0;
+            foreach (var turret in ship.Turrets) turret.Cooldown += 6;
+            if (!flankCrit)
+                AddImpact(world, new CombatImpact
+                {
+                    X = hitX, Y = hitY, Angle = Math.Atan2(iy, ix),
+                    Kind = "ion_hit", DamageType = damageType, Radius = 12, RemainingTicks = 10, MaxTicks = 10,
+                    TargetShipId = ship.Id
+                });
+        }
+
         AddImpact(world, new CombatImpact
         {
             X = hitX, Y = hitY, Angle = Math.Atan2(iy, ix),

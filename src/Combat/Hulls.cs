@@ -73,7 +73,9 @@ public static class WeaponCatalog
         new("flak_cannon", "Aegis Flak Cannon", "pd", WeaponArchetype.FlakCannon, DamageType.Fragmentation, 14, 320, 640, 10, 6, 1, 2, 0.0, 36, 0, 340, "Area-denial flak for point-defense coverage."),
         new("siege_torpedo", "Hammerhead Torpedo Pod", "missile", WeaponArchetype.MissileSalvo, DamageType.HighExplosive, 68, 640, 235, 60, 18, 1, 1, 0.02, 48, 0, 620, "Heavy anti-capital siege torpedo with massive 48u blast radius."),
         new("tachyon_lance", "Tachyon Heavy Lance", "energy", WeaponArchetype.BeamLance, DamageType.Energy, 42, 580, 760, 26, 19, 1, 1, 0.0, 0, 12, 680, "Long-range high-energy piercing lance that shreds shields and armor."),
-        new("scatter_cannon", "Broadsword Scattergun", "ballistic", WeaponArchetype.Autocannon, DamageType.Kinetic, 6, 270, 540, 14, 8, 4, 1, 0.16, 0, 0, 280, "Close-quarters 4-round kinetic shredder ideal for stripping shields.")
+        new("scatter_cannon", "Broadsword Scattergun", "ballistic", WeaponArchetype.Autocannon, DamageType.Kinetic, 6, 270, 540, 14, 8, 4, 1, 0.16, 0, 0, 280, "Close-quarters 4-round kinetic shredder ideal for stripping shields."),
+        new("ion_cannon", "Ion Disruptor Cannon", "energy", WeaponArchetype.IonDisruptor, DamageType.Energy, 16, 420, 540, 18, 13, 1, 1, 0.02, 0, 0, 490, "EMP ion orb dealing +32 bonus shield flux and stalling enemy turret cooldowns."),
+        new("heavy_flak", "Bastion Flak Battery", "pd", WeaponArchetype.FlakCannon, DamageType.Fragmentation, 12, 340, 660, 14, 7, 2, 3, 0.08, 42, 0, 440, "Twin-burst heavy flak screen that shreds missiles and fighter swarms.")
     ];
 
     public static WeaponDef? TryGet(string? id) => All.FirstOrDefault(w => w.Id == id);

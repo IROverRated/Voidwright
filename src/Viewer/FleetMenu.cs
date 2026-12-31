@@ -374,6 +374,7 @@ public sealed partial class FleetMenu : PanelContainer
         WeaponArchetype.PointDefense => "PD",
         WeaponArchetype.FlakCannon => "FLK",
         WeaponArchetype.PlasmaCannon => "PLS",
+        WeaponArchetype.IonDisruptor => "ION",
         _ => "AUTO"
     };
 

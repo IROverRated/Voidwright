@@ -302,7 +302,8 @@ public sealed partial class DockMenu : PanelContainer
         WeaponArchetype.Railgun => "RAIL", WeaponArchetype.BeamLance => "BEAM",
         WeaponArchetype.MissileSalvo => "MSL", WeaponArchetype.Autocannon => "AUTO",
         WeaponArchetype.PulseLaser => "PLS", WeaponArchetype.PointDefense => "PD",
-        WeaponArchetype.FlakCannon => "FLK", WeaponArchetype.PlasmaCannon => "PLS", _ => "AUTO"
+        WeaponArchetype.FlakCannon => "FLK", WeaponArchetype.PlasmaCannon => "PLS",
+        WeaponArchetype.IonDisruptor => "ION", _ => "AUTO"
     };
 
     /// <summary>Color-coded material/credit availability check. Shows raw

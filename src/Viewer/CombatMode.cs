@@ -1039,6 +1039,25 @@ public partial class Atlas
                 DrawCircle(p, 2.4f, new Color(1f, 0.95f, 0.8f, 0.95f));
                 break;
             }
+            case WeaponArchetype.IonDisruptor:
+            {
+                var ionCol = new Color(0.486f, 0.55f, 1f); // #7c8cff electric blue-violet
+                DrawCircle(p, 7f, new Color(ionCol, 0.18f * (float)flick));
+                DrawCircle(p, 4.5f, new Color(ionCol, 0.45f * (float)flick));
+                DrawCircle(p, 2.8f, new Color(0.85f, 0.9f, 1f, 0.95f));
+                DrawCircle(p, 1.4f, new Color(1f, 1f, 1f, 0.98f));
+                double orbit = Time.GetTicksMsec() / 1000.0 * 9.0 + pr.Id * 2.3;
+                for (int k = 0; k < 2; k++) // two tiny jagged lightning arcs orbiting the orb
+                {
+                    double a0 = orbit + k * Math.PI;
+                    var start = p + new Vector2((float)Math.Cos(a0), (float)Math.Sin(a0)) * 6f;
+                    var mid = p + new Vector2((float)Math.Cos(a0 + 0.55), (float)Math.Sin(a0 + 0.55)) * 9.5f + perp * (k == 0 ? 2.5f : -2.5f);
+                    var end = p + new Vector2((float)Math.Cos(a0 + 1.1), (float)Math.Sin(a0 + 1.1)) * 6f;
+                    DrawLine(start, mid, new Color(ionCol, 0.9f * (float)flick), 1.3f, true);
+                    DrawLine(mid, end, new Color(1f, 1f, 1f, 0.9f * (float)flick), 1.3f, true);
+                }
+                break;
+            }
             default:
             {
                 var tail = p - dir * 14f * combatZoom;
@@ -1229,6 +1248,27 @@ public partial class Atlas
                         var end = p + dir * rr * 1.15f;
                         DrawLine(start, mid, new Color(cyan, 0.95f * fade), 1.8f, true);
                         DrawLine(mid, end, new Color(violet, 0.95f * fade), 1.8f, true);
+                    }
+                    DrawCircle(p, 3f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    break;
+                }
+                case "ion_hit":
+                {
+                    var ionCol = new Color(0.486f, 0.55f, 1f); // #7c8cff
+                    float rr = Math.Max(6f, 14f * combatZoom * (1.15f - 0.15f * fade));
+                    DrawCircle(p, rr * 0.55f, new Color(ionCol, 0.22f * fade));
+                    DrawArc(p, rr, 0, MathF.Tau, 28, new Color(ionCol, 0.95f * fade), 2.6f, true);
+                    DrawArc(p, rr * 0.72f, 0, MathF.Tau, 24, new Color(1f, 1f, 1f, 0.85f * fade), 1.6f, true);
+                    for (int k = 0; k < 4; k++) // jagged lightning arcs
+                    {
+                        double a = imp.Angle + k * Math.PI / 2.0 + 0.3;
+                        var dir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        var perp = new Vector2(-dir.Y, dir.X);
+                        var start = p + dir * rr * 0.3f;
+                        var mid = p + dir * rr * 0.65f + perp * (k % 2 == 0 ? 5f : -5f);
+                        var end = p + dir * rr * 1.2f;
+                        DrawLine(start, mid, new Color(ionCol, 0.95f * fade), 1.6f, true);
+                        DrawLine(mid, end, new Color(1f, 1f, 1f, 0.9f * fade), 1.6f, true);
                     }
                     DrawCircle(p, 3f, new Color(1f, 1f, 1f, 0.95f * fade));
                     break;

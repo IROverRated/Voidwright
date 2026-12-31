@@ -32,7 +32,8 @@ public enum WeaponArchetype
     PlasmaCannon,
     MissileSalvo,
     PointDefense,
-    FlakCannon
+    FlakCannon,
+    IonDisruptor
 }
 
 public enum FleetFormation

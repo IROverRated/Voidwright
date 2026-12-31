@@ -250,6 +250,7 @@ public partial class Atlas
                 case WeaponArchetype.PulseLaser: badge = "PLS"; badgeCol = cyan; break;
                 case WeaponArchetype.PlasmaCannon: badge = "PLS"; badgeCol = new Color(0.75f, 0.45f, 1f); break;
                 case WeaponArchetype.FlakCannon: badge = "FLK"; badgeCol = new Color(1f, 0.7f, 0.25f); break;
+                case WeaponArchetype.IonDisruptor: badge = "ION"; badgeCol = new Color(0.486f, 0.55f, 1f); break; // #7c8cff
                 default: badge = "AUTO"; badgeCol = new Color(1f, 0.85f, 0.3f); break;
             }
             var badgeRect = new Rect2(origin + new Vector2(4f, 5f), new Vector2(30f, 14f));
