@@ -106,6 +106,7 @@ public sealed class CombatShip
     public int SystemActiveTicks { get; set; }
     public int SystemCooldownRemaining { get; set; }
     public bool IsSystemActive => SystemActiveTicks > 0;
+    public bool IsCrippled => Hull.MaxHull > 0 && HullHp < Hull.MaxHull * 0.30;
     public TurretState[] Turrets { get; set; } = [];
 
     // Optional economy link for continuity handoff
@@ -232,6 +233,7 @@ public sealed class CombatWorld
     public int OverloadsTriggered { get; set; }
     public int VentsPerformed { get; set; }
     public int SystemsActivated { get; set; }
+    public int FlankCrits { get; set; }
     public ulong RngState { get; set; }
 
     public double NextRand()

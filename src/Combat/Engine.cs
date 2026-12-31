@@ -176,9 +176,10 @@ public static class CombatEngine
 
             // Integrate inertial position
             double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
-            if (speed > s.Hull.MaxSpeed)
+            double maxSpeed = s.IsCrippled ? s.Hull.MaxSpeed * 0.80 : s.Hull.MaxSpeed;
+            if (speed > maxSpeed)
             {
-                double scale = s.Hull.MaxSpeed / speed;
+                double scale = maxSpeed / speed;
                 s.Vx *= scale;
                 s.Vy *= scale;
             }
@@ -451,6 +452,12 @@ public static class CombatEngine
         world.Events.Add(new CombatEvent(world.Tick, "ship_system", $"{ship.Name} activated {ship.Hull.ShipSystem}."));
         if (ship.Hull.ShipSystem == ShipSystemKind.FlareLauncher)
         {
+            AddImpact(world, new CombatImpact
+            {
+                X = ship.X, Y = ship.Y, Angle = ship.Angle,
+                Kind = "flare_burst", DamageType = DamageType.Fragmentation,
+                Radius = 26, RemainingTicks = 12, MaxTicks = 12, TargetShipId = ship.Id
+            });
             int intercepted = 0;
             foreach (var pr in world.Projectiles)
             {
@@ -607,7 +614,7 @@ public static class CombatEngine
         s.Thrusting = inp.Thrust;
         if (inp.Thrust)
         {
-            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0) * (s.IsCrippled ? 0.80 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }
@@ -914,7 +921,7 @@ public static class CombatEngine
             bestT = t; best = other;
             hitX = wx + dx * t; hitY = wy + dy * t;
         }
-        if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY);
+        if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY, hp.Archetype);
         world.Beams.Add(new ActiveBeam
         {
             SourceShipId = s.Id, TurretIndex = turretIndex, Team = s.Team,
@@ -1075,9 +1082,9 @@ public static class CombatEngine
     };
 
     static void ApplyDamage(CombatWorld world, CombatShip ship, Projectile pr) =>
-        ApplyDamageAt(world, ship, pr.Damage, pr.DamageType, pr.X, pr.Y);
+        ApplyDamageAt(world, ship, pr.Damage, pr.DamageType, pr.X, pr.Y, pr.Archetype);
 
-    static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY)
+    static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY, WeaponArchetype archetype = WeaponArchetype.Autocannon)
     {
         world.TotalDamageDealt += dmg;
         double fx = Math.Cos(ship.Angle), fy = Math.Sin(ship.Angle);
@@ -1089,6 +1096,7 @@ public static class CombatEngine
         {
             double shieldDmg = dmg * ShieldMultiplier(damageType);
             double fluxMult = ship.IsSystemActive && ship.Hull.ShipSystem == ShipSystemKind.FortressShield ? 0.5 : 1.0;
+            if (archetype == WeaponArchetype.BeamLance) fluxMult *= 1.20; // Beam Lance hard-flux pressure
             if (hitsFront)
             {
                 double absorbed = Math.Min(ship.FrontShield, shieldDmg);
@@ -1104,6 +1112,19 @@ public static class CombatEngine
                 ship.RearShield -= absorbed;
                 ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3)) * (HasHullMod(ship, "hardened_shields") ? 0.85 : 1.0);
                 dmg = Math.Max(0, shieldDmg - absorbed);
+            }
+        }
+
+        bool flankCrit = false;
+        if (dmg > 0)
+        {
+            double impactAngle = Math.Atan2(hitY - ship.Y, hitX - ship.X);
+            double relCos = Math.Cos(impactAngle - ship.Angle);
+            if (relCos < -0.35)
+            {
+                dmg *= 1.25;
+                world.FlankCrits++;
+                flankCrit = true;
             }
         }
 
@@ -1131,7 +1152,7 @@ public static class CombatEngine
         AddImpact(world, new CombatImpact
         {
             X = hitX, Y = hitY, Angle = Math.Atan2(iy, ix),
-            Kind = shieldAbsorbed ? "shield" : armorAbsorbed ? "armor" : "hull",
+            Kind = flankCrit ? "flank_crit" : shieldAbsorbed ? "shield" : armorAbsorbed ? "armor" : "hull",
             DamageType = damageType, Radius = 12, RemainingTicks = 10, MaxTicks = 10,
             TargetShipId = ship.Id
         });
@@ -1241,7 +1262,7 @@ public static class CombatEngine
         if (thrust && Math.Abs(diff) < 1.35)
         {
             s.Thrusting = true;
-            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0) * (s.IsCrippled ? 0.80 : 1.0);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }

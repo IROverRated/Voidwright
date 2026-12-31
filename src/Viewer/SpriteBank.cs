@@ -154,10 +154,10 @@ public static class SpriteBank
     // Draws tex centred on pos, rotated by rotation (radians, Godot
     // clockwise-positive), occupying a size x size screen rect.
     // Always resets the canvas transform afterwards.
-    public static void DrawCentered(CanvasItem ci, Texture2D tex, Vector2 pos, float rotation, float size)
+    public static void DrawCentered(CanvasItem ci, Texture2D tex, Vector2 pos, float rotation, float size, Color? modulate = null)
     {
         ci.DrawSetTransform(pos, rotation, Vector2.One);
-        ci.DrawTextureRect(tex, new Rect2(-size / 2f, -size / 2f, size, size), tile: false);
+        ci.DrawTextureRect(tex, new Rect2(-size / 2f, -size / 2f, size, size), tile: false, modulate: modulate ?? new Color(1f, 1f, 1f, 1f));
         ci.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 }

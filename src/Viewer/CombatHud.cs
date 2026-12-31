@@ -74,6 +74,7 @@ public partial class Atlas
         DrawString(font, new Vector2(barX + barW + 6f, y), $"{player.TotalFlux:0}/{player.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
         if (player.IsOverloaded) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "OVERLOADED", fontSize: 10, modulate: coral);
         else if (player.Venting) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "VENTING", fontSize: 10, modulate: cyan);
+        else if (player.IsCrippled) DrawString(font, new Vector2(origin.X + 10f, y + 16f), "CRIPPLED", fontSize: 10, modulate: coral);
         y += 18f;
         var sysRect = new Rect2(new Vector2(origin.X + 10f, y - 11f), new Vector2(panelW - 20f, 16f));
         DrawRect(sysRect, new Color(0.09f, 0.14f, 0.22f, 0.95f));
@@ -336,7 +337,13 @@ public partial class Atlas
         canvas.DrawString(font, new Vector2(barX + barW + 6f, y), $"{target.TotalFlux:0}/{target.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
         string sysText = target.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE" : target.IsSystemActive ? $"SYS: {target.Hull.ShipSystem}  ACTIVE" : $"SYS: {target.Hull.ShipSystem}";
         canvas.DrawString(font, origin + new Vector2(10f, panelH - 10f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
-        if (target.IsOverloaded)
+        if (target.IsCrippled)
+        {
+            string badge = "CRIPPLED";
+            float bw = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 10).X;
+            canvas.DrawString(font, origin + new Vector2(panelW - bw - 10f, origin.Y + panelH - 8f), badge, fontSize: 10, modulate: coral);
+        }
+        else if (target.IsOverloaded)
         {
             string badge = "OVERLOADED";
             float bw = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 10).X;
@@ -599,6 +606,7 @@ public partial class Atlas
             $"Total Damage Dealt: {w.TotalDamageDealt:0}",
             $"Shots Fired: {w.ShotsFired}  ·  Missiles Intercepted: {w.MissilesIntercepted}",
             $"Overloads: {w.OverloadsTriggered}  ·  Systems Activated: {w.SystemsActivated}",
+            $"Flank Crits: {w.FlankCrits}",
         ];
         for (int i = 0; i < leftLines.Length; i++) DrawString(font, new Vector2(lx, origin.Y + 100f + i * 16f), leftLines[i], fontSize: 11, modulate: pale);
         for (int i = 0; i < rightLines.Length; i++) DrawString(font, new Vector2(rx, origin.Y + 100f + i * 16f), rightLines[i], fontSize: 11, modulate: pale);

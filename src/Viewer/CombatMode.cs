@@ -31,6 +31,7 @@ public partial class Atlas
     readonly List<KillFeedEntry> fxKillFeed = new(MaxKillFeed);
     struct KillFeedEntry { public string Name; public int Team; public float Age; }
     readonly Dictionary<int, ShipFxState> fxShips = new();
+    readonly HashSet<string> fxSeenImpactFx = new();
     readonly Dictionary<int, List<Vector2>> fxMissileTrails = new(); // Phase 7: capped curved missile smoke ribbons (world coords, max 12 pts)
 
     struct ExplosionFx { public double X, Y, Age, Life, Radius; }
@@ -44,7 +45,7 @@ public partial class Atlas
     {
         public bool Seen;
         public bool PrevAlive = true;
-        public bool PrevOverloaded, PrevVenting;
+        public bool PrevOverloaded, PrevVenting, PrevCrippled, PrevSystemActive;
         public double PrevFront, PrevRear, PrevArmor, PrevHullHp;
         public float FrontFlash, RearFlash; // seconds remaining
         public int[] PrevCooldowns = [];
@@ -65,7 +66,7 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear();
         shakeIntensity = 0f; shakeOffset = Vector2.Zero;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
@@ -165,6 +166,30 @@ public partial class Atlas
 
     static double WrapAngleFx(double a) { while (a > Math.PI) a -= Math.Tau; while (a < -Math.PI) a += Math.Tau; return a; }
 
+    void SpawnFlareBurst(double x, double y)
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            double a = i * Math.Tau / 6.0 + FxRand() * 0.3;
+            double speed = 55.0 + FxRand() * 45.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.9 + FxRand() * 0.5, Color = new Color(1f, 0.75f, 0.25f) });
+            SpawnSmoke(x, y, Math.Cos(a) * 12.0, Math.Sin(a) * 12.0, false);
+        }
+    }
+
+    void SpawnFlankCritFx(double x, double y)
+    {
+        SpawnFloater(x, y, "FLANK!", new Color(1f, 0.8f, 0.25f));
+        for (int i = 0; i < 8; i++)
+        {
+            double a = FxRand() * Math.Tau;
+            double speed = 80.0 + FxRand() * 140.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.4 + FxRand() * 0.3, Color = new Color(1f, 0.85f, 0.3f) });
+        }
+    }
+
     void SpawnEmp(double x, double y, double radius)
     {
         if (fxEmp.Count >= MaxEmpFx) fxEmp.RemoveAt(0);
@@ -205,7 +230,7 @@ public partial class Atlas
         {
             if (!fxShips.TryGetValue(s.Id, out var st))
             {
-                st = new ShipFxState { PrevAlive = s.Alive, PrevFront = s.FrontShield, PrevRear = s.RearShield, PrevArmor = s.Armor, PrevHullHp = s.HullHp, PrevCooldowns = new int[s.Turrets.Length], PrevAngle = s.Angle };
+                st = new ShipFxState { PrevAlive = s.Alive, PrevFront = s.FrontShield, PrevRear = s.RearShield, PrevArmor = s.Armor, PrevHullHp = s.HullHp, PrevCooldowns = new int[s.Turrets.Length], PrevAngle = s.Angle, PrevCrippled = s.IsCrippled, PrevSystemActive = s.IsSystemActive };
                 fxShips[s.Id] = st;
             }
             if (st.Seen)
@@ -226,6 +251,8 @@ public partial class Atlas
                     if (s.IsPlayerControlled) shakeIntensity += 10f;
                 }
                 if (!st.PrevVenting && s.Venting) SpawnFloater(s.X, s.Y, "VENTING", cyan);
+                if (!st.PrevCrippled && s.IsCrippled) SpawnFloater(s.X, s.Y, "CRIPPLED!", coral);
+                if (!st.PrevSystemActive && s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.FlareLauncher) SpawnFlareBurst(s.X, s.Y);
                 if (s.FrontShield < st.PrevFront - 0.01) st.FrontFlash = 0.2f;
                 if (s.RearShield < st.PrevRear - 0.01) st.RearFlash = 0.2f;
                 // Visual Slice 37: crisp rising damage floaters (Pilot/Tactical only).
@@ -245,7 +272,7 @@ public partial class Atlas
                                     s.Turrets[i].AimAngle, s.Turrets[i].Def.Archetype);
             }
             st.RcsDelta = st.Seen ? WrapAngleFx(s.Angle - st.PrevAngle) : 0.0;
-            st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle;
+            st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevCrippled = s.IsCrippled; st.PrevSystemActive = s.IsSystemActive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
             st.FrontFlash = Math.Max(0f, st.FrontFlash - dt); st.RearFlash = Math.Max(0f, st.RearFlash - dt);
             // Visual Slice 18: crippled hulls (<50% HP) trail smoke/embers.
@@ -290,6 +317,14 @@ public partial class Atlas
                 trail.Add(new Vector2((float)pr.X, (float)pr.Y));
                 if (trail.Count > 12) trail.RemoveAt(0); // drop oldest
             }
+        }
+        foreach (var imp in w.Impacts)
+        {
+            if (imp.Kind != "flank_crit" && imp.Kind != "flare_burst") continue;
+            if (imp.RemainingTicks != imp.MaxTicks) continue;
+            if (!fxSeenImpactFx.Add($"{w.Tick}|{imp.Kind}|{imp.X}|{imp.Y}")) continue;
+            if (imp.Kind == "flank_crit") SpawnFlankCritFx(imp.X, imp.Y);
+            else SpawnFlareBurst(imp.X, imp.Y);
         }
         for (int i = fxExplosions.Count - 1; i >= 0; i--) { var e = fxExplosions[i]; e.Age += dt; if (e.Age >= e.Life) fxExplosions.RemoveAt(i); else fxExplosions[i] = e; }
         for (int i = fxSparks.Count - 1; i >= 0; i--) { var p = fxSparks[i]; p.Age += dt; if (p.Age >= p.Life) { fxSparks.RemoveAt(i); continue; } p.X += p.Vx * dt; p.Y += p.Vy * dt; p.Vx *= 0.92; p.Vy *= 0.92; fxSparks[i] = p; }
@@ -688,6 +723,28 @@ public partial class Atlas
                     DrawCircle(p, 3f, new Color(1f, 1f, 1f, 0.95f * fade));
                     break;
                 }
+                case "flank_crit":
+                {
+                    for (int k = 0; k < 8; k++)
+                    {
+                        double a = imp.Angle + k * Math.Tau / 8.0;
+                        DrawLine(p, p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * 14f, new Color(1f, 0.85f, 0.3f, 0.95f * fade), 2f, true);
+                    }
+                    DrawArc(p, 12f, 0, MathF.Tau, 20, new Color(1f, 0.8f, 0.25f, 0.9f * fade), 2.4f, true);
+                    DrawCircle(p, 3.6f, new Color(1f, 0.95f, 0.7f, 0.95f * fade));
+                    break;
+                }
+                case "flare_burst":
+                {
+                    DrawArc(p, 16f * combatZoom + 6f, 0, MathF.Tau, 24, new Color(1f, 0.75f, 0.25f, 0.9f * fade), 2.4f, true);
+                    for (int k = 0; k < 6; k++)
+                    {
+                        double a = k * Math.Tau / 6.0;
+                        DrawCircle(p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * (14f * combatZoom + 6f), 2.6f, new Color(1f, 0.8f, 0.3f, 0.95f * fade));
+                    }
+                    DrawCircle(p, 3f, new Color(1f, 0.95f, 0.8f, 0.95f * fade));
+                    break;
+                }
                 case "pd_intercept":
                 {
                     for (int k = 0; k < 4; k++)
@@ -824,9 +881,16 @@ public partial class Atlas
                     case ShipSystemKind.PhaseCloak:
                         DrawCircle(sp, r + 6f, new Color(violet, 0.18f));
                         DrawArc(sp, r + 6f, 0, MathF.Tau, 24, new Color(violet, 0.7f), 1.6f, true);
+                        float wob = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.006f + s.Id * 1.3f);
+                        DrawArc(sp, r + 10f + 2f * wob, 0, MathF.Tau, 28, new Color(violet, 0.35f + 0.3f * wob), 1.2f, true);
                         break;
                     case ShipSystemKind.FortressShield:
                         DrawArc(sp, r + 7f, 0, MathF.Tau, 28, new Color("4db8ff", 0.9f), 2.4f, true);
+                        DrawArc(sp, r + 12f, 0, MathF.Tau, 28, new Color("4db8ff", 0.55f), 1.6f, true);
+                        var hex = new Vector2[7];
+                        for (int k = 0; k < 6; k++) { double a = k * Math.Tau / 6.0 + 0.3; hex[k] = sp + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * (r + 9.5f); }
+                        hex[6] = hex[0];
+                        DrawPolyline(hex, new Color(0.7f, 0.95f, 1f, 0.7f), 1.4f, true);
                         break;
                     case ShipSystemKind.BurnDrive:
                         // Plume above already renders the elongated amber burn.
@@ -841,7 +905,8 @@ public partial class Atlas
             if (sprite != null)
             {
                 // Sprites point UP (-Y); ship.Angle == 0 points RIGHT (+X).
-                SpriteBank.DrawCentered(this, sprite, sp, (float)s.Angle + MathF.PI * 0.5f, (float)(s.Hull.Radius * 2.6) * combatZoom);
+                bool cloaked = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak;
+                SpriteBank.DrawCentered(this, sprite, sp, (float)s.Angle + MathF.PI * 0.5f, (float)(s.Hull.Radius * 2.6) * combatZoom, cloaked ? new Color(0.75f, 0.65f, 1f, 0.35f) : null);
             }
             else
             {

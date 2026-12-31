@@ -1205,6 +1205,39 @@ Test("Slice 15 PhaseCloak dodges projectiles and FlareLauncher intercepts up to 
     Assert(w2.MissilesIntercepted==3 && w2.SystemsActivated==1 && w2.Projectiles.Count(p=>!p.Active)==3,"Flare intercepts 3 of 4 missiles");
 });
 
+Test("Phase 14 rear-arc flank crit deals 25% more damage and records flank_crit",()=>{
+    CombatWorld Mk(bool rear){ var w=new CombatWorld{ ScenarioName="flank", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold); s.ShieldsUp=false; s.HardFlux=s.Hull.MaxFlux*0.5; s.Armor=0; s.HullHp=s.Hull.MaxHull; double r=s.Hull.Radius; w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=rear?-r-5:r+5, Y=0, Vx=rear?200:-200, Vy=0, Damage=20, DamageType=DamageType.Energy, Radius=3, RemainingTicks=30 }); CombatEngine.Step(w); return w; }
+    var front=Mk(false); var rear=Mk(true);
+    Assert(front.FlankCrits==0 && !front.Impacts.Any(i=>i.Kind=="flank_crit"),"frontal hit is not a flank crit");
+    Assert(rear.FlankCrits>0 && rear.Impacts.Any(i=>i.Kind=="flank_crit"),"rear hit records flank_crit");
+    double frontLoss=front.Ships[0].Hull.MaxHull-front.Ships[0].HullHp;
+    double rearLoss=rear.Ships[0].Hull.MaxHull-rear.Ships[0].HullHp;
+    Assert(Math.Abs(rearLoss-frontLoss*1.25)<0.01,$"rear damage 25% higher ({rearLoss} vs {frontLoss})");
+});
+
+Test("Phase 14 crippled ship below 30% hull caps speed at 80%",()=>{
+    var w=new CombatWorld{ ScenarioName="crip", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"S",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    s.HullHp=s.Hull.MaxHull*0.20; s.Vx=s.Hull.MaxSpeed;
+    Assert(s.IsCrippled,"below 30% hull is crippled");
+    CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false));
+    double speed=Math.Sqrt(s.Vx*s.Vx+s.Vy*s.Vy);
+    Assert(speed<=s.Hull.MaxSpeed*0.80+1e-6,$"crippled speed capped at 80% (got {speed})");
+    s.HullHp=s.Hull.MaxHull*0.5; Assert(!s.IsCrippled,"above 30% hull is not crippled");
+});
+
+Test("Phase 14 FlareLauncher activation records flare_burst impact",()=>{
+    var w=new CombatWorld{ ScenarioName="flare", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var c=CombatEngine.SpawnShip(w,"C",0,"raider_corvette",0,0,0,FleetOrder.Hold);
+    Assert(CombatEngine.TryActivateSystem(w,c),"Flare activates");
+    Assert(w.Impacts.Any(i=>i.Kind=="flare_burst" && i.X==c.X && i.Y==c.Y),"flare_burst impact recorded at ship");
+});
+
+Test("Phase 14 BeamLance applies 20% extra hard-flux pressure on shields",()=>{
+    double Flux(WeaponArchetype arch){ var w=new CombatWorld{ ScenarioName="beam", Mode=CombatMode.Arena, Seed=1, RngState=1 }; var s=CombatEngine.SpawnShip(w,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold); w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="energy", X=0, Y=0, Vx=100, Vy=0, Damage=20, DamageType=DamageType.Energy, Radius=3, RemainingTicks=30, Archetype=arch }); CombatEngine.Step(w); return s.HardFlux; }
+    Assert(Math.Abs(Flux(WeaponArchetype.BeamLance)-Flux(WeaponArchetype.Autocannon)*1.20)<1e-6,"BeamLance hard flux is 1.2x");
+});
+
 Test("Slice 15 system cooldown blocks reactivation and overload cancels active system",()=>{
     var w=new CombatWorld{ ScenarioName="sys", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var s=CombatEngine.SpawnShip(w,"S",0,"interceptor",0,0,0,FleetOrder.Hold);
