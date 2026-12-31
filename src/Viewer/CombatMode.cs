@@ -19,6 +19,8 @@ public partial class Atlas
     const float KillFeedLifetime = 5.5f; // Phase 23: seconds per event-feed entry
     float shakeIntensity;
     float hullHitFlash;
+    float fxHitMarkerTimer; // Phase 92: locked-target hit-marker flash countdown
+    Color fxHitMarkerColor; // Phase 92: hit-marker tint by impact kind
     int _lastLockedTargetId = -1; // Phase 63: last seen player LockedTargetId
     float _lockPulseTimer = 0f; // Phase 63: lock-on acquisition pulse countdown
     Vector2 shakeOffset;
@@ -81,6 +83,7 @@ public partial class Atlas
     {
         fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxDamageSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear();
         shakeIntensity = 0f; hullHitFlash = 0f; shakeOffset = Vector2.Zero;
+        fxHitMarkerTimer = 0f; fxHitMarkerColor = new Color(1f, 1f, 1f);
         _lastLockedTargetId = -1; _lockPulseTimer = 0f;
         fxInitialized = false;
         fxRngState = 0x9E3779B97F4A7C15UL;
@@ -381,6 +384,32 @@ public partial class Atlas
             }
         }
         hullHitFlash = Math.Max(0f, hullHitFlash - dt * 3.5f);
+        // Phase 92: locked-target hit-marker flash. Trigger once per fresh
+        // impact (RemainingTicks == MaxTicks, as with flank/flare FX above)
+        // on the player's locked target, then decay each frame.
+        fxHitMarkerTimer = MathF.Max(0f, fxHitMarkerTimer - dt);
+        {
+            var hitPlayer = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+            CombatShip? lockedTarget = null;
+            if (hitPlayer != null && hitPlayer.LockedTargetId is int lid)
+                lockedTarget = w.Ships.FirstOrDefault(s => s.Id == lid && s.Alive && !s.Retreated && s.Team != hitPlayer.Team);
+            if (lockedTarget != null)
+            {
+                foreach (var hit in w.Impacts)
+                {
+                    if (hit.RemainingTicks != hit.MaxTicks) continue;
+                    bool onTarget = hit.TargetShipId == lockedTarget.Id
+                        || Math.Sqrt((hit.X - lockedTarget.X) * (hit.X - lockedTarget.X) + (hit.Y - lockedTarget.Y) * (hit.Y - lockedTarget.Y)) <= lockedTarget.Hull.Radius + 10.0;
+                    if (!onTarget) continue;
+                    if (hit.Kind == "flank_crit") fxHitMarkerColor = new Color(1f, 0.85f, 0.25f); // #ffd940 gold
+                    else if (hit.Kind == "shield") fxHitMarkerColor = new Color(0.36f, 0.90f, 1f); // #5ce6ff cyan
+                    else if (hit.Kind == "armor") fxHitMarkerColor = new Color(1f, 0.67f, 0.23f); // #ffaa3b amber
+                    else if (hit.Kind == "hull") fxHitMarkerColor = new Color(1f, 0.35f, 0.32f); // #ff5a52 coral
+                    else continue;
+                    fxHitMarkerTimer = 0.22f;
+                }
+            }
+        }
         // Damped screen-shake: exponential decay, deterministic jitter.
         shakeIntensity *= MathF.Exp(-5f * dt);
         if (shakeIntensity <= 0.1f) { shakeIntensity = 0f; shakeOffset = Vector2.Zero; }
@@ -1532,6 +1561,74 @@ public partial class Atlas
         }
     }
 
+    // Phase 92: two deterministic, allocation-free parallax star layers
+    // over the playArea, wrapped modulo the viewport so stars never run
+    // out during chases or free-camera panning. Static integer hash only:
+    // positions/colors/sizes are stable across frames and captures.
+    static uint CombatStarHash(int index, int layer, int seed)
+    {
+        unchecked
+        {
+            uint h = (uint)seed * 0x9E3779B9u ^ (uint)index * 0x85EBCA6Bu ^ (uint)layer * 0xC2B2AE35u;
+            h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+            return h;
+        }
+    }
+    static float CombatStarFrac(uint h, int shift) => ((h >> shift) & 0x3FFu) / 1024f; // 0..1
+    static float CombatStarMod(float v, float m) => v - MathF.Floor(v / m) * m;
+
+    void DrawCombatStarfield(Rect2 playArea, int seed)
+    {
+        if (playArea.Size.X <= 0f || playArea.Size.Y <= 0f) return;
+        // Deep layer: 55 dim distant stars at 0.12x parallax.
+        for (int i = 0; i < 55; i++)
+        {
+            uint h = CombatStarHash(i, 0, seed);
+            Vector2 pos = playArea.Position + new Vector2(
+                CombatStarMod(CombatStarFrac(h, 0) * playArea.Size.X - combatCamPos.X * 0.12f, playArea.Size.X),
+                CombatStarMod(CombatStarFrac(h, 10) * playArea.Size.Y - combatCamPos.Y * 0.12f, playArea.Size.Y));
+            DrawCircle(pos, 0.8f + CombatStarFrac(h, 30) * 0.4f, // 0.8..1.2
+                new Color(0.75f, 0.80f, 0.90f, 0.14f + CombatStarFrac(h, 20) * 0.12f)); // 0.14..0.26
+        }
+        // Mid layer: 35 brighter blue-white/warm stars at 0.28x parallax.
+        for (int i = 0; i < 35; i++)
+        {
+            uint h = CombatStarHash(i, 1, seed);
+            Vector2 pos = playArea.Position + new Vector2(
+                CombatStarMod(CombatStarFrac(h, 0) * playArea.Size.X - combatCamPos.X * 0.28f, playArea.Size.X),
+                CombatStarMod(CombatStarFrac(h, 10) * playArea.Size.Y - combatCamPos.Y * 0.28f, playArea.Size.Y));
+            Color tint = (h % 3u) switch
+            {
+                0u => new Color(0.72f, 0.85f, 1.00f), // blue-white
+                1u => new Color(1.00f, 0.98f, 0.92f), // warm white
+                _ => new Color(1.00f, 0.88f, 0.62f),  // warm gold
+            };
+            DrawCircle(pos, 1.2f + CombatStarFrac(h, 30) * 0.6f, // 1.2..1.8
+                new Color(tint, 0.28f + CombatStarFrac(h, 20) * 0.14f)); // 0.28..0.42
+        }
+    }
+
+    // Phase 92: 4 diagonal hit-marker ticks around the locked target,
+    // expanding slightly (r+6 -> r+14px) and fading as the timer decays.
+    void DrawHitMarker(CombatWorld w)
+    {
+        if (fxHitMarkerTimer <= 0f) return;
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null || player.LockedTargetId is not int lid) return;
+        var target = w.Ships.FirstOrDefault(s => s.Id == lid && s.Alive && !s.Retreated && s.Team != player.Team);
+        if (target == null) return;
+        float fade = Math.Clamp(fxHitMarkerTimer / 0.22f, 0f, 1f);
+        var c = CombatToScreen(target.X, target.Y);
+        float r = (float)target.Hull.Radius * combatZoom;
+        float offset = r + 6f + (1f - fade) * 8f; // r+6px fresh -> r+14px faded
+        var col = new Color(fxHitMarkerColor, fade);
+        foreach (float sx in new[] { -1f, 1f }) foreach (float sy in new[] { -1f, 1f })
+        {
+            var dir = new Vector2(sx, sy).Normalized();
+            DrawLine(c + dir * offset, c + dir * (offset + 7f), col, 2.5f, true);
+        }
+    }
+
     void DrawCombat()
     {
         if (combatWorld == null) return;
@@ -1545,6 +1642,8 @@ public partial class Atlas
         var backdropPlayer = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
         Vector2 backdropVel = backdropPlayer != null ? new Vector2((float)backdropPlayer.Vx, (float)backdropPlayer.Vy) : Vector2.Zero;
         SpaceBackdrop.Draw(this, Size, combatCamPos, backdropVel, w.Seed);
+        // Phase 92: parallax combat starfield, before grid/asteroids/ships.
+        DrawCombatStarfield(new Rect2(new Vector2(LeftWidth, 0f), new Vector2(Math.Max(0f, Size.X - ActiveRightWidth - LeftWidth), Size.Y)), w.Seed);
 
         float gridStep = 250f * combatZoom;
         if (gridStep >= 22f)
@@ -1909,6 +2008,7 @@ public partial class Atlas
         DrawIncomingMissileThreatLines(w);
         DrawMissileThreatChevron(w);
         DrawTargetLockReticle(w);
+        DrawHitMarker(w);
         DrawFocusFireMarker(w);
         DrawLockedThreatRing(w);
         DrawCallsignTags(w);
