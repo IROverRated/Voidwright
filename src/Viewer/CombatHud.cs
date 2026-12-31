@@ -278,6 +278,17 @@ public partial class Atlas
                 Color fill = fluxBlocked ? new Color(0.7f, 0.2f, 0.15f, 0.6f) : badgeCol;
                 canvas.DrawRect(new Rect2(barPos, new Vector2(barW * frac, 3f)), fill);
             }
+            // Phase 61: hover tooltip card above the strip. Pure _Draw only.
+            if (hovered)
+            {
+                var hp = turret.Def;
+                var tip = new Rect2(new Vector2(x, top - 56f), new Vector2(220f, 48f));
+                canvas.DrawRect(tip, HudPanelBg);
+                canvas.DrawRect(tip, cyan, filled: false, width: 1f);
+                canvas.DrawString(font, tip.Position + new Vector2(8f, 14f), $"{hp.Name}  [{hp.DamageType}]", fontSize: 10, modulate: pale);
+                canvas.DrawString(font, tip.Position + new Vector2(8f, 27f), $"DMG {hp.Damage:0}×{hp.BurstCount} · RNG {hp.Range:0}u · CD {hp.CooldownTicks / 30.0:0.0}s · FLUX {hp.Damage * 0.55:0}", fontSize: 9, modulate: dim);
+                canvas.DrawString(font, tip.Position + new Vector2(8f, 40f), $"Click or [F{i + 1}] to toggle HOLD-FIRE", fontSize: 9, modulate: turret.HoldFire ? amber : emerald);
+            }
         }
     }
 
@@ -372,6 +383,17 @@ public partial class Atlas
         canvas.DrawRect(thumb, coral, filled: false, width: 1f);
         if (SpriteBank.Get(SpriteBank.HullSpriteName(target.Hull.Id)) is Texture2D tex)
             SpriteBank.DrawCentered(canvas, tex, thumb.GetCenter(), 0f, 32f);
+        // Phase 61: front/rear shield hemisphere arcs wrapping the thumbnail,
+        // mirroring DrawShipStatusConsole (cyan top/front, violet bottom/rear).
+        if (target.Hull.MaxShield > 0)
+        {
+            double frontCap = CombatEngine.FrontShieldCap(target);
+            double rearCap = CombatEngine.RearShieldCap(target);
+            float frontFrac = frontCap > 0 ? (float)Math.Clamp(target.FrontShield / frontCap, 0.0, 1.0) : 0f;
+            float rearFrac = rearCap > 0 ? (float)Math.Clamp(target.RearShield / rearCap, 0.0, 1.0) : 0f;
+            canvas.DrawArc(thumb.GetCenter(), 20f, -MathF.PI, 0f, 16, new Color(cyan, 0.25f + 0.75f * frontFrac), 1.5f + 2f * frontFrac, true);
+            canvas.DrawArc(thumb.GetCenter(), 20f, 0f, MathF.PI, 16, new Color(violet, 0.25f + 0.75f * rearFrac), 1.5f + 2f * rearFrac, true);
+        }
         canvas.DrawString(font, origin + new Vector2(48f, 20f), target.Name, fontSize: 12, modulate: pale);
         canvas.DrawString(font, origin + new Vector2(48f, 34f), target.Hull.DisplayName, fontSize: 10, modulate: dim);
         if (locked)
