@@ -602,8 +602,8 @@ Test("P3 complete playable voyage: jump, buy, deliver, refuel and refit with exa
 Test("Phase 76 FullServiceAtStation: refuels and restores CR with exact conserved credits, second call is a no-op",()=>{
     var w=Scenarios.MinimalCycle(42);
     var p=PlayerActions.EnablePlayer(w,"Capt. FullService",startingCredits:4000);
-    Assert(p.DockedStationId.HasValue,"Player should start docked");
-    var station=w.GetStation(p.DockedStationId.Value);
+    if(p.DockedStationId is not int dockedStationId) throw new Exception("Player should start docked");
+    var station=w.GetStation(dockedStationId);
     w.Inventory.ConsumedByDemand[Commodity.Fuel]+=30; p.Fuel=30; p.CombatReadiness=0.5;
     int missing=p.FuelCapacity-p.Fuel;
     Assert(station.AvailableToSell(Commodity.Fuel)>=missing,$"Station fuel {station.AvailableToSell(Commodity.Fuel)} < missing {missing}");
@@ -1344,8 +1344,8 @@ Test("Phase 7 ActiveBeam tracks moving source ship turret position",()=>{
     shooter.X+=50; shooter.Y+=30;
     CombatEngine.Step(w);
     var tracked=w.Beams.FirstOrDefault(b=>b.Archetype==WeaponArchetype.BeamLance);
-    Assert(tracked!=null,"Beam should persist after source ship moves");
-    Assert(Math.Abs(tracked.StartX-(startX0+50))<3.0 && Math.Abs(tracked.StartY-(startY0+30))<3.0,$"Beam start should track turret (was {startX0},{startY0} now {tracked.StartX},{tracked.StartY})");
+    if(tracked is not { } trackedBeam) throw new Exception("Beam should persist after source ship moves");
+    Assert(Math.Abs(trackedBeam.StartX-(startX0+50))<3.0 && Math.Abs(trackedBeam.StartY-(startY0+30))<3.0,$"Beam start should track turret (was {startX0},{startY0} now {trackedBeam.StartX},{trackedBeam.StartY})");
 });
 
 Test("Phase 7 CapitalFleetBattle(42) is deterministic with identical OutcomeHash",()=>{
@@ -3998,8 +3998,8 @@ Test("Phase W3 RoleTargeting_CapitalPrefersCruiserOverFighter",()=>{
     var fighter=CombatEngine.SpawnShip(w,"Interceptor",1,"interceptor",350,0,Math.PI,FleetOrder.Hold);
     var hostileCruiser=CombatEngine.SpawnShip(w,"HostileHeavyCruiser",1,"cruiser_heavy",480,0,Math.PI,FleetOrder.Hold);
     var picked=CombatEngine.PickTarget(w,cruiser);
-    Assert(picked!=null && picked.Id==hostileCruiser.Id,$"cruiser prefers hostile cruiser at 480u over closer fighter at 350u (picked {picked?.Name ?? "null"})");
-    Assert(picked.Id!=fighter.Id,"cruiser does not target closer fighter");
+    if(picked is not { } pickedShip || pickedShip.Id!=hostileCruiser.Id) throw new Exception($"cruiser prefers hostile cruiser at 480u over closer fighter at 350u (picked {picked?.Name ?? "null"})");
+    Assert(pickedShip.Id!=fighter.Id,"cruiser does not target closer fighter");
 });
 Test("Phase W3 BacklineDoctrine_CarrierStaysBehindEscortScreen",()=>{
     var w=CombatScenarios.CapitalFleetBattle(42);
