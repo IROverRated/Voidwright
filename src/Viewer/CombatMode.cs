@@ -18,6 +18,8 @@ public partial class Atlas
     const float KillFeedLifetime = 5.5f; // Phase 23: seconds per event-feed entry
     float shakeIntensity;
     float hullHitFlash;
+    int _lastLockedTargetId = -1; // Phase 63: last seen player LockedTargetId
+    float _lockPulseTimer = 0f; // Phase 63: lock-on acquisition pulse countdown
     Vector2 shakeOffset;
     const int TrailPoints = 10;
     CombatWorld? fxWorld;
@@ -73,6 +75,7 @@ public partial class Atlas
     {
         fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear();
         shakeIntensity = 0f; hullHitFlash = 0f; shakeOffset = Vector2.Zero;
+        _lastLockedTargetId = -1; _lockPulseTimer = 0f;
         fxInitialized = false;
         fxRngState = 0x9E3779B97F4A7C15UL;
     }
@@ -321,6 +324,21 @@ public partial class Atlas
     void UpdateCombatFx(CombatWorld w, float dt)
     {
         if (!ReferenceEquals(fxWorld, w)) { fxWorld = w; ResetCombatFx(); }
+        _lockPulseTimer = Math.Max(0f, _lockPulseTimer - dt);
+        // Phase 63: trigger acquisition pulse on change to a new valid hostile lock.
+        {
+            var lockPlayer = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+            int currentLockId = lockPlayer?.LockedTargetId ?? -1;
+            if (currentLockId != _lastLockedTargetId)
+            {
+                _lastLockedTargetId = currentLockId;
+                if (currentLockId >= 0 && lockPlayer != null)
+                {
+                    var lt = w.Ships.FirstOrDefault(s => s.Id == currentLockId && s.Alive && !s.Retreated && s.Team != lockPlayer.Team);
+                    if (lt != null) _lockPulseTimer = 0.35f;
+                }
+            }
+        }
         hullHitFlash = Math.Max(0f, hullHitFlash - dt * 3.5f);
         // Damped screen-shake: exponential decay, deterministic jitter.
         shakeIntensity *= MathF.Exp(-5f * dt);
@@ -596,6 +614,11 @@ public partial class Atlas
             var corner = c + u * (sx * half) + v * (sy * half);
             DrawLine(corner, corner - u * (sx * 10f), col, 2f, true);
             DrawLine(corner, corner - v * (sy * 10f), col, 2f, true);
+        }
+        if (_lockPulseTimer > 0f) // Phase 63: contracting coral acquisition ring
+        {
+            float pulseFrac = _lockPulseTimer / 0.35f;
+            DrawArc(c, half * (1.0f + pulseFrac * 1.1f), 0, MathF.Tau, 32, new Color(coral, pulseFrac * 0.85f), 2.0f, true);
         }
         var font = ThemeDB.FallbackFont;
         string label = $"{best:0}u";
@@ -1330,6 +1353,11 @@ public partial class Atlas
                 DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(cyan, (0.15f + 0.65f * (frontCap > 0 ? (float)(s.FrontShield / frontCap) : 0f)) * FrontFlicker(s.FrontShield)), 2.0f + 1.0f * (frontCap > 0 ? (float)(s.FrontShield / frontCap) : 0f), true);
             if (s.RearShield > 1f)
                 DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, (0.15f + 0.55f * (rearCap > 0 ? (float)(s.RearShield / rearCap) : 0f)) * FrontFlicker(s.RearShield)), 1.6f + 0.8f * (rearCap > 0 ? (float)(s.RearShield / rearCap) : 0f), true);
+            if (s.ShieldsUp && !s.Venting && !s.IsOverloaded && (s.FrontShield + s.RearShield) < s.Hull.MaxShield * 0.99 && r >= 12f) // Phase 63: shield regen shimmer
+            {
+                float sweep = (float)(Time.GetTicksMsec() * 0.005 + s.Id) % MathF.Tau;
+                DrawArc(sp, r + 4f, sweep, sweep + 0.35f, 8, new Color(0.36f, 0.9f, 1f, 0.45f), 2f, true);
+            }
             if (fxShips.TryGetValue(s.Id, out var fxSt))
             {
                 if (fxSt.FrontFlash > 0) DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(0.8f, 0.95f, 1f, fxSt.FrontFlash / 0.2f), 3.5f, true);
