@@ -928,6 +928,26 @@ Test("Phase 47 TryCallPlayerQrf succeeds once, schedules 2x interceptor wave at 
     Assert(w.Ships.Count(s=>s.Team==0 && s.Hull.Id=="interceptor")==2,"Two Team-0 interceptors should have spawned");
 });
 
+Test("Phase 64 auto-retreat: crippled Team 0 escort retreats below 20% hull only when enabled",()=>{
+    CombatWorld Mk(bool enabled){
+        var w=new CombatWorld{ ScenarioName="auto-retreat-test", Mode=CombatMode.Continuous, Seed=1, RngState=1, Team0AutoRetreatCrippled=enabled };
+        var escort=CombatEngine.SpawnShip(w,"Escort",0,"interceptor",0,0,0,FleetOrder.Attack);
+        escort.HullHp = escort.Hull.MaxHull * 0.15;
+        CombatEngine.SpawnShip(w,"Raider",1,"interceptor",600,0,Math.PI,FleetOrder.Attack);
+        return w;
+    }
+    var on=Mk(true);
+    var onEscort=on.Ships.First(s=>s.Name=="Escort");
+    CombatEngine.Step(on);
+    Assert(onEscort.Order==FleetOrder.Retreat,"Enabled escort at 15% hull should switch to Retreat");
+    Assert(on.Events.Any(e=>e.Kind=="emergency_retreat" && e.Detail.Contains("Escort") && e.Detail.Contains("15%")),"Enabled escort should log emergency_retreat at 15%");
+    var off=Mk(false);
+    var offEscort=off.Ships.First(s=>s.Name=="Escort");
+    CombatEngine.Step(off);
+    Assert(offEscort.Order==FleetOrder.Attack,"Disabled escort at 15% hull should stay in Attack");
+    Assert(!off.Events.Any(e=>e.Kind=="emergency_retreat"),"Disabled escort should not log emergency_retreat");
+});
+
 Test("Phase 26 rally point sets Hold, moves ships closer, and Attack clears it",()=>{
     var w=new CombatWorld{ ScenarioName="rally-test", Mode=CombatMode.Continuous, Seed=1, RngState=1 };
     var escort=CombatEngine.SpawnShip(w,"Escort",0,"patrol_frigate",0,0,0,FleetOrder.Attack);

@@ -267,6 +267,7 @@ public sealed class CombatWorld
     public int SystemsActivated { get; set; }
     public int FlankCrits { get; set; }
     public bool Team0QrfCalled { get; set; }
+    public bool Team0AutoRetreatCrippled { get; set; }
     public bool OutcomeAppliedToEconomy { get; set; }
     public ulong RngState { get; set; }
 

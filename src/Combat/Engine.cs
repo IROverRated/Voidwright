@@ -788,6 +788,11 @@ public static class CombatEngine
 
     static void StepAiShip(CombatWorld world, CombatShip s)
     {
+        if (world.Team0AutoRetreatCrippled && s.Team == 0 && !s.IsPlayerControlled && s.Order != FleetOrder.Retreat && s.Hull.MaxHull > 0 && s.HullHp < s.Hull.MaxHull * 0.20)
+        {
+            s.Order = FleetOrder.Retreat;
+            world.Events.Add(new CombatEvent(world.Tick, "emergency_retreat", $"{s.Name} disengaging at critical hull ({Math.Round(s.HullHp / s.Hull.MaxHull * 100)}%)."));
+        }
         if (ShouldAiActivateSystem(world, s)) TryActivateSystem(world, s);
         s.Thrusting = false;
         var enemy = FindNearestEnemy(world, s);

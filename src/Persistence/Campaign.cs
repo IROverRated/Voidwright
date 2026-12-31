@@ -172,7 +172,8 @@ public static class CampaignEngine
             Mode = CombatMode.Continuous,
             Seed = state.Seed ^ (state.World.Tick * 31) ^ p.CurrentSystemId,
             BoundaryRadius = 1800,
-            RngState = (ulong)(uint)(state.Seed + state.World.Tick + p.CurrentSystemId * 17) ^ 0xCA49A16UL
+            RngState = (ulong)(uint)(state.Seed + state.World.Tick + p.CurrentSystemId * 17) ^ 0xCA49A16UL,
+            Team0AutoRetreatCrippled = p.AutoRetreatCrippled
         };
 
         // Player ship (carrying real cargo)

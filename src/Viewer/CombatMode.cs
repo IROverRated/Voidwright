@@ -53,6 +53,7 @@ public partial class Atlas
         public bool Seen;
         public bool PrevAlive = true;
         public bool PrevOverloaded, PrevVenting, PrevCrippled, PrevSystemActive;
+        public FleetOrder PrevOrder = FleetOrder.Attack;
         public double PrevFront, PrevRear, PrevArmor, PrevHullHp;
         public float FrontFlash, RearFlash; // seconds remaining
         public int[] PrevCooldowns = [];
@@ -352,7 +353,7 @@ public partial class Atlas
         {
             if (!fxShips.TryGetValue(s.Id, out var st))
             {
-                st = new ShipFxState { PrevAlive = s.Alive, PrevFront = s.FrontShield, PrevRear = s.RearShield, PrevArmor = s.Armor, PrevHullHp = s.HullHp, PrevCooldowns = new int[s.Turrets.Length], PrevAngle = s.Angle, PrevCrippled = s.IsCrippled, PrevSystemActive = s.IsSystemActive };
+                st = new ShipFxState { PrevAlive = s.Alive, PrevFront = s.FrontShield, PrevRear = s.RearShield, PrevArmor = s.Armor, PrevHullHp = s.HullHp, PrevCooldowns = new int[s.Turrets.Length], PrevAngle = s.Angle, PrevCrippled = s.IsCrippled, PrevSystemActive = s.IsSystemActive, PrevOrder = s.Order };
                 fxShips[s.Id] = st;
             }
             if (st.Seen)
@@ -384,6 +385,8 @@ public partial class Atlas
                 }
                 if (!st.PrevVenting && s.Venting) SpawnFloater(s.X, s.Y, "VENTING", cyan);
                 if (!st.PrevCrippled && s.IsCrippled) SpawnFloater(s.X, s.Y, "CRIPPLED!", coral);
+                if (st.PrevOrder != FleetOrder.Retreat && s.Order == FleetOrder.Retreat && s.Team == 0 && !s.IsPlayerControlled && s.Hull.MaxHull > 0 && s.HullHp < s.Hull.MaxHull * 0.20)
+                    SpawnFloater(s.X, s.Y, "DISENGAGING!", amber);
                 if (!st.PrevSystemActive && s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.FlareLauncher) SpawnFlareBurst(s.X, s.Y);
                 if (s.IsPlayerControlled && s.HullHp < st.PrevHullHp - 0.5) hullHitFlash = 1.0f;
                 if (s.FrontShield < st.PrevFront - 0.01) st.FrontFlash = 0.2f;
@@ -409,7 +412,7 @@ public partial class Atlas
             else if (!st.Seen && fxInitialized && w.Tick > 5 && !s.CarrierParentId.HasValue) // Phase 47: reinforcement wave warp-in
                 SpawnWarpInFlash(s);
             st.RcsDelta = st.Seen ? WrapAngleFx(s.Angle - st.PrevAngle) : 0.0;
-            st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevCrippled = s.IsCrippled; st.PrevSystemActive = s.IsSystemActive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle;
+            st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevCrippled = s.IsCrippled; st.PrevSystemActive = s.IsSystemActive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle; st.PrevOrder = s.Order;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
             st.FrontFlash = Math.Max(0f, st.FrontFlash - dt); st.RearFlash = Math.Max(0f, st.RearFlash - dt);
             // Visual Slice 18: crippled hulls (<50% HP) trail smoke/embers.

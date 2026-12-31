@@ -509,6 +509,15 @@ public sealed partial class FleetMenu : PanelContainer
                 };
                 formationStrip.AddChild(btn);
             }
+            var autoRetreatBtn = new Button { Text = p.AutoRetreatCrippled ? "[Auto-Retreat <20%: ON]" : "[Auto-Retreat <20%: OFF]", CustomMinimumSize = new Vector2(190, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            if (p.AutoRetreatCrippled) UiTheme.StyleAccentButton(autoRetreatBtn, Emerald);
+            autoRetreatBtn.Pressed += () =>
+            {
+                p.AutoRetreatCrippled = !p.AutoRetreatCrippled;
+                SetStatus(p.AutoRetreatCrippled ? "Auto-retreat enabled: escorts below 20% hull will disengage." : "Auto-retreat disabled: escorts will fight to the death.", true);
+                Rebuild();
+            };
+            formationStrip.AddChild(autoRetreatBtn);
             AddCard(formationStrip);
         }
         AddSection("FLEET ROSTER", Emerald);
