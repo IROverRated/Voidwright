@@ -384,6 +384,7 @@ public partial class Atlas
                     if (st.PrevRear > 1.0 && s.RearShield <= 0.1) SpawnShieldShatter(s, front: false);
                 }
                 if (!st.PrevVenting && s.Venting) SpawnFloater(s.X, s.Y, "VENTING", cyan);
+                if (st.PrevVenting && !s.Venting && s.Alive && !s.IsOverloaded && s.TotalFlux <= 0.01) SpawnFloater(s.X, s.Y - 6.0, "FLUX CLEAR", emerald);
                 if (!st.PrevCrippled && s.IsCrippled) SpawnFloater(s.X, s.Y, "CRIPPLED!", coral);
                 if (st.PrevOrder != FleetOrder.Retreat && s.Order == FleetOrder.Retreat && s.Team == 0 && !s.IsPlayerControlled && s.Hull.MaxHull > 0 && s.HullHp < s.Hull.MaxHull * 0.20)
                     SpawnFloater(s.X, s.Y, "DISENGAGING!", amber);

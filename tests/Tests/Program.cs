@@ -879,6 +879,29 @@ Test("P4 flux: active venting doubles dissipation, drops shields, disables weapo
     Assert(!ship.Venting && ship.TotalFlux<=0.001 && ship.ShieldsUp,$"Vent should exit cleanly at zero flux, venting={ship.Venting} total={ship.TotalFlux} shields={ship.ShieldsUp}");
 });
 
+Test("Phase 74 vent-complete: +15% MaxShield split by ShieldFocus (Balanced/Front), clamped to caps",()=>{
+    (double Front, double Rear, bool Venting, bool ShieldsUp, double TotalFlux) RunVent(ShieldFocus focus, double front0, double rear0){
+        var w=new CombatWorld{ ScenarioName="vent-complete-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var ship=CombatEngine.SpawnShip(w,"VentReward",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+        ship.ShieldFocus=focus; ship.FrontShield=front0; ship.RearShield=rear0; ship.SoftFlux=2; ship.HardFlux=0;
+        CombatEngine.Step(w,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Vent:true));
+        return (ship.FrontShield, ship.RearShield, ship.Venting, ship.ShieldsUp, ship.TotalFlux);
+    }
+    double maxShield=140; // patrol_frigate MaxShield; bonus = 21
+    var balanced=RunVent(ShieldFocus.Balanced,0,0);
+    Assert(!balanced.Venting && balanced.ShieldsUp && balanced.TotalFlux<=0.001,$"Balanced vent should complete cleanly, venting={balanced.Venting} shields={balanced.ShieldsUp} total={balanced.TotalFlux}");
+    // Same Step also applies one recharge tick (0.75 * 1.0 Balanced): 10.5 + 0.75 = 11.25 each.
+    Assert(Math.Abs(balanced.Front-(maxShield*0.15*0.5+0.75))<0.001 && Math.Abs(balanced.Rear-(maxShield*0.15*0.5+0.75))<0.001,$"Balanced bonus+recharge should be 11.25/11.25, got {balanced.Front}/{balanced.Rear}");
+    var front=RunVent(ShieldFocus.Front,0,0);
+    Assert(!front.Venting && front.ShieldsUp && front.TotalFlux<=0.001,$"Front vent should complete cleanly, venting={front.Venting} shields={front.ShieldsUp} total={front.TotalFlux}");
+    // Same Step also applies one recharge tick (0.75 * 1.4 front / 0.6 rear): 14.7+1.05=15.75, 6.3+0.45=6.75.
+    Assert(Math.Abs(front.Front-(maxShield*0.15*0.70+0.75*1.4))<0.001 && Math.Abs(front.Rear-(maxShield*0.15*0.30+0.75*0.6))<0.001,$"Front bonus+recharge should be 15.75/6.75, got {front.Front}/{front.Rear}");
+    var clampBalanced=RunVent(ShieldFocus.Balanced,69,69);
+    Assert(Math.Abs(clampBalanced.Front-maxShield*0.5)<0.001 && Math.Abs(clampBalanced.Rear-maxShield*0.5)<0.001,$"Balanced bonus should clamp to 70/70 caps, got {clampBalanced.Front}/{clampBalanced.Rear}");
+    var clampFront=RunVent(ShieldFocus.Front,97,41);
+    Assert(Math.Abs(clampFront.Front-maxShield*0.70)<0.001 && Math.Abs(clampFront.Rear-maxShield*0.30)<0.001,$"Front bonus should clamp to 98/42 caps, got {clampFront.Front}/{clampFront.Rear}");
+});
+
 Test("P4 flux: reaching MaxFlux triggers overload, disables weapons and recovers",()=>{
     var w=new CombatWorld{ ScenarioName="overload-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var ship=CombatEngine.SpawnShip(w,"Overloader",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);

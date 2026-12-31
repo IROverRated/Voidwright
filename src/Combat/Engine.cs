@@ -756,6 +756,11 @@ public static class CombatEngine
             {
                 s.Venting = false;
                 s.ShieldsUp = true;
+                // Phase 74: vent-complete shield recovery reward (+15% of MaxShield, split by focus, clamped to caps).
+                double frontFrac = s.ShieldFocus switch { ShieldFocus.Front => 0.70, ShieldFocus.Rear => 0.30, _ => 0.50 };
+                double bonus = s.Hull.MaxShield * 0.15;
+                s.FrontShield = Math.Min(FrontShieldCap(s), s.FrontShield + bonus * frontFrac);
+                s.RearShield = Math.Min(RearShieldCap(s), s.RearShield + bonus * (1.0 - frontFrac));
             }
             SyncHeat(s);
             return;
