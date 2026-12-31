@@ -248,7 +248,7 @@ public sealed partial class FleetMenu : PanelContainer
 
     static HullDef FlagshipHull(PlayerShip p)
     {
-        try { return HullCatalog.Get("kestrel_freighter"); }
+        try { return HullCatalog.Get(string.IsNullOrWhiteSpace(p.HullId) ? "kestrel_freighter" : p.HullId); }
         catch { return HullCatalog.KestrelFreighter; }
     }
 
@@ -431,6 +431,16 @@ public sealed partial class FleetMenu : PanelContainer
         card.AddChild(inspect);
         if (escort != null)
         {
+            var flagshipBtn = new Button { Text = "[Flagship]", SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(96, 32) };
+            UiTheme.StyleAccentButton(flagshipBtn, Cyan);
+            var capturedFlagshipEscort = escort;
+            flagshipBtn.Pressed += () =>
+            {
+                var (ok, msg) = PlayerActions.PromoteEscortToFlagship(world, capturedFlagshipEscort.Id, HullForEscort(capturedFlagshipEscort).DisplayName);
+                SetStatus(msg, ok);
+                if (ok) Refresh(world);
+            };
+            card.AddChild(flagshipBtn);
             var doctrine = new OptionButton { CustomMinimumSize = new Vector2(120, 32), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
             foreach (var order in new[] { "Escort", "Attack", "Flank", "Intercept", "Hold" })
             {
@@ -503,6 +513,24 @@ public sealed partial class FleetMenu : PanelContainer
         bpHead.AddChild(MakePill(RoleBadge(hull.Role), Cyan));
         blueprint.AddChild(bpHead);
         blueprint.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
+        var renameRow = new HBoxContainer();
+        renameRow.AddThemeConstantOverride("separation", 6);
+        var renameEdit = new LineEdit { Text = shipName, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 26) };
+        renameRow.AddChild(renameEdit);
+        var renameBtn = new Button { Text = "[Rename]", CustomMinimumSize = new Vector2(84, 26), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        UiTheme.StyleAccentButton(renameBtn, Cyan);
+        bool renameIsFlagship = isFlagship;
+        renameBtn.Pressed += () =>
+        {
+            string newName = renameEdit.Text.Trim();
+            if (newName.Length == 0) { SetStatus("Ship name must not be empty.", false); return; }
+            if (renameIsFlagship) p.ShipName = newName;
+            else p.Escorts[_selectedShipIndex - 1].Name = newName;
+            SetStatus($"Renamed ship to {newName}.", true);
+            Rebuild();
+        };
+        renameRow.AddChild(renameBtn);
+        blueprint.AddChild(renameRow);
         AddCardTo(left, blueprint, Cyan);
 
         // Left: ship system card.
@@ -800,6 +828,41 @@ public sealed partial class FleetMenu : PanelContainer
     void BuildEmpire(EconomyWorld world)
     {
         var p = world.Player!;
+        // ---- Financial ledger & net worth ----
+        long credits = 0;
+        try { credits = PlayerActions.GetPlayerFirm(world).Credits; } catch { credits = 0; }
+        long cargoVal = CommodityCatalog.All.Sum(c => (long)p.GetCargo(c) * CommodityCatalog.BasePrice(c));
+        var ownedStations = world.Stations.Where(s => s.OwnerFirmId == p.FirmId).ToArray();
+        var ownedFreighters = world.Haulers.Where(h => h.OwnerFirmId == p.FirmId).ToArray();
+        var ownedPatrols = world.Patrols.Where(pt => pt.OwnerFirmId == p.FirmId).ToArray();
+        int shipCount = 1 + p.Escorts.Count;
+        long fleetAssets = (long)shipCount * 600;
+        long netWorth = credits + cargoVal + fleetAssets;
+        AddSection("FINANCIAL LEDGER & NET WORTH", Gold);
+        var ledger = new HBoxContainer();
+        ledger.AddThemeConstantOverride("separation", 6);
+        ledger.AddChild(MiniStat("LIQUID CREDITS", $"{credits:N0} cr", Gold));
+        ledger.AddChild(MiniStat("CARGO VALUE", $"{cargoVal:N0} cr", Cyan));
+        ledger.AddChild(MiniStat("FLEET ASSETS", $"{shipCount} ships (~{fleetAssets:N0} cr)", Emerald));
+        ledger.AddChild(MiniStat("EST. NET WORTH", $"{netWorth:N0} cr", Colors.White));
+        AddCard(ledger);
+        var telemetry = new VBoxContainer();
+        telemetry.AddThemeConstantOverride("separation", 3);
+        telemetry.AddChild(MakeLabel($"Stipends Received: {p.TotalStipendsReceived:N0} cr · Owned Stations: {ownedStations.Length} · Autonomous Freighters: {ownedFreighters.Length} · Active Patrols: {ownedPatrols.Length}", Muted, 12, autowrap: true));
+        AddCard(telemetry);
+        AddSection("RECENT FINANCIAL & FLEET EVENTS", Cyan);
+        var recent = world.Events
+            .Where(e => e.Kind.StartsWith("player", StringComparison.OrdinalIgnoreCase) || e.Kind.Contains("Player", StringComparison.Ordinal) || e.Kind.Contains("commission", StringComparison.OrdinalIgnoreCase) || e.Kind.Contains("stipend", StringComparison.OrdinalIgnoreCase))
+            .TakeLast(6).Reverse().ToArray();
+        if (recent.Length == 0) AddNote("No player financial or fleet events yet.");
+        foreach (var ev in recent)
+        {
+            var row = new VBoxContainer();
+            row.AddThemeConstantOverride("separation", 2);
+            row.AddChild(MakeLabel($"[t={ev.Tick}] {ev.Kind}", Cyan, 11));
+            row.AddChild(MakeLabel(ev.Detail, Primary, 12, autowrap: true));
+            AddCard(row);
+        }
         AddSection("AUTONOMOUS FREIGHTERS", Cyan);
         var freighters = world.Haulers.Where(h => h.OwnerFirmId == p.FirmId).ToArray();
         if (freighters.Length == 0) AddNote("No autonomous freighters commissioned yet.");

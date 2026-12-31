@@ -177,11 +177,20 @@ public static class CampaignEngine
 
         // Player ship (carrying real cargo)
         var primaryCargo = p.Cargo.OrderByDescending(kv => kv.Value).FirstOrDefault();
+        // Use the flagship's real hull when it was transferred from an escort;
+        // the default kestrel_freighter keeps the armed patrol_frigate profile
+        // existing campaign combat tests rely on.
+        string flagshipHullId = "patrol_frigate";
+        if (!string.IsNullOrWhiteSpace(p.HullId) && p.HullId != "kestrel_freighter")
+        {
+            try { _ = HullCatalog.Get(p.HullId); flagshipHullId = p.HullId; }
+            catch { flagshipHullId = "patrol_frigate"; }
+        }
         var flagship = CombatEngine.SpawnShip(
             battle,
             name: $"{p.ShipName} (Player)",
             team: 0,
-            hullId: "patrol_frigate", // armed freighter-escort profile for playable combat
+            hullId: flagshipHullId,
             x: -240, y: 0, angle: 0,
             order: FleetOrder.Attack,
             isPlayer: true,

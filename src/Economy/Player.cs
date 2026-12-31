@@ -47,8 +47,9 @@ public sealed class PlayerEscortShip
 public sealed class PlayerShip
 {
     public int FirmId { get; init; }
-    public string ShipName { get; init; } = "MV Wayfarer";
-    public string HullName { get; init; } = "Kestrel Light Freighter";
+    public string ShipName { get; set; } = "MV Wayfarer";
+    public string HullName { get; set; } = "Kestrel Light Freighter";
+    public string HullId { get; set; } = "kestrel_freighter";
     public int CurrentSystemId { get; set; }
     public int? DockedStationId { get; set; }
     public Dictionary<Commodity, int> Cargo { get; } = new();
@@ -500,6 +501,37 @@ public static class PlayerActions
         p.AddLog(world.Tick, $"Bought escort {escort.Name} ({hullId}) at {st.Name} for 600 cr.");
         world.Events.Add(new SimEvent(world.Tick, "player_bought_escort", $"{p.ShipName} bought escort {escort.Name} ({hullId}) at {st.Name} for 600 cr."));
         return (true, $"Bought escort {escort.Name} ({hullId}) for 600 cr.");
+    }
+
+    /// <summary>Transfers command flag to an escort: swaps ship name, hull
+    /// identity, combat readiness and fitted weapons with the flagship.
+    /// Economy has no Combat reference, so the caller (Viewer) resolves the
+    /// escort hull's display name via HullCatalog and passes it in.</summary>
+    public static (bool Ok, string Message) PromoteEscortToFlagship(EconomyWorld world, int escortId, string newFlagshipHullDisplayName)
+    {
+        var p = world.Player;
+        if (p == null) return (false, "No player ship.");
+        var escort = p.Escorts.FirstOrDefault(e => e.Id == escortId);
+        if (escort == null) return (false, $"Escort {escortId} not found.");
+        if (string.IsNullOrWhiteSpace(escort.HullId)) return (false, $"Escort {escortId} has no hull identity.");
+        string oldShipName = p.ShipName;
+        string oldHullId = p.HullId;
+        double oldReadiness = p.CombatReadiness;
+        var oldWeapons = new Dictionary<int, string>(p.FittedWeapons);
+        p.ShipName = escort.Name;
+        p.HullId = escort.HullId;
+        p.HullName = string.IsNullOrWhiteSpace(newFlagshipHullDisplayName) ? p.HullName : newFlagshipHullDisplayName;
+        p.CombatReadiness = escort.CombatReadiness;
+        p.FittedWeapons.Clear();
+        foreach (var kv in escort.FittedWeapons) p.FittedWeapons[kv.Key] = kv.Value;
+        escort.Name = oldShipName;
+        escort.HullId = oldHullId;
+        escort.CombatReadiness = oldReadiness;
+        escort.FittedWeapons.Clear();
+        foreach (var kv in oldWeapons) escort.FittedWeapons[kv.Key] = kv.Value;
+        world.Events.Add(new SimEvent(world.Tick, "player_flagship_changed", $"Command flag transferred to {p.ShipName} ({p.HullName}); former flagship now {escort.Name} ({escort.HullId})."));
+        p.AddLog(world.Tick, $"Transferred command flag to {p.ShipName} ({p.HullName}).");
+        return (true, $"Transferred command flag to {p.ShipName} ({p.HullName}).");
     }
 
     public static (bool Ok, string Message) InstallHullMod(EconomyWorld world, string modId)

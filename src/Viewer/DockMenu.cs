@@ -276,9 +276,9 @@ public sealed partial class DockMenu : PanelContainer
     static string CostText(int metal, int hullParts, int electronics, long credits) =>
         $"{metal} Metal · {hullParts} HullParts · {electronics} Electronics · {credits:N0} cr";
 
-    static HullDef FlagshipHull()
+    static HullDef FlagshipHull(PlayerShip p)
     {
-        try { return HullCatalog.Get("kestrel_freighter"); }
+        try { return HullCatalog.Get(string.IsNullOrWhiteSpace(p.HullId) ? "kestrel_freighter" : p.HullId); }
         catch { return HullCatalog.KestrelFreighter; }
     }
 
@@ -442,7 +442,7 @@ public sealed partial class DockMenu : PanelContainer
         };
         repairBtn.Pressed += () => { var (ok, msg) = PlayerActions.RepairAndRestoreFleet(world); SetStatus(msg, ok); Refresh(world); };
         refuelRow.AddChild(repairBtn);
-        var hull = FlagshipHull();
+        var hull = FlagshipHull(p);
         double armor = p.InstalledHullMods.Contains("heavy_armor") ? hull.MaxArmor * 1.35 : hull.MaxArmor;
         maint.AddChild(MakeLabel($"Flagship: {p.ShipName} ({p.HullName})", Primary, 12, autowrap: true));
         maint.AddChild(MakeLabel($"Readiness: {p.CombatReadiness * 100:0}% CR · Shield {hull.MaxShield:0} · Armor {armor:0} · Hull {hull.MaxHull:0}", Muted, 12, autowrap: true));
@@ -670,8 +670,8 @@ public sealed partial class DockMenu : PanelContainer
         bool isFlagship = _refitShipIndex == 0;
         PlayerEscortShip? selectedEscort = isFlagship ? null : p.Escorts[_refitShipIndex - 1];
         HullDef hull;
-        try { hull = isFlagship ? FlagshipHull() : HullCatalog.Get(selectedEscort!.HullId); }
-        catch { hull = isFlagship ? FlagshipHull() : HullCatalog.PatrolFrigate; }
+        try { hull = isFlagship ? FlagshipHull(p) : HullCatalog.Get(selectedEscort!.HullId); }
+        catch { hull = isFlagship ? FlagshipHull(p) : HullCatalog.PatrolFrigate; }
         string shipName = isFlagship ? p.ShipName : selectedEscort!.Name;
         var fittedWeapons = isFlagship ? p.FittedWeapons : selectedEscort!.FittedWeapons;
         // Ship selector strip: Flagship + one button per escort.
@@ -819,7 +819,7 @@ public sealed partial class DockMenu : PanelContainer
             sysPill.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
             head.AddChild(sysPill);
             center.AddChild(head);
-            var flagship = FlagshipHull();
+            var flagship = FlagshipHull(world.Player!);
             var stats = new HBoxContainer();
             stats.AddThemeConstantOverride("separation", 8);
             stats.AddChild(MakeLabel($"DPS {HullDps(hull):0}", Gold, 12));

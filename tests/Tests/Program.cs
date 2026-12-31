@@ -3163,4 +3163,35 @@ Test("Phase 15 focus-fire: wingmen PickTarget far target, fallback on death",()=
     CombatEngine.SetTeamFocusTarget(w,0,null);
     Assert(w.Team0FocusTargetId==null,"null clears focus");
 });
+Test("Phase 16 PromoteEscortToFlagship swaps name, HullId, readiness and fitted weapons",()=>{
+    var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Transfer",startingCredits:4000);
+    Assert(p.HullId=="kestrel_freighter" && p.HullName=="Kestrel Light Freighter","default flagship hull identity");
+    p.ShipName="MV Wayfarer"; p.CombatReadiness=0.5; p.FittedWeapons[0]="plasma_lance"; p.FittedWeapons[1]="pd_laser";
+    var escort=new PlayerEscortShip{ Id=1, Name="Aegis-1", HullId="patrol_frigate", CombatReadiness=0.8 };
+    escort.FittedWeapons[0]="railgun_mk1";
+    p.Escorts.Add(escort);
+    var (ok,msg)=PlayerActions.PromoteEscortToFlagship(w,1,"Aegis Patrol Frigate");
+    Assert(ok,$"promotion succeeds: {msg}");
+    Assert(msg=="Transferred command flag to Aegis-1 (Aegis Patrol Frigate).",$"promotion message: {msg}");
+    Assert(p.ShipName=="Aegis-1" && p.HullId=="patrol_frigate" && p.HullName=="Aegis Patrol Frigate","flagship took escort identity");
+    Assert(Math.Abs(p.CombatReadiness-0.8)<1e-9,"flagship took escort readiness");
+    Assert(p.FittedWeapons.Count==1 && p.FittedWeapons[0]=="railgun_mk1","flagship took escort fitted weapons");
+    Assert(escort.Name=="MV Wayfarer" && escort.HullId=="kestrel_freighter","escort took former flagship identity");
+    Assert(Math.Abs(escort.CombatReadiness-0.5)<1e-9,"escort took former flagship readiness");
+    Assert(escort.FittedWeapons.Count==2 && escort.FittedWeapons[0]=="plasma_lance" && escort.FittedWeapons[1]=="pd_laser","escort took former flagship fitted weapons");
+    Assert(w.Events.Any(e=>e.Kind=="player_flagship_changed"),"player_flagship_changed logged");
+    Assert(!PlayerActions.PromoteEscortToFlagship(w,99,"X").Ok,"unknown escort rejected");
+    EconomyChecks.Reconcile(w);
+});
+Test("Phase 16 StartEncounter uses promoted HullId, default keeps patrol_frigate",()=>{
+    var camp=CampaignEngine.StartNew(seed:42,systems:15); var p=camp.World.Economy.Player!;
+    var def=CampaignEngine.StartEncounter(camp,"default",raiderCount:1);
+    Assert(def.Ships.First(s=>s.IsPlayerControlled).Hull.Id=="patrol_frigate","default kestrel keeps patrol_frigate profile");
+    p.HullId="interceptor";
+    var promoted=CampaignEngine.StartEncounter(camp,"promoted",raiderCount:1);
+    Assert(promoted.Ships.First(s=>s.IsPlayerControlled).Hull.Id=="interceptor","promoted HullId used for flagship spawn");
+    p.HullId="bogus_hull";
+    var invalid=CampaignEngine.StartEncounter(camp,"invalid",raiderCount:1);
+    Assert(invalid.Ships.First(s=>s.IsPlayerControlled).Hull.Id=="patrol_frigate","invalid HullId falls back to patrol_frigate");
+});
 Console.WriteLine($"{passed} tests passed");
