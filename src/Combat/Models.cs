@@ -92,6 +92,7 @@ public sealed class CombatShip
     public int OverloadTicks { get; set; }
     public bool IsOverloaded => OverloadTicks > 0;
     public bool Alive { get; set; } = true;
+    public int BattleKills { get; set; }
     public bool Retreated { get; set; }
     public FleetOrder Order { get; set; } = FleetOrder.Attack;
     public int? EscortTargetId { get; set; }

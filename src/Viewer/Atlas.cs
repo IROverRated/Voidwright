@@ -587,9 +587,9 @@ public partial class Atlas : Node2D
         if (!captureMode || campaign?.World.Economy.Player == null) return;
         var p = campaign.World.Economy.Player;
         p.Escorts.Clear();
-        p.Escorts.Add(new PlayerEscortShip { Id = 1, Name = "VNS Aegis", HullId = "patrol_frigate", DefaultOrder = "Flank" });
+        p.Escorts.Add(new PlayerEscortShip { Id = 1, Name = "VNS Aegis", HullId = "patrol_frigate", DefaultOrder = "Flank", Kills = 3, BattlesSurvived = 3 });
         p.Escorts[0].FittedWeapons[0] = "plasma_lance";
-        p.Escorts.Add(new PlayerEscortShip { Id = 2, Name = "VNS Dart", HullId = "interceptor", DefaultOrder = "Intercept" });
+        p.Escorts.Add(new PlayerEscortShip { Id = 2, Name = "VNS Dart", HullId = "interceptor", DefaultOrder = "Intercept", Kills = 6, BattlesSurvived = 5 });
         if (!p.InstalledHullMods.Contains("flux_distributor")) p.InstalledHullMods.Add("flux_distributor");
         p.FittedWeapons[1] = "railgun_mk1";
         p.Cargo[Commodity.Metal] = 6;

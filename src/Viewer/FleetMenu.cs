@@ -165,6 +165,12 @@ public sealed partial class FleetMenu : PanelContainer
         return lbl;
     }
 
+    void AddVeteranBadge(HBoxContainer head, PlayerEscortShip escort)
+    {
+        if (escort.VeteranRank <= 0) return;
+        head.AddChild(MakePill(escort.VeteranRank >= 2 ? "★★ ACE" : "★ VETERAN", escort.VeteranRank >= 2 ? Gold : Amber));
+    }
+
     Label MakePill(string text, Color color, int size = 11)
     {
         var pill = MakeLabel(text, Colors.White, size);
@@ -475,6 +481,7 @@ public sealed partial class FleetMenu : PanelContainer
         head.AddChild(MakeLabel(name, Primary, 13));
         head.AddChild(MakePill(RoleBadge(hull.Role), Cyan));
         if (isFlagship) head.AddChild(MakePill("FLAGSHIP", Cyan));
+        if (escort != null) AddVeteranBadge(head, escort);
         info.AddChild(head);
         info.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
         var sysPill = MakePill($"SYS: {hull.ShipSystem}", Violet);
@@ -484,6 +491,8 @@ public sealed partial class FleetMenu : PanelContainer
         info.AddChild(MakeBar(hullFrac, 1.0, hullFrac < 0.5 ? Coral : Emerald, 8));
         info.AddChild(MakeLabel($"CR {cr * 100:0}%", cr >= 0.7 ? Emerald : cr >= 0.4 ? Amber : Coral, 11));
         info.AddChild(MakeBar(cr, 1.0, cr >= 0.7 ? Emerald : cr >= 0.4 ? Amber : Coral, 8));
+        if (escort != null && escort.VeteranRank > 0)
+            info.AddChild(MakeLabel($"{escort.Kills} kills · {escort.BattlesSurvived} battles", Gold, 11));
         info.AddChild(MakeLabel($"{hull.Hardpoints.Length} Hardpoints · {p.InstalledHullMods.Count}/3 Hull Mods", Muted, 11));
         card.AddChild(info);
         var inspect = new Button { Text = "[Inspect Fittings]", SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(130, 32) };
@@ -573,6 +582,9 @@ public sealed partial class FleetMenu : PanelContainer
         bpHead.AddThemeConstantOverride("separation", 6);
         bpHead.AddChild(MakeLabel(shipName, Primary, 13));
         bpHead.AddChild(MakePill(RoleBadge(hull.Role), Cyan));
+        if (!isFlagship) AddVeteranBadge(bpHead, p.Escorts[_selectedShipIndex - 1]);
+        if (!isFlagship && p.Escorts[_selectedShipIndex - 1].VeteranRank > 0)
+            blueprint.AddChild(MakeLabel($"{p.Escorts[_selectedShipIndex - 1].Kills} kills · {p.Escorts[_selectedShipIndex - 1].BattlesSurvived} battles", Gold, 11));
         blueprint.AddChild(bpHead);
         blueprint.AddChild(MakeLabel(hull.DisplayName, Muted, 12));
         var renameRow = new HBoxContainer();

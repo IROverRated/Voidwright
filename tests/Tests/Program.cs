@@ -2742,6 +2742,51 @@ Test("Slice 16 SpawnPlayerEscorts and ApplyOutcomeToEconomy sync hull/CR and los
     Assert(w.Events.Any(e=>e.Kind=="player_escort_lost"),"loss event logged");
     EconomyChecks.Reconcile(w);
 });
+Test("Phase 33 Veteran ranks: BattleKills, promotion, and SpawnPlayerEscorts skills",()=>{
+    // Rank thresholds / labels
+    var probe=new PlayerEscortShip();
+    Assert(probe.VeteranRank==0 && probe.VeteranLabel=="REGULAR","default rank 0 REGULAR");
+    probe.Kills=2; Assert(probe.VeteranRank==1 && probe.VeteranLabel=="VETERAN","2 kills -> Veteran");
+    probe.Kills=6; Assert(probe.VeteranRank==2 && probe.VeteranLabel=="ACE","6 kills -> Ace");
+    probe.Kills=0; probe.BattlesSurvived=6; Assert(probe.VeteranRank==2,"6 battles -> Ace");
+    // Killer BattleKills via projectile kill
+    var bw=new CombatWorld{ ScenarioName="vet-kill", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var killer=CombatEngine.SpawnShip(bw,"Killer",0,"patrol_frigate",100,0,0,FleetOrder.Attack);
+    var victim=CombatEngine.SpawnShip(bw,"Victim",1,"interceptor",0,0,Math.PI,FleetOrder.Attack);
+    victim.ShieldsUp=false; victim.FrontShield=0; victim.RearShield=0; victim.Armor=0; victim.HullHp=1; victim.Hull=victim.Hull with { ShipSystem=ShipSystemKind.None };
+    var proj=new Projectile{ Id=bw.NextProjectileId++, Team=0, SourceShipId=killer.Id, Kind="ballistic", X=victim.X, Y=victim.Y, Vx=0, Vy=0, Damage=100, DamageType=DamageType.Energy, Radius=2.8, RemainingTicks=10, Archetype=WeaponArchetype.Autocannon };
+    bw.Projectiles.Add(proj);
+    for(int i=0;i<5 && victim.Alive;i++){ proj.X=victim.X; proj.Y=victim.Y; proj.RemainingTicks=10; CombatEngine.Step(bw); }
+    Assert(!victim.Alive,"projectile destroyed victim");
+    Assert(killer.BattleKills==1,$"killer BattleKills incremented, got {killer.BattleKills}");
+    // Spawn skills + outcome transfer / promotion 0->1->2
+    var w=Scenarios.MinimalCycle(42);
+    var p=PlayerActions.EnablePlayer(w,"Capt. Veteran",startingCredits:4000);
+    p.Escorts.Add(new PlayerEscortShip{ Id=1, Name="Vet-1", HullId="patrol_frigate", CombatReadiness=1.0, HullFraction=1.0 });
+    var battle=new CombatWorld{ ScenarioName="vet-outcome", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var flagship=CombatEngine.SpawnShip(battle,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.SpawnPlayerEscorts(battle,w,flagship);
+    var spawned=battle.Ships.First(s=>s.LinkedPlayerEscortId==1);
+    Assert(spawned.Skills.Gunnery==0 && spawned.Skills.Shields==0 && spawned.Skills.Helm==0,"regular escort skills 0");
+    spawned.BattleKills=2;
+    CombatEngine.ApplyOutcomeToEconomy(battle,w);
+    Assert(p.Escorts[0].Kills==2 && p.Escorts[0].BattlesSurvived==1 && p.Escorts[0].VeteranRank==1,"outcome transfers kills/battles, promotes to Veteran");
+    Assert(w.Events.Any(e=>e.Kind=="escort_promoted"),"escort_promoted event logged");
+    var battle2=new CombatWorld{ ScenarioName="vet-outcome2", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var flagship2=CombatEngine.SpawnShip(battle2,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.SpawnPlayerEscorts(battle2,w,flagship2);
+    var spawned2=battle2.Ships.First(s=>s.LinkedPlayerEscortId==1);
+    Assert(spawned2.Skills.Gunnery==1 && spawned2.Skills.Shields==1 && spawned2.Skills.Helm==1,"veteran escort skills 1");
+    spawned2.BattleKills=3;
+    CombatEngine.ApplyOutcomeToEconomy(battle2,w);
+    Assert(p.Escorts[0].Kills==5 && p.Escorts[0].BattlesSurvived==2 && p.Escorts[0].VeteranRank==2,"second outcome promotes to Ace");
+    var battle3=new CombatWorld{ ScenarioName="vet-outcome3", Mode=CombatMode.Arena, Seed=7, RngState=7 };
+    var flagship3=CombatEngine.SpawnShip(battle3,"Flagship",0,"patrol_frigate",0,0,0,FleetOrder.Attack,isPlayer:true);
+    CombatEngine.SpawnPlayerEscorts(battle3,w,flagship3);
+    var spawned3=battle3.Ships.First(s=>s.LinkedPlayerEscortId==1);
+    Assert(spawned3.Skills.Gunnery==2 && spawned3.Skills.Shields==2 && spawned3.Skills.Helm==2,"ace escort skills 2");
+    EconomyChecks.Reconcile(w);
+});
 Test("Phase 10 FitEscortWeapon transfers conservatively and SpawnPlayerEscorts applies fitted weapon",()=>{
     var w=Scenarios.MinimalCycle(42);
     var p=PlayerActions.EnablePlayer(w,"Capt. Refit",startingCredits:4000);

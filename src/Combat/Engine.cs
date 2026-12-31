@@ -93,6 +93,9 @@ public static class CombatEngine
             var parsed = Enum.TryParse<FleetOrder>(escort.DefaultOrder, ignoreCase: true, out var order) ? order : FleetOrder.Escort;
             var ship = SpawnShip(combat, escort.Name, 0, hull.Id, flagship.X - 90, flagship.Y + yOff, flagship.Angle,
                 parsed, escortTargetId: flagship.Id, linkedPlayerEscortId: escort.Id);
+            ship.Skills.Gunnery = escort.VeteranRank;
+            ship.Skills.Shields = escort.VeteranRank;
+            ship.Skills.Helm = escort.VeteranRank;
             ApplyFittedWeapons(ship, escort.FittedWeapons);
             ship.HullHp = Math.Max(1.0, hull.MaxHull * escort.HullFraction);
         }
@@ -399,6 +402,12 @@ public static class CombatEngine
                 }
                 else if (s.Alive)
                 {
+                    int rankBefore = escort.VeteranRank;
+                    escort.Kills += s.BattleKills;
+                    escort.BattlesSurvived++;
+                    if (escort.VeteranRank > rankBefore)
+                        economy.Events.Add(new SimEvent(economy.Tick, "escort_promoted",
+                            $"Escort {escort.Name} promoted to {escort.VeteranLabel} ({escort.Kills} kills, {escort.BattlesSurvived} battles survived)."));
                     escort.HullFraction = Math.Clamp(s.Hull.MaxHull > 0 ? s.HullHp / s.Hull.MaxHull : 1.0, 0.05, 1.0);
                     escort.CombatReadiness = Math.Max(0.0, escort.CombatReadiness - 0.12);
                 }
@@ -1016,7 +1025,7 @@ public static class CombatEngine
                 Kind = "asteroid_hit", DamageType = hp.DamageType, Radius = 10, RemainingTicks = 8, MaxTicks = 8
             });
         }
-        else if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY, hp.Archetype);
+        else if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY, hp.Archetype, s.Id);
         world.Beams.Add(new ActiveBeam
         {
             SourceShipId = s.Id, TurretIndex = turretIndex, Team = s.Team,
@@ -1136,7 +1145,7 @@ public static class CombatEngine
                         if (ship.IsSystemActive && ship.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
                         double dx = ship.X - pr.X, dy = ship.Y - pr.Y;
                         if (dx * dx + dy * dy <= pr.SplashRadius * pr.SplashRadius)
-                            ApplyDamageAt(world, ship, pr.Damage * 0.65, DamageType.Fragmentation, pr.X, pr.Y);
+                            ApplyDamageAt(world, ship, pr.Damage * 0.65, DamageType.Fragmentation, pr.X, pr.Y, WeaponArchetype.FlakCannon, pr.SourceShipId);
                     }
                     pr.Active = false;
                     world.Projectiles.RemoveAt(i);
@@ -1169,7 +1178,7 @@ public static class CombatEngine
                             if (other.IsSystemActive && other.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
                             double odx = other.X - pr.X, ody = other.Y - pr.Y;
                             if (odx * odx + ody * ody <= pr.SplashRadius * pr.SplashRadius)
-                                ApplyDamageAt(world, other, pr.Damage * 0.35, pr.DamageType, pr.X, pr.Y);
+                                ApplyDamageAt(world, other, pr.Damage * 0.35, pr.DamageType, pr.X, pr.Y, pr.Archetype, pr.SourceShipId);
                         }
                     }
                     pr.Active = false;
@@ -1197,9 +1206,9 @@ public static class CombatEngine
     };
 
     static void ApplyDamage(CombatWorld world, CombatShip ship, Projectile pr) =>
-        ApplyDamageAt(world, ship, pr.Damage, pr.DamageType, pr.X, pr.Y, pr.Archetype);
+        ApplyDamageAt(world, ship, pr.Damage, pr.DamageType, pr.X, pr.Y, pr.Archetype, pr.SourceShipId);
 
-    static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY, WeaponArchetype archetype = WeaponArchetype.Autocannon)
+    static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY, WeaponArchetype archetype = WeaponArchetype.Autocannon, int sourceShipId = -1)
     {
         world.TotalDamageDealt += dmg;
         double fx = Math.Cos(ship.Angle), fy = Math.Sin(ship.Angle);
@@ -1259,6 +1268,11 @@ public static class CombatEngine
             if (ship.HullHp <= 0)
             {
                 ship.Alive = false;
+                if (sourceShipId >= 0 && sourceShipId != ship.Id)
+                {
+                    var killer = world.Ships.FirstOrDefault(k => k.Id == sourceShipId);
+                    if (killer != null) killer.BattleKills++;
+                }
                 string cargoMsg = ship.CargoQty > 0 ? $" (lost {ship.CargoQty} {ship.CargoKind})" : "";
                 world.Events.Add(new CombatEvent(world.Tick, "ShipDestroyed", $"{ship.Name} destroyed{cargoMsg}."));
             }

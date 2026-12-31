@@ -41,6 +41,10 @@ public sealed class PlayerEscortShip
     public double CombatReadiness { get; set; } = 1.0;
     public double HullFraction { get; set; } = 1.0;
     public string DefaultOrder { get; set; } = "Escort";
+    public int Kills { get; set; }
+    public int BattlesSurvived { get; set; }
+    public int VeteranRank => Kills >= 5 || BattlesSurvived >= 6 ? 2 : (Kills >= 2 || BattlesSurvived >= 2 ? 1 : 0);
+    public string VeteranLabel => VeteranRank switch { 2 => "ACE", 1 => "VETERAN", _ => "REGULAR" };
     public Dictionary<int, string> FittedWeapons { get; } = new();
 }
 
