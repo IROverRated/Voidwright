@@ -12,7 +12,13 @@ public sealed record HardpointDef(
     double ProjectileSpeed,
     int CooldownTicks,
     double HeatCost,
-    DamageType DamageType = DamageType.Energy);
+    DamageType DamageType = DamageType.Energy,
+    WeaponArchetype Archetype = WeaponArchetype.Autocannon,
+    int BurstCount = 1,
+    int BurstIntervalTicks = 2,
+    double SpreadRad = 0.0,
+    double SplashRadius = 0.0,
+    int BeamDurationTicks = 0);
 
 public sealed record HullDef(
     string Id,
@@ -60,8 +66,8 @@ public static class HullCatalog
         ShieldUpkeep: 2.0,
         Hardpoints:
         [
-            new("Port Autocannon", 8, -5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5, DamageType.Kinetic),
-            new("Starboard Autocannon", 8, 5, 0, 0.35, "ballistic", 11, 320, 560, 8, 5, DamageType.Kinetic)
+            new("Port Autocannon", 8, -5, 0, 0.35, "ballistic", 7, 320, 560, 10, 5, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.05),
+            new("Starboard Autocannon", 8, 5, 0, 0.35, "ballistic", 7, 320, 560, 10, 5, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.05)
         ],
         ShipSystem: ShipSystemKind.PhaseCloak, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 12.0);
 
@@ -85,9 +91,9 @@ public static class HullCatalog
         ShieldUpkeep: 4.0,
         Hardpoints:
         [
-            new("Dorsal Rail Turret", 4, 0, 0, Math.PI, "energy", 22, 460, 680, 14, 11, DamageType.Kinetic),
-            new("Forward Pulse", 14, 0, 0, 0.45, "ballistic", 15, 370, 580, 10, 7, DamageType.Kinetic),
-            new("Point-Defense Laser", -6, 0, Math.PI, Math.PI, "pd", 12, 230, 900, 6, 3, DamageType.Fragmentation)
+            new("Dorsal Rail Turret", 4, 0, 0, Math.PI, "energy", 22, 460, 680, 14, 11, DamageType.Kinetic, WeaponArchetype.Railgun),
+            new("Forward Pulse", 14, 0, 0, 0.45, "ballistic", 9, 370, 580, 12, 7, DamageType.Kinetic, WeaponArchetype.PulseLaser, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.03),
+            new("Point-Defense Laser", -6, 0, Math.PI, Math.PI, "pd", 12, 230, 900, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
         ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 18.0);
 
@@ -111,8 +117,8 @@ public static class HullCatalog
         ShieldUpkeep: 3.0,
         Hardpoints:
         [
-            new("Defense PD Turret", -4, 0, Math.PI, Math.PI, "pd", 10, 210, 880, 8, 3, DamageType.Fragmentation),
-            new("Light Escort Gun", 10, 0, 0, 1.4, "ballistic", 9, 280, 500, 14, 5, DamageType.Kinetic)
+            new("Defense PD Turret", -4, 0, Math.PI, Math.PI, "pd", 10, 210, 880, 8, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4),
+            new("Light Escort Gun", 10, 0, 0, 1.4, "ballistic", 5, 280, 500, 14, 5, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 3, SpreadRad: 0.05)
         ],
         ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0);
 
@@ -136,9 +142,9 @@ public static class HullCatalog
         ShieldUpkeep: 4.5,
         Hardpoints:
         [
-            new("Plasma Lance", 14, 0, 0, 0.40, "energy", 26, 440, 640, 17, 14, DamageType.Energy),
-            new("Salvo Missile Pod", 2, 10, 0, 1.1, "missile", 36, 560, 290, 42, 12, DamageType.HighExplosive),
-            new("Flank Repeater", -2, -9, -0.5, 1.9, "ballistic", 12, 340, 540, 10, 6, DamageType.Kinetic)
+            new("Plasma Lance", 14, 0, 0, 0.40, "energy", 26, 440, 640, 17, 14, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 8),
+            new("Salvo Missile Pod", 2, 10, 0, 1.1, "missile", 22, 560, 290, 44, 12, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 2, BurstIntervalTicks: 4, SpreadRad: 0.16, SplashRadius: 24),
+            new("Flank Repeater", -2, -9, -0.5, 1.9, "ballistic", 6, 340, 540, 10, 6, DamageType.Kinetic, WeaponArchetype.Autocannon, BurstCount: 2, BurstIntervalTicks: 2, SpreadRad: 0.05)
         ],
         ShipSystem: ShipSystemKind.FlareLauncher, SystemDurationTicks: 60, SystemCooldownTicks: 180, SystemFluxCost: 10.0);
 
@@ -162,10 +168,10 @@ public static class HullCatalog
         ShieldUpkeep: 8.0,
         Hardpoints:
         [
-            new("Forward Railgun", 20, 0, 0, 0.35, "ballistic", 38, 520, 720, 18, 12, DamageType.Kinetic),
-            new("Heavy Missile Launcher", 4, 16, 0, 1.1, "missile", 52, 620, 300, 48, 14, DamageType.HighExplosive),
-            new("Arc Beam", 12, -10, 0, 0.5, "energy", 30, 460, 680, 16, 13, DamageType.Energy),
-            new("Point-Defense Turret", -10, 0, Math.PI, Math.PI, "pd", 14, 260, 920, 6, 3, DamageType.Fragmentation)
+            new("Forward Railgun", 20, 0, 0, 0.35, "ballistic", 38, 520, 720, 18, 12, DamageType.Kinetic, WeaponArchetype.Railgun),
+            new("Heavy Missile Launcher", 4, 16, 0, 1.1, "missile", 22, 620, 300, 50, 14, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 3, BurstIntervalTicks: 4, SpreadRad: 0.20, SplashRadius: 32),
+            new("Arc Beam", 12, -10, 0, 0.5, "energy", 30, 460, 680, 16, 13, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 10),
+            new("Point-Defense Turret", -10, 0, Math.PI, Math.PI, "pd", 14, 260, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
         ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0);
 
@@ -189,10 +195,10 @@ public static class HullCatalog
         ShieldUpkeep: 5.5,
         Hardpoints:
         [
-            new("Port Railgun", 14, -8, 0, 0.45, "ballistic", 34, 540, 720, 16, 12, DamageType.Kinetic),
-            new("Starboard Railgun", 14, 8, 0, 0.45, "ballistic", 34, 540, 720, 16, 12, DamageType.Kinetic),
-            new("HE Missile Launcher", 2, 12, 0, 1.1, "missile", 44, 600, 300, 44, 13, DamageType.HighExplosive),
-            new("Point-Defense Turret", -8, 0, Math.PI, Math.PI, "pd", 13, 250, 920, 6, 3, DamageType.Fragmentation)
+            new("Port Railgun", 14, -8, 0, 0.45, "ballistic", 34, 540, 720, 16, 12, DamageType.Kinetic, WeaponArchetype.Railgun),
+            new("Starboard Railgun", 14, 8, 0, 0.45, "ballistic", 34, 540, 720, 16, 12, DamageType.Kinetic, WeaponArchetype.Railgun),
+            new("HE Missile Launcher", 2, 12, 0, 1.1, "missile", 26, 600, 300, 46, 13, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 2, BurstIntervalTicks: 4, SpreadRad: 0.16, SplashRadius: 28),
+            new("Point-Defense Turret", -8, 0, Math.PI, Math.PI, "pd", 13, 250, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
         ShipSystem: ShipSystemKind.BurnDrive, SystemDurationTicks: 60, SystemCooldownTicks: 200, SystemFluxCost: 15.0);
 
@@ -216,10 +222,10 @@ public static class HullCatalog
         ShieldUpkeep: 9.0,
         Hardpoints:
         [
-            new("Port Energy Beam", 16, -12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy),
-            new("Starboard Energy Beam", 16, 12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy),
-            new("HE Missile Battery", 4, 18, 0, 1.1, "missile", 54, 640, 300, 48, 14, DamageType.HighExplosive),
-            new("Point-Defense Turret", -12, 0, Math.PI, Math.PI, "pd", 15, 260, 920, 6, 3, DamageType.Fragmentation)
+            new("Port Energy Beam", 16, -12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 10),
+            new("Starboard Energy Beam", 16, 12, 0, 0.5, "energy", 32, 520, 680, 16, 13, DamageType.Energy, WeaponArchetype.BeamLance, BeamDurationTicks: 10),
+            new("HE Missile Battery", 4, 18, 0, 1.1, "missile", 24, 640, 300, 50, 14, DamageType.HighExplosive, WeaponArchetype.MissileSalvo, BurstCount: 3, BurstIntervalTicks: 4, SpreadRad: 0.20, SplashRadius: 32),
+            new("Point-Defense Turret", -12, 0, Math.PI, Math.PI, "pd", 15, 260, 920, 6, 3, DamageType.Fragmentation, WeaponArchetype.PointDefense, BeamDurationTicks: 4)
         ],
         ShipSystem: ShipSystemKind.FortressShield, SystemDurationTicks: 75, SystemCooldownTicks: 210, SystemFluxCost: 20.0);
 

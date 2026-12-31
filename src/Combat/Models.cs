@@ -16,6 +16,18 @@ public enum DamageType
     Fragmentation
 }
 
+public enum WeaponArchetype
+{
+    Autocannon,
+    Railgun,
+    PulseLaser,
+    BeamLance,
+    PlasmaCannon,
+    MissileSalvo,
+    PointDefense,
+    FlakCannon
+}
+
 public enum FleetOrder
 {
     Attack,
@@ -50,6 +62,8 @@ public sealed class TurretState
     public HardpointDef Def { get; init; } = null!;
     public double AimAngle { get; set; }
     public int Cooldown { get; set; }
+    public int BurstRemaining { get; set; }
+    public int BurstTimer { get; set; }
 }
 
 public sealed class CombatShip
@@ -113,6 +127,40 @@ public sealed class Projectile
     public int RemainingTicks { get; set; }
     public int? TargetShipId { get; init; }
     public bool Active { get; set; } = true;
+    public WeaponArchetype Archetype { get; init; } = WeaponArchetype.Autocannon;
+    public double SplashRadius { get; init; }
+    public double BaseSpeed { get; init; }
+    public int AgeTicks { get; set; }
+}
+
+public sealed class ActiveBeam
+{
+    public int SourceShipId { get; init; }
+    public int TurretIndex { get; init; }
+    public int Team { get; init; }
+    public double StartX { get; set; }
+    public double StartY { get; set; }
+    public double EndX { get; set; }
+    public double EndY { get; set; }
+    public DamageType DamageType { get; init; }
+    public WeaponArchetype Archetype { get; init; }
+    public int RemainingTicks { get; set; }
+    public int MaxTicks { get; init; }
+    public double Width { get; init; } = 3.0;
+    public bool HitTarget { get; init; }
+}
+
+public sealed class CombatImpact
+{
+    public double X { get; init; }
+    public double Y { get; init; }
+    public double Angle { get; init; }
+    public string Kind { get; init; } = "hull";
+    public DamageType DamageType { get; init; }
+    public double Radius { get; init; } = 12.0;
+    public int RemainingTicks { get; set; }
+    public int MaxTicks { get; init; } = 10;
+    public int? TargetShipId { get; init; }
 }
 
 public sealed record ReinforcementWave(
@@ -164,6 +212,8 @@ public sealed class CombatWorld
     public int Tick { get; set; }
     public List<CombatShip> Ships { get; } = new();
     public List<Projectile> Projectiles { get; } = new();
+    public List<ActiveBeam> Beams { get; } = new();
+    public List<CombatImpact> Impacts { get; } = new();
     public List<ReinforcementWave> Reinforcements { get; } = new();
     public List<CombatEvent> Events { get; } = new();
     public int NextShipId { get; set; }

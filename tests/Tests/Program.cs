@@ -963,6 +963,57 @@ Test("Slice 28 Fragmentation PD intercepts incoming missile; ship without PD tak
     Assert(bare.HullHp<bareHull,$"Ship without PD should take missile damage, hull {bareHull}->{bare.HullHp}");
 });
 
+Test("Phase 2 BeamLance spawns ActiveBeam and deals deterministic damage",()=>{
+    var w=new CombatWorld{ ScenarioName="beam-lance", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"Lancer",0,"raider_corvette",0,0,0,FleetOrder.Hold);
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",200,0,Math.PI,FleetOrder.Hold);
+    double shieldBefore=target.FrontShield+target.RearShield;
+    bool sawBeam=false, sawHit=false;
+    for(int i=0;i<30;i++){ CombatEngine.Step(w); sawBeam|=w.Beams.Any(b=>b.Archetype==WeaponArchetype.BeamLance); sawHit|=w.Beams.Any(b=>b.HitTarget); }
+    Assert(sawBeam,"BeamLance should spawn an ActiveBeam");
+    Assert(sawHit,"BeamLance should hit the in-range target");
+    Assert(target.FrontShield+target.RearShield<shieldBefore || target.Armor<110 || target.HullHp<190,"BeamLance should deal damage");
+    Assert(w.TotalDamageDealt>0,"BeamLance damage counted");
+});
+
+Test("Phase 2 PointDefense intercept spawns PD beam and pd_intercept impact",()=>{
+    var w=new CombatWorld{ ScenarioName="pd-beam", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"PD",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=100, Y=0, Vx=-100, Vy=0, Damage=36, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30, Archetype=WeaponArchetype.MissileSalvo, BaseSpeed=300 });
+    CombatEngine.Step(w);
+    Assert(w.Beams.Any(b=>b.Archetype==WeaponArchetype.PointDefense && b.HitTarget),"PD intercept should spawn a PointDefense beam");
+    Assert(w.Impacts.Any(i=>i.Kind=="pd_intercept"),"PD intercept should record a pd_intercept impact");
+});
+
+Test("Phase 2 Burst weapons fire multiple shots per trigger cycle",()=>{
+    var w=new CombatWorld{ ScenarioName="burst", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    CombatEngine.SpawnShip(w,"Dart",0,"interceptor",0,0,0,FleetOrder.Hold);
+    CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",150,0,Math.PI,FleetOrder.Hold);
+    for(int i=0;i<15;i++) CombatEngine.Step(w);
+    Assert(w.ShotsFired>=4,$"Burst autocannons should fire >=4 shots in 15 ticks, got {w.ShotsFired}");
+    Assert(HullCatalog.Interceptor.Hardpoints.All(h=>h.BurstCount==2 && h.Archetype==WeaponArchetype.Autocannon),"Interceptor hardpoints are 2-round autocannon bursts");
+});
+
+Test("Phase 2 Missile splash damages nearby opposing ships within SplashRadius",()=>{
+    var w=new CombatWorld{ ScenarioName="splash", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var primary=CombatEngine.SpawnShip(w,"Primary",0,"interceptor",100,0,0,FleetOrder.Hold);
+    var bystander=CombatEngine.SpawnShip(w,"Bystander",0,"interceptor",125,0,0,FleetOrder.Hold);
+    primary.ShieldsUp=false; primary.HardFlux=100; bystander.ShieldsUp=false; bystander.HardFlux=100;
+    double byHull=bystander.HullHp, byArmor=bystander.Armor;
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="missile", X=110, Y=0, Vx=-100, Vy=0, Damage=40, DamageType=DamageType.HighExplosive, Radius=4.5, RemainingTicks=30, Archetype=WeaponArchetype.MissileSalvo, SplashRadius=32, BaseSpeed=300 });
+    CombatEngine.Step(w);
+    Assert(w.Impacts.Any(i=>i.Kind=="missile_blast"),"Missile hit should record a missile_blast impact");
+    Assert(bystander.HullHp<byHull || bystander.Armor<byArmor,"Bystander within splash radius should take damage");
+});
+
+Test("Phase 2 CombatImpact recorded on shield hits",()=>{
+    var w=new CombatWorld{ ScenarioName="impact", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var target=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=10, Y=0, Vx=-100, Vy=0, Damage=11, DamageType=DamageType.Kinetic, Radius=2.8, RemainingTicks=30 });
+    CombatEngine.Step(w);
+    Assert(w.Impacts.Any(i=>i.Kind=="shield" && i.TargetShipId==target.Id),"Shield hit should record a shield CombatImpact");
+});
+
 Test("Slice 15 hull systems assigned by class with duration/cooldown/flux cost",()=>{
     Assert(HullCatalog.KestrelFreighter.ShipSystem==ShipSystemKind.BurnDrive,"Freighter BurnDrive");
     Assert(HullCatalog.PatrolFrigate.ShipSystem==ShipSystemKind.FortressShield,"Patrol FortressShield");

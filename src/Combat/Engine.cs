@@ -190,6 +190,25 @@ public static class CombatEngine
 
         // 3. Advance projectiles & resolve collisions
         StepProjectiles(world);
+
+        // 4. Age transient beams / impacts (bounded pools)
+        for (int i = world.Beams.Count - 1; i >= 0; i--)
+        {
+            world.Beams[i].RemainingTicks--;
+            if (world.Beams[i].RemainingTicks <= 0) world.Beams.RemoveAt(i);
+        }
+        for (int i = world.Impacts.Count - 1; i >= 0; i--)
+        {
+            world.Impacts[i].RemainingTicks--;
+            if (world.Impacts[i].RemainingTicks <= 0) world.Impacts.RemoveAt(i);
+        }
+        while (world.Impacts.Count > 64) world.Impacts.RemoveAt(0);
+    }
+
+    static void AddImpact(CombatWorld world, CombatImpact impact)
+    {
+        world.Impacts.Add(impact);
+        while (world.Impacts.Count > 64) world.Impacts.RemoveAt(0);
     }
 
     public static CombatOutcome Run(CombatWorld world, int maxTicks)
@@ -677,11 +696,15 @@ public static class CombatEngine
 
     static void FireTurrets(CombatWorld world, CombatShip s, CombatShip? enemy, bool? manualPrimaryFire)
     {
-        if (s.Venting || s.IsOverloaded) return;
-        if (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak) return;
-        double cos = Math.Cos(s.Angle), sin = Math.Sin(s.Angle);
-        foreach (var turret in s.Turrets)
+        if (s.Venting || s.IsOverloaded || (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak))
         {
+            foreach (var t in s.Turrets) { t.BurstRemaining = 0; t.BurstTimer = 0; }
+            return;
+        }
+        double cos = Math.Cos(s.Angle), sin = Math.Sin(s.Angle);
+        for (int ti = 0; ti < s.Turrets.Length; ti++)
+        {
+            var turret = s.Turrets[ti];
             if (turret.Cooldown > 0) turret.Cooldown--;
             var hp = turret.Def;
             double wx = s.X + hp.LocalX * cos - hp.LocalY * sin;
@@ -701,6 +724,18 @@ public static class CombatEngine
                     {
                         turret.Cooldown = Math.Max(2, hp.CooldownTicks - Math.Clamp(s.Skills.Gunnery, 0, 3));
                         s.SoftFlux += hp.Damage * 0.55 * (1.0 - 0.08 * Math.Clamp(s.Skills.Gunnery, 0, 3));
+                        world.Beams.Add(new ActiveBeam
+                        {
+                            SourceShipId = s.Id, TurretIndex = ti, Team = s.Team,
+                            StartX = wx, StartY = wy, EndX = missile.X, EndY = missile.Y,
+                            DamageType = hp.DamageType, Archetype = WeaponArchetype.PointDefense,
+                            RemainingTicks = 4, MaxTicks = 4, Width = 1.8, HitTarget = true
+                        });
+                        AddImpact(world, new CombatImpact
+                        {
+                            X = missile.X, Y = missile.Y, Angle = Math.Atan2(missile.Y - wy, missile.X - wx),
+                            Kind = "pd_intercept", DamageType = hp.DamageType, Radius = 14, RemainingTicks = 8, MaxTicks = 8
+                        });
                         missile.Active = false;
                         world.MissilesIntercepted++;
                         world.ShotsFired++;
@@ -709,6 +744,27 @@ public static class CombatEngine
                     // fall through to ship targeting while one threatens.
                     continue;
                 }
+            }
+
+            // Burst continuation: fire remaining rounds on BurstTimer without
+            // resetting the main cooldown.
+            if (turret.BurstRemaining > 0)
+            {
+                turret.BurstTimer--;
+                if (turret.BurstTimer <= 0 && enemy != null && !s.IsOverloaded)
+                {
+                    double ba = LeadAngle(wx, wy, enemy.X, enemy.Y, enemy.Vx, enemy.Vy, hp.ProjectileSpeed);
+                    double bc = ClampToTraverse(s.Angle + hp.NeutralAngle, ba, hp.TraverseLimitRad);
+                    turret.AimAngle = bc;
+                    if (Dist(wx, wy, enemy.X, enemy.Y) <= hp.Range)
+                    {
+                        FireProjectile(world, s, hp, wx, wy, bc, enemy);
+                        turret.BurstRemaining--;
+                        if (turret.BurstRemaining > 0) turret.BurstTimer = hp.BurstIntervalTicks;
+                    }
+                    else turret.BurstRemaining = 0;
+                }
+                continue;
             }
 
             if (enemy == null && manualPrimaryFire != true) continue;
@@ -733,25 +789,79 @@ public static class CombatEngine
             turret.Cooldown = Math.Max(2, hp.CooldownTicks - Math.Clamp(s.Skills.Gunnery, 0, 3));
             s.SoftFlux += hp.Damage * 0.55 * (1.0 - 0.08 * Math.Clamp(s.Skills.Gunnery, 0, 3));
 
-            int lifeTicks = Math.Max(8, (int)Math.Ceiling((hp.Range / hp.ProjectileSpeed) / CombatWorld.Dt));
-            world.Projectiles.Add(new Projectile
+            if (hp.BeamDurationTicks > 0 && hp.WeaponKind != "pd")
             {
-                Id = world.NextProjectileId++,
-                Team = s.Team,
-                SourceShipId = s.Id,
-                Kind = hp.WeaponKind,
-                X = wx,
-                Y = wy,
-                Vx = Math.Cos(clamped) * hp.ProjectileSpeed + s.Vx * 0.25,
-                Vy = Math.Sin(clamped) * hp.ProjectileSpeed + s.Vy * 0.25,
-                Damage = hp.Damage,
-                DamageType = hp.DamageType,
-                Radius = hp.WeaponKind == "missile" ? 4.5 : 2.8,
-                RemainingTicks = lifeTicks,
-                TargetShipId = hp.WeaponKind == "missile" ? enemy?.Id : null
-            });
-            world.ShotsFired++;
+                FireBeam(world, s, hp, wx, wy, clamped, ti);
+                continue;
+            }
+
+            FireProjectile(world, s, hp, wx, wy, clamped, enemy);
+            if (hp.BurstCount > 1)
+            {
+                turret.BurstRemaining = hp.BurstCount - 1;
+                turret.BurstTimer = hp.BurstIntervalTicks;
+            }
         }
+    }
+
+    static void FireProjectile(CombatWorld world, CombatShip s, HardpointDef hp, double wx, double wy, double clamped, CombatShip? enemy)
+    {
+        double angle = clamped + (world.NextRand() - 0.5) * hp.SpreadRad;
+        bool isMissile = hp.WeaponKind == "missile";
+        double speed = isMissile ? 0.45 * hp.ProjectileSpeed : hp.ProjectileSpeed;
+        int lifeTicks = Math.Max(8, (int)Math.Ceiling((hp.Range / hp.ProjectileSpeed) / CombatWorld.Dt));
+        world.Projectiles.Add(new Projectile
+        {
+            Id = world.NextProjectileId++,
+            Team = s.Team,
+            SourceShipId = s.Id,
+            Kind = hp.WeaponKind,
+            X = wx,
+            Y = wy,
+            Vx = Math.Cos(angle) * speed + s.Vx * 0.25,
+            Vy = Math.Sin(angle) * speed + s.Vy * 0.25,
+            Damage = hp.Damage,
+            DamageType = hp.DamageType,
+            Radius = isMissile ? 4.5 : 2.8,
+            RemainingTicks = lifeTicks,
+            TargetShipId = isMissile ? enemy?.Id : null,
+            Archetype = hp.Archetype,
+            SplashRadius = hp.SplashRadius,
+            BaseSpeed = hp.ProjectileSpeed
+        });
+        world.ShotsFired++;
+    }
+
+    static void FireBeam(CombatWorld world, CombatShip s, HardpointDef hp, double wx, double wy, double clamped, int turretIndex)
+    {
+        double dx = Math.Cos(clamped), dy = Math.Sin(clamped);
+        CombatShip? best = null;
+        double bestT = hp.Range;
+        double hitX = wx + dx * hp.Range, hitY = wy + dy * hp.Range;
+        foreach (var other in world.Ships)
+        {
+            if (!other.Alive || other.Retreated || other.Team == s.Team) continue;
+            if (other.IsSystemActive && other.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
+            double ocx = other.X - wx, ocy = other.Y - wy;
+            double tca = ocx * dx + ocy * dy;
+            if (tca < 0) continue;
+            double d2 = ocx * ocx + ocy * ocy - tca * tca;
+            double r = other.Hull.Radius;
+            if (d2 > r * r) continue;
+            double t = tca - Math.Sqrt(Math.Max(0, r * r - d2));
+            if (t < 0 || t > bestT) continue;
+            bestT = t; best = other;
+            hitX = wx + dx * t; hitY = wy + dy * t;
+        }
+        if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY);
+        world.Beams.Add(new ActiveBeam
+        {
+            SourceShipId = s.Id, TurretIndex = turretIndex, Team = s.Team,
+            StartX = wx, StartY = wy, EndX = hitX, EndY = hitY,
+            DamageType = hp.DamageType, Archetype = hp.Archetype,
+            RemainingTicks = hp.BeamDurationTicks, MaxTicks = hp.BeamDurationTicks,
+            Width = 3.2, HitTarget = best != null
+        });
     }
 
     static void StepProjectiles(CombatWorld world)
@@ -763,18 +873,32 @@ public static class CombatEngine
             pr.RemainingTicks--;
             if (pr.RemainingTicks <= 0) { world.Projectiles.RemoveAt(i); continue; }
 
-            // Gentle homing guidance for missiles
-            if (pr.Kind == "missile" && pr.TargetShipId is int tid)
+            // Gentle homing guidance for missiles, accelerating from
+            // 0.45x to 1.15x BaseSpeed over the first 14 ticks.
+            if (pr.Kind == "missile")
             {
-                var tgt = world.Ships.FirstOrDefault(s => s.Id == tid && s.Alive && !s.Retreated);
-                if (tgt != null)
+                pr.AgeTicks++;
+                if (pr.TargetShipId is int tid)
                 {
-                    double desired = Math.Atan2(tgt.Y - pr.Y, tgt.X - pr.X);
+                    var tgt = world.Ships.FirstOrDefault(s => s.Id == tid && s.Alive && !s.Retreated);
+                    if (tgt != null)
+                    {
+                        double desired = Math.Atan2(tgt.Y - pr.Y, tgt.X - pr.X);
+                        double cur = Math.Atan2(pr.Vy, pr.Vx);
+                        double nextAng = cur + Math.Clamp(WrapAngle(desired - cur), -0.10, 0.10);
+                        double spd = pr.BaseSpeed > 0
+                            ? pr.BaseSpeed * (0.45 + 0.70 * Math.Min(pr.AgeTicks, 14) / 14.0)
+                            : Math.Sqrt(pr.Vx * pr.Vx + pr.Vy * pr.Vy);
+                        pr.Vx = Math.Cos(nextAng) * spd;
+                        pr.Vy = Math.Sin(nextAng) * spd;
+                    }
+                }
+                else if (pr.BaseSpeed > 0)
+                {
+                    double spd = pr.BaseSpeed * (0.45 + 0.70 * Math.Min(pr.AgeTicks, 14) / 14.0);
                     double cur = Math.Atan2(pr.Vy, pr.Vx);
-                    double spd = Math.Sqrt(pr.Vx * pr.Vx + pr.Vy * pr.Vy);
-                    double nextAng = cur + Math.Clamp(WrapAngle(desired - cur), -0.10, 0.10);
-                    pr.Vx = Math.Cos(nextAng) * spd;
-                    pr.Vy = Math.Sin(nextAng) * spd;
+                    pr.Vx = Math.Cos(cur) * spd;
+                    pr.Vy = Math.Sin(cur) * spd;
                 }
             }
 
@@ -792,6 +916,23 @@ public static class CombatEngine
                 if (dx * dx + dy * dy <= hitR * hitR)
                 {
                     ApplyDamage(world, ship, pr);
+                    if (pr.SplashRadius > 0)
+                    {
+                        AddImpact(world, new CombatImpact
+                        {
+                            X = pr.X, Y = pr.Y, Angle = Math.Atan2(pr.Y - ship.Y, pr.X - ship.X),
+                            Kind = "missile_blast", DamageType = pr.DamageType, Radius = pr.SplashRadius,
+                            RemainingTicks = 12, MaxTicks = 12, TargetShipId = ship.Id
+                        });
+                        foreach (var other in world.Ships)
+                        {
+                            if (other.Id == ship.Id || !other.Alive || other.Retreated || other.Team == pr.Team) continue;
+                            if (other.IsSystemActive && other.Hull.ShipSystem == ShipSystemKind.PhaseCloak) continue;
+                            double odx = other.X - pr.X, ody = other.Y - pr.Y;
+                            if (odx * odx + ody * ody <= pr.SplashRadius * pr.SplashRadius)
+                                ApplyDamageAt(world, other, pr.Damage * 0.35, pr.DamageType, pr.X, pr.Y);
+                        }
+                    }
                     pr.Active = false;
                     world.Projectiles.RemoveAt(i);
                     break;
@@ -816,23 +957,25 @@ public static class CombatEngine
         _ => 1.0 // Energy
     };
 
-    static void ApplyDamage(CombatWorld world, CombatShip ship, Projectile pr)
-    {
-        double dmg = pr.Damage;
-        world.TotalDamageDealt += dmg;
+    static void ApplyDamage(CombatWorld world, CombatShip ship, Projectile pr) =>
+        ApplyDamageAt(world, ship, pr.Damage, pr.DamageType, pr.X, pr.Y);
 
-        // Directional shield arc: check if impact hits front hemisphere or rear hemisphere
+    static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY)
+    {
+        world.TotalDamageDealt += dmg;
         double fx = Math.Cos(ship.Angle), fy = Math.Sin(ship.Angle);
-        double ix = pr.X - ship.X, iy = pr.Y - ship.Y;
+        double ix = hitX - ship.X, iy = hitY - ship.Y;
         bool hitsFront = (ix * fx + iy * fy) >= 0;
+        bool shieldAbsorbed = false, armorAbsorbed = false;
 
         if (ship.ShieldsUp && !ship.Venting && !ship.IsOverloaded)
         {
-            double shieldDmg = dmg * ShieldMultiplier(pr.DamageType);
+            double shieldDmg = dmg * ShieldMultiplier(damageType);
             double fluxMult = ship.IsSystemActive && ship.Hull.ShipSystem == ShipSystemKind.FortressShield ? 0.5 : 1.0;
             if (hitsFront)
             {
                 double absorbed = Math.Min(ship.FrontShield, shieldDmg);
+                if (absorbed > 0) shieldAbsorbed = true;
                 ship.FrontShield -= absorbed;
                 ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3)) * (HasHullMod(ship, "hardened_shields") ? 0.85 : 1.0);
                 dmg = Math.Max(0, shieldDmg - absorbed);
@@ -840,6 +983,7 @@ public static class CombatEngine
             else
             {
                 double absorbed = Math.Min(ship.RearShield, shieldDmg);
+                if (absorbed > 0) shieldAbsorbed = true;
                 ship.RearShield -= absorbed;
                 ship.HardFlux += absorbed * ship.Hull.ShieldEfficiency * fluxMult * (1.0 - 0.08 * Math.Clamp(ship.Skills.Shields, 0, 3)) * (HasHullMod(ship, "hardened_shields") ? 0.85 : 1.0);
                 dmg = Math.Max(0, shieldDmg - absorbed);
@@ -848,11 +992,12 @@ public static class CombatEngine
 
         if (dmg > 0 && ship.Armor > 0)
         {
-            double typedDamage = dmg * ArmorMultiplier(pr.DamageType);
+            double typedDamage = dmg * ArmorMultiplier(damageType);
             double effective = typedDamage * (typedDamage / (typedDamage + Math.Max(1.0, ship.Armor * 0.15)));
             double armorLoss = Math.Min(ship.Armor, effective);
+            if (armorLoss > 0) armorAbsorbed = true;
             ship.Armor = Math.Max(0, ship.Armor - armorLoss);
-            dmg = effective - armorLoss; // overflow past depleted armor hits hull
+            dmg = effective - armorLoss;
         }
 
         if (dmg > 0)
@@ -865,6 +1010,14 @@ public static class CombatEngine
                 world.Events.Add(new CombatEvent(world.Tick, "ShipDestroyed", $"{ship.Name} destroyed{cargoMsg}."));
             }
         }
+
+        AddImpact(world, new CombatImpact
+        {
+            X = hitX, Y = hitY, Angle = Math.Atan2(iy, ix),
+            Kind = shieldAbsorbed ? "shield" : armorAbsorbed ? "armor" : "hull",
+            DamageType = damageType, Radius = 12, RemainingTicks = 10, MaxTicks = 10,
+            TargetShipId = ship.Id
+        });
     }
 
     /// <summary>Weapon-role-aware AI target selection. Intercept picks the
