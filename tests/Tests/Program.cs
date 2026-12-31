@@ -1139,6 +1139,26 @@ Test("Phase 29 projectile blocked by asteroid does not damage ship behind cover"
     Assert(target.FrontShield+target.RearShield==shieldBefore && target.HullHp==target.Hull.MaxHull,"Ship behind asteroid cover should take no damage");
 });
 
+Test("Phase 70 asteroid HP shatters and projectiles pass through cleared space",()=>{
+    var w=new CombatWorld{ ScenarioName="asteroid-shatter", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",200,0,Math.PI,FleetOrder.Hold);
+    target.Turrets=[];
+    var obs=new CombatObstacle{ Id=0, X=100, Y=0, Radius=30, Seed=7, MaxHp=100, Hp=100 };
+    w.Obstacles.Add(obs);
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=0, SourceShipId=99, Kind="ballistic", X=50, Y=0, Vx=600, Vy=0, Damage=40, DamageType=DamageType.Kinetic, Radius=2.8, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    for(int i=0;i<5;i++) CombatEngine.Step(w);
+    Assert(obs.Hp==60 && !obs.Destroyed,$"Projectile should reduce asteroid Hp to 60, got {obs.Hp}");
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=0, SourceShipId=99, Kind="ballistic", X=50, Y=0, Vx=600, Vy=0, Damage=70, DamageType=DamageType.Kinetic, Radius=2.8, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    for(int i=0;i<5;i++) CombatEngine.Step(w);
+    Assert(obs.Destroyed && obs.Hp<=0,"Asteroid should shatter when Hp <= 0");
+    Assert(w.Impacts.Any(i=>i.Kind=="asteroid_shatter" && i.Radius==obs.Radius*1.4 && i.RemainingTicks<=14 && i.MaxTicks==14),"Shatter should record asteroid_shatter impact");
+    Assert(w.Events.Any(e=>e.Kind=="asteroid_shattered"),"Shatter should log asteroid_shattered event");
+    double hullBefore=target.HullHp;
+    w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=0, SourceShipId=99, Kind="ballistic", X=50, Y=0, Vx=600, Vy=0, Damage=40, DamageType=DamageType.Kinetic, Radius=2.8, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    for(int i=0;i<10;i++) CombatEngine.Step(w);
+    Assert(target.HullHp<hullBefore || target.FrontShield+target.RearShield<target.Hull.MaxShield,"Projectile should pass through shattered asteroid and hit target");
+});
+
 Test("Phase 29 BeamLance blocked by asteroid terminates at surface with 0 damage behind cover",()=>{
     var w=new CombatWorld{ ScenarioName="asteroid-beam", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     CombatEngine.SpawnShip(w,"Lancer",0,"raider_corvette",0,0,0,FleetOrder.Hold);

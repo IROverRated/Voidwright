@@ -538,6 +538,7 @@ public partial class Atlas
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
         foreach (var obs in w.Obstacles)
         {
+            if (obs.Destroyed) continue;
             Vector2 p = center + new Vector2((float)obs.X, (float)obs.Y) * scale;
             if (p.DistanceTo(center) > 76f) p = center + (p - center).Normalized() * 76f;
             DrawCircle(p, Math.Max(2f, (float)obs.Radius * scale), new Color(0.45f, 0.52f, 0.62f, 0.45f));

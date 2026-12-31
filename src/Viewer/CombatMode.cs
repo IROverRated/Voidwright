@@ -1101,6 +1101,7 @@ public partial class Atlas
 
     void DrawAsteroid(CombatObstacle obs)
     {
+        if (obs.Destroyed) return;
         var center = CombatToScreen(obs.X, obs.Y);
         float r = (float)obs.Radius * combatZoom;
         if (r < 1f) return;
@@ -1129,6 +1130,28 @@ public partial class Atlas
             double a = NextRand() * Math.Tau;
             float d = r * (0.25f + 0.3f * NextRand());
             DrawCircle(center + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * d, r * (0.12f + 0.08f * NextRand()), new Color(0.07f, 0.09f, 0.12f, 0.85f));
+        }
+        // Phase 70: deterministic fracture cracks below 70% HP, more below 35%.
+        if (obs.MaxHp > 0 && obs.Hp < obs.MaxHp * 0.70)
+        {
+            bool critical = obs.Hp < obs.MaxHp * 0.35;
+            int crackCount = critical ? 6 : 3;
+            uint crackState = unchecked((uint)(obs.Seed * 40503) ^ 0x51ED270Bu);
+            float CrackRand() { crackState = crackState * 1664525u + 1013904223u; return (crackState >> 8) / 16777216f; }
+            for (int k = 0; k < crackCount; k++)
+            {
+                double a = CrackRand() * Math.Tau;
+                double bend = (CrackRand() - 0.5f) * 0.7;
+                var dir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                var perp = new Vector2(-dir.Y, dir.X);
+                var start = center + dir * r * 0.12f;
+                var mid = center + dir * r * 0.55f + perp * (float)bend * r * 0.25f;
+                var end = center + dir * r * (0.85f + 0.15f * CrackRand());
+                DrawLine(start, mid, new Color(0.02f, 0.02f, 0.03f, 0.95f), 2f, true);
+                DrawLine(mid, end, new Color(0.02f, 0.02f, 0.03f, 0.95f), 2f, true);
+                DrawLine(start, mid, new Color(1f, 0.62f, 0.15f, critical ? 0.85f : 0.55f), 1f, true);
+                DrawLine(mid, end, new Color(1f, 0.62f, 0.15f, critical ? 0.85f : 0.55f), 1f, true);
+            }
         }
     }
 
@@ -1229,6 +1252,37 @@ public partial class Atlas
                         DrawLine(p, p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * rr * 1.4f, new Color(0.72f, 0.62f, 0.45f, 0.9f * fade), 1.6f, true);
                     }
                     DrawCircle(p, 2.6f, new Color(0.85f, 0.78f, 0.62f, 0.95f * fade));
+                    break;
+                }
+                case "asteroid_shatter":
+                {
+                    if (fxSeenImpactFx.Add($"asteroid_shatter|{imp.X}|{imp.Y}|{imp.Radius}"))
+                    {
+                        for (int k = 0; k < 6; k++)
+                        {
+                            if (fxDebris.Count >= MaxDebris) fxDebris.RemoveAt(0);
+                            double a = FxRand() * Math.Tau;
+                            double speed = 30.0 + FxRand() * 90.0;
+                            fxDebris.Add(new DebrisFx
+                            {
+                                X = imp.X, Y = imp.Y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
+                                Angle = FxRand() * Math.Tau, Spin = (FxRand() - 0.5) * 6.0,
+                                Age = 0, Life = 2.5 + FxRand() * 2.0, Size = 3.5 + FxRand() * 5.0
+                            });
+                        }
+                    }
+                    float progress = 1f - fade;
+                    float rr = Math.Max(4f, (float)imp.Radius * combatZoom * (0.35f + 0.85f * progress));
+                    DrawCircle(p, rr * 0.7f, new Color(0.45f, 0.40f, 0.33f, 0.30f * fade));
+                    DrawArc(p, rr, 0, MathF.Tau, 32, new Color(0.72f, 0.62f, 0.45f, 0.9f * fade), 2.6f, true);
+                    DrawArc(p, rr * 0.6f, 0, MathF.Tau, 24, new Color(0.85f, 0.78f, 0.62f, 0.8f * fade), 1.6f, true);
+                    for (int k = 0; k < 8; k++)
+                    {
+                        double a = imp.Angle + k * Math.Tau / 8.0 + 0.15;
+                        var dir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        DrawLine(p + dir * rr * 0.3f, p + dir * rr * 1.35f, new Color(0.72f, 0.62f, 0.45f, 0.9f * fade), 1.6f, true);
+                    }
+                    DrawCircle(p, 3f, new Color(0.85f, 0.78f, 0.62f, 0.95f * fade));
                     break;
                 }
                 case "emp_discharge":

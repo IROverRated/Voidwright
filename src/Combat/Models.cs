@@ -234,6 +234,9 @@ public sealed class CombatObstacle
     public double Radius { get; init; }
     public int Seed { get; init; }
     public string Kind { get; init; } = "asteroid";
+    public double MaxHp { get; init; } = 220.0;
+    public double Hp { get; set; } = 220.0;
+    public bool Destroyed => Hp <= 0;
 }
 
 public sealed class CombatWorld

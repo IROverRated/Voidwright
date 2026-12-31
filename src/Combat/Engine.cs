@@ -298,6 +298,7 @@ public static class CombatEngine
             // the obstacle and damp/reflect the inward velocity component.
             foreach (var obs in world.Obstacles)
             {
+                if (obs.Destroyed) continue;
                 double dx = s.X - obs.X, dy = s.Y - obs.Y;
                 double minDist = obs.Radius + s.Hull.Radius;
                 double d2 = dx * dx + dy * dy;
@@ -378,6 +379,20 @@ public static class CombatEngine
     {
         world.Impacts.Add(impact);
         while (world.Impacts.Count > 64) world.Impacts.RemoveAt(0);
+    }
+
+    static void DamageObstacle(CombatWorld world, CombatObstacle obs, double damage, DamageType damageType, double hitX, double hitY)
+    {
+        if (obs.Destroyed) return;
+        obs.Hp -= damage;
+        if (obs.Hp > 0) return;
+        AddImpact(world, new CombatImpact
+        {
+            X = obs.X, Y = obs.Y, Angle = Math.Atan2(hitY - obs.Y, hitX - obs.X),
+            Kind = "asteroid_shatter", DamageType = damageType, Radius = obs.Radius * 1.4,
+            RemainingTicks = 14, MaxTicks = 14
+        });
+        world.Events.Add(new CombatEvent(world.Tick, "asteroid_shattered", $"Asteroid {obs.Id} shattered."));
     }
 
     public static CombatOutcome Run(CombatWorld world, int maxTicks)
@@ -1141,8 +1156,10 @@ public static class CombatEngine
         double hitX = wx + dx * maxRange, hitY = wy + dy * maxRange;
         // Nearest asteroid along the ray blocks the beam before any ship.
         double obsBestT = double.PositiveInfinity;
+        CombatObstacle? hitObs = null;
         foreach (var obs in world.Obstacles)
         {
+            if (obs.Destroyed) continue;
             double ocx = obs.X - wx, ocy = obs.Y - wy;
             double tca = ocx * dx + ocy * dy;
             if (tca < 0) continue;
@@ -1150,7 +1167,7 @@ public static class CombatEngine
             if (d2 > obs.Radius * obs.Radius) continue;
             double t = tca - Math.Sqrt(Math.Max(0, obs.Radius * obs.Radius - d2));
             if (t < 0 || t >= obsBestT) continue;
-            obsBestT = t;
+            obsBestT = t; hitObs = obs;
         }
         bool obsBlocked = obsBestT <= maxRange;
         foreach (var other in world.Ships)
@@ -1176,6 +1193,7 @@ public static class CombatEngine
                 X = hitX, Y = hitY, Angle = clamped,
                 Kind = "asteroid_hit", DamageType = hp.DamageType, Radius = 10, RemainingTicks = 8, MaxTicks = 8
             });
+            if (hitObs != null) DamageObstacle(world, hitObs, hp.Damage, hp.DamageType, hitX, hitY);
         }
         else if (best != null) ApplyDamageAt(world, best, hp.Damage, hp.DamageType, hitX, hitY, hp.Archetype, s.Id);
         world.Beams.Add(new ActiveBeam
@@ -1233,6 +1251,7 @@ public static class CombatEngine
             bool asteroidHit = false;
             foreach (var obs in world.Obstacles)
             {
+                if (obs.Destroyed) continue;
                 double dx = pr.X - obs.X, dy = pr.Y - obs.Y;
                 double hitR = obs.Radius + pr.Radius;
                 if (dx * dx + dy * dy <= hitR * hitR)
@@ -1242,6 +1261,7 @@ public static class CombatEngine
                         X = pr.X, Y = pr.Y, Angle = Math.Atan2(pr.Vy, pr.Vx),
                         Kind = "asteroid_hit", DamageType = pr.DamageType, Radius = 10, RemainingTicks = 8, MaxTicks = 8
                     });
+                    DamageObstacle(world, obs, pr.Damage, pr.DamageType, pr.X, pr.Y);
                     pr.Active = false;
                     asteroidHit = true;
                     break;
@@ -1571,6 +1591,7 @@ public static class CombatEngine
         double hx = Math.Cos(targetAngle), hy = Math.Sin(targetAngle);
         foreach (var obs in world.Obstacles)
         {
+            if (obs.Destroyed) continue;
             double ox = obs.X - s.X, oy = obs.Y - s.Y;
             double dist = Math.Sqrt(ox * ox + oy * oy);
             if (dist < 1e-9 || dist > obs.Radius + s.Hull.Radius + 55.0) continue;

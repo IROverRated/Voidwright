@@ -34,12 +34,14 @@ public static class CombatScenarios
                     if (dx * dx + dy * dy < 120.0 * 120.0) { ok = false; break; }
                 }
                 if (!ok) continue;
+                double hp = Math.Round(radius * 5.0);
                 world.Obstacles.Add(new CombatObstacle
                 {
                     Id = world.Obstacles.Count,
                     X = x, Y = y, Radius = radius,
                     Seed = unchecked((int)(world.NextRand() * int.MaxValue)),
-                    Kind = "asteroid"
+                    Kind = "asteroid",
+                    MaxHp = hp, Hp = hp
                 });
                 placed = true;
             }
