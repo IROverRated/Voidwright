@@ -374,6 +374,7 @@ public partial class Atlas : Node2D
         // Bottom-center Command Bar + tabbed overlays.
         intelMenu = new IntelMenu();
         intelMenu.OnFocusSystem = FocusSystemOnMap;
+        intelMenu.OnAutopilotSystem = EngageAutopilotToSystem;
         intelMenu.Layout(Size);
         AddChild(intelMenu);
         fleetMenu = new FleetMenu();
@@ -439,7 +440,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "system" or "pause")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -513,6 +514,11 @@ public partial class Atlas : Node2D
                     case "dock_modules": ToggleDockMenu(); dockMenu?.SelectTab(4); RefreshUi(); break;
                     case "dock_faction": ToggleDockMenu(); dockMenu?.SelectTab(5); RefreshUi(); break;
                     case "dock_info": ToggleDockMenu(); dockMenu?.SelectTab(6); RefreshUi(); break;
+                    case "system":
+                        if (campaign?.World.Economy.Player != null && campaign.World.Economy.Player.DockedStationId.HasValue)
+                            PlayerActions.Undock(campaign.World.Economy);
+                        ZoomToShip(); RefreshUi(); break;
+                    case "pause": TogglePauseMenu(); RefreshUi(); break;
                 }
                 if (userArgs.Contains("--capture-pick"))
                 {
@@ -847,6 +853,41 @@ public partial class Atlas : Node2D
         RefreshUi();
         QueueRedraw();
     }
+    /// <summary>Intel <c>[Autopilot]</c>: undock if needed, then plot autopilot
+    /// to the first station in <paramref name="systemId"/> (else the gate
+    /// leading toward it) and glide into Local Flight.</summary>
+    void EngageAutopilotToSystem(int systemId)
+    {
+        if (campaign?.World.Economy.Player == null || InCombat || jumping) return;
+        var econ = campaign.World.Economy;
+        if (systemId < 0 || systemId >= econ.Map.Systems.Length) return;
+        if (econ.Player.DockedStationId.HasValue)
+        {
+            PlayerActions.Undock(econ);
+            shipPos += new Vector2(200, 0);
+            shipVel = new Vector2(28, 0);
+        }
+        var station = econ.Stations.FirstOrDefault(s => s.SystemId == systemId);
+        if (station != null)
+            autoDest = new("Station", station.Id, -1, -1, station.Name, systemId);
+        else
+        {
+            int hop = Pathfinding.ShortestSafePath(econ, econ.Player.CurrentSystemId, systemId)?.Systems.ElementAtOrDefault(1) ?? -1;
+            if (hop < 0) { campaign.LastStatus = $"Autopilot: no safe route to {SystemDisplayName(econ, systemId)}."; RefreshUi(); QueueRedraw(); return; }
+            autoDest = new("Gate", -1, hop, -1, $"Gate to {SystemDisplayName(econ, hop)}", econ.Player.CurrentSystemId);
+        }
+        autoPilot = true;
+        if (!InSystemLayer) ZoomToShip();
+        campaign.LastStatus = $"Autopilot engaged -> {SystemDisplayName(econ, systemId)}";
+        RefreshUi(); QueueRedraw();
+    }
+
+    static string SystemDisplayName(EconomyWorld econ, int systemId) =>
+        systemId >= 0 && systemId < econ.Map.Systems.Length && !string.IsNullOrEmpty(econ.Map.Systems[systemId].Name)
+            ? econ.Map.Systems[systemId].Name : $"VW-{systemId:D5}";
+
+    void TogglePauseMenu() { if (pauseMenu != null) pauseMenu.Visible = !pauseMenu.Visible; }
+
     void ZoomToShip()
     {
         if (campaign?.World.Economy.Player == null) return;

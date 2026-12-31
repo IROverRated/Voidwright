@@ -595,10 +595,21 @@ public sealed partial class DockMenu : PanelContainer
                 flat.CustomMinimumSize = new Vector2(74, 0);
                 card.AddChild(flat);
             }
-            // Prices
-            var buyLbl = MakeLabel($"{PlayerActions.GetStationSellPrice(station, c)}", Emerald, 12);
-            buyLbl.CustomMinimumSize = new Vector2(64, 0);
-            card.AddChild(buyLbl);
+            // Prices: buy price with a vs-galaxy-average (base price) badge below it.
+            var buyCell = new VBoxContainer();
+            buyCell.AddThemeConstantOverride("separation", 1);
+            buyCell.CustomMinimumSize = new Vector2(64, 0);
+            int buyPrice = PlayerActions.GetStationSellPrice(station, c);
+            buyCell.AddChild(MakeLabel($"{buyPrice}", Emerald, 12));
+            int basePrice = CommodityCatalog.BasePrice(c);
+            string badgeText; Color badgeColor;
+            if (basePrice > 0 && buyPrice <= basePrice * 0.92)
+            { badgeText = $"-{Math.Round((1.0 - (double)buyPrice / basePrice) * 100):0}%"; badgeColor = Emerald; }
+            else if (basePrice > 0 && buyPrice >= basePrice * 1.08)
+            { badgeText = $"+{Math.Round(((double)buyPrice / basePrice - 1.0) * 100):0}%"; badgeColor = Coral; }
+            else { badgeText = "~avg"; badgeColor = Muted; }
+            buyCell.AddChild(MakeLabel(badgeText, badgeColor, 11));
+            card.AddChild(buyCell);
             var sellLbl = MakeLabel($"{PlayerActions.GetStationBuyPrice(station, c)}", Amber, 12);
             sellLbl.CustomMinimumSize = new Vector2(64, 0);
             card.AddChild(sellLbl);

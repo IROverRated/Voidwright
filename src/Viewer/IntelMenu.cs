@@ -21,6 +21,8 @@ public sealed partial class IntelMenu : PanelContainer
 
     readonly VBoxContainer _root = new();
     readonly HBoxContainer _tabRow = new();
+    readonly HBoxContainer _dirSearchBar = new();
+    readonly LineEdit _dirSearchText = new();
     readonly ScrollContainer _scroll = new();
     readonly VBoxContainer _body = new();
     readonly Button[] _tabButtons = new Button[6];
@@ -32,6 +34,9 @@ public sealed partial class IntelMenu : PanelContainer
 
     /// <summary>Invoked with a system id when a <c>[Map]</c> button is pressed.</summary>
     public Action<int>? OnFocusSystem { get; set; }
+
+    /// <summary>Invoked with a system id when an <c>[Autopilot]</c> button is pressed.</summary>
+    public Action<int>? OnAutopilotSystem { get; set; }
 
     public IntelMenu()
     {
@@ -56,6 +61,18 @@ public sealed partial class IntelMenu : PanelContainer
 
         _tabRow.AddThemeConstantOverride("separation", 6);
         _root.AddChild(_tabRow);
+        // Persistent Systems Directory search bar: lives outside _body so
+        // Rebuild() (which frees _body children) never destroys the LineEdit
+        // or drops focus/caret while typing. Only _body is rebuilt on change.
+        _dirSearchBar.AddThemeConstantOverride("separation", 6);
+        _dirSearchBar.Visible = false;
+        _root.AddChild(_dirSearchBar);
+        _dirSearchBar.AddChild(MakeLabel("Filter:", Cyan, 12));
+        _dirSearchText.PlaceholderText = "Filter by system name...";
+        _dirSearchText.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _dirSearchText.CustomMinimumSize = new Vector2(0, 26);
+        _dirSearchText.TextChanged += text => { _dirSearchText.Text = text; Rebuild(); };
+        _dirSearchBar.AddChild(_dirSearchText);
         for (int i = 0; i < TabNames.Length; i++)
         {
             int tab = i;
@@ -87,6 +104,7 @@ public sealed partial class IntelMenu : PanelContainer
     public void SelectTab(int tab)
     {
         _activeTab = Math.Clamp(tab, 0, TabNames.Length - 1);
+        _dirSearchBar.Visible = _activeTab == 3;
         for (int i = 0; i < _tabButtons.Length; i++)
         {
             var btn = _tabButtons[i];
@@ -154,6 +172,21 @@ public sealed partial class IntelMenu : PanelContainer
     void AddNote(string text) => _body.AddChild(MakeLabel(text, Muted, 12, autowrap: true));
 
     /// <summary>Compact <c>[Map]</c> button; added to <paramref name="parent"/> immediately.</summary>
+    /// <summary>Compact mint <c>[Autopilot]</c> button; closes Intel on press.</summary>
+    void AddAutopilotButton(Control parent, int systemId)
+    {
+        var btn = new Button
+        {
+            Text = "[Autopilot]",
+            CustomMinimumSize = new Vector2(86, 22),
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        };
+        UiTheme.StyleAccentButton(btn, Emerald);
+        btn.Pressed += () => { Visible = false; OnAutopilotSystem?.Invoke(systemId); };
+        parent.AddChild(btn);
+    }
+
     void AddMapButton(Control parent, int systemId)
     {
         var btn = new Button
@@ -381,6 +414,8 @@ public sealed partial class IntelMenu : PanelContainer
             UiTheme.StyleAccentButton(destBtn, Cyan);
             int dstSys = o.DestSystemId; destBtn.Pressed += () => OnFocusSystem?.Invoke(dstSys);
             card.AddChild(destBtn);
+            AddAutopilotButton(card, srcSys);
+            AddAutopilotButton(card, dstSys);
             AddCard(card);
         }
     }
@@ -422,6 +457,8 @@ public sealed partial class IntelMenu : PanelContainer
         var rows = new List<(int SysId, int FactionId, int StationCount, string Roles)>();
         foreach (var sys in world.Map.Systems)
         {
+            if (!string.IsNullOrEmpty(_dirSearchText.Text)
+                && !SystemName(world, sys.Id).Contains(_dirSearchText.Text, StringComparison.OrdinalIgnoreCase)) continue;
             int fid = Simulator.GetSystemOwnerFactionId(world, sys.Id);
             if (_dirFilterFaction >= 0 && fid != _dirFilterFaction) continue;
             var stations = world.Stations.Where(st => st.SystemId == sys.Id).ToList();
@@ -457,6 +494,7 @@ public sealed partial class IntelMenu : PanelContainer
             pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             card.AddChild(pill);
             AddMapButton(card, r.SysId);
+            if (r.SysId != world.Player?.CurrentSystemId) AddAutopilotButton(card, r.SysId);
             AddCard(card);
         }
         if (rows.Count == 0) AddNote("No systems match the current filter.");
