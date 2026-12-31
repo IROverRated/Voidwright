@@ -105,6 +105,32 @@ public partial class Atlas
         SpawnFloater(best.X, best.Y, $"LOCK: {best.Name}", cyan);
     }
 
+    void FocusFireAtScreen(Vector2 screenPos)
+    {
+        if (combatWorld == null) return;
+        var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        CombatShip? best = null; float bestD = float.MaxValue;
+        foreach (var s in combatWorld.Ships)
+        {
+            if (s.Team == player.Team || !s.Alive || s.Retreated) continue;
+            float hitR = Math.Max(20f, (float)s.Hull.Radius * combatZoom + 10f);
+            float d = CombatToScreen(s.X, s.Y).DistanceTo(screenPos);
+            if (d <= hitR && d < bestD) { bestD = d; best = s; }
+        }
+        if (best != null)
+        {
+            CombatEngine.SetTeamFocusTarget(combatWorld, 0, best.Id);
+            if (combatWorld.Team0FocusTargetId == best.Id)
+                SpawnFloater(best.X, best.Y, "FOCUS FIRE!", amber);
+        }
+        else if (combatWorld.Team0FocusTargetId != null)
+        {
+            combatWorld.Team0FocusTargetId = null;
+            SpawnFloater(player.X, player.Y, "FOCUS CLEARED", dim);
+        }
+    }
+
     void SpawnFloater(double x, double y, string text, Color color)
     {
         if (fxFloaters.Count >= MaxFloaters) fxFloaters.RemoveAt(0);
@@ -443,6 +469,80 @@ public partial class Atlas
             float is_ = 3.5f;
             var inner = new Vector2[] { lead + new Vector2(0, -is_), lead + new Vector2(is_, 0), lead + new Vector2(0, is_), lead + new Vector2(-is_, 0), lead + new Vector2(0, -is_) };
             DrawPolyline(inner, new Color(1f, 0.8f, 0.3f, 0.95f), 1.2f, true);
+        }
+    }
+
+    void DrawFocusFireMarker(CombatWorld w)
+    {
+        if (w.Team0FocusTargetId is not int fid) return;
+        var focus = w.Ships.FirstOrDefault(s => s.Id == fid && s.Alive && !s.Retreated && s.Team != 0);
+        if (focus == null) return;
+        var c = CombatToScreen(focus.X, focus.Y);
+        float r = (float)focus.Hull.Radius * combatZoom;
+        float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.008f);
+        float ringR = r + 10f + 3f * pulse;
+        var col = new Color(amber, 0.55f + 0.45f * pulse);
+        DrawArc(c, ringR, 0, MathF.Tau, 32, col, 2f, true);
+        float hs = ringR * 0.72f;
+        var diamond = new Vector2[] { c + new Vector2(0, -hs), c + new Vector2(hs, 0), c + new Vector2(0, hs), c + new Vector2(-hs, 0), c + new Vector2(0, -hs) };
+        DrawPolyline(diamond, col, 1.6f, true);
+        var font = ThemeDB.FallbackFont;
+        float tw = font.GetStringSize("FOCUS", HorizontalAlignment.Left, -1, 9).X;
+        DrawString(font, c + new Vector2(-tw / 2f, -r - 14f), "FOCUS", fontSize: 9, modulate: col);
+        if (combatZoom < 0.70f || _combatPaused)
+        {
+            foreach (var s in w.Ships)
+            {
+                if (s.Team != 0 || s.IsPlayerControlled || !s.Alive || s.Retreated) continue;
+                DrawLine(CombatToScreen(s.X, s.Y), c, new Color(amber, 0.25f), 1.2f, true);
+            }
+        }
+    }
+
+    void DrawLockedThreatRing(CombatWorld w)
+    {
+        if (combatZoom < 0.28f) return;
+        var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
+        if (player == null) return;
+        CombatShip? target = null;
+        if (player.LockedTargetId is int lid)
+            target = w.Ships.FirstOrDefault(s => s.Id == lid && s.Alive && !s.Retreated && s.Team != player.Team);
+        if (target == null)
+        {
+            double best = double.MaxValue;
+            foreach (var s in w.Ships)
+            {
+                if (!s.Alive || s.Retreated || s.Team == player.Team) continue;
+                double d = Math.Sqrt((s.X - player.X) * (s.X - player.X) + (s.Y - player.Y) * (s.Y - player.Y));
+                if (d < best) { best = d; target = s; }
+            }
+        }
+        if (target == null) return;
+        double maxRange = 0;
+        foreach (var t in target.Turrets)
+            if (t.Def.WeaponKind != "pd") maxRange = Math.Max(maxRange, t.Def.Range);
+        if (maxRange <= 0) return;
+        var c = CombatToScreen(target.X, target.Y);
+        float rr = (float)maxRange * combatZoom;
+        var col = new Color(coral, 0.14f);
+        for (float a = 0f; a < MathF.Tau; a += 0.30f)
+            DrawArc(c, rr, a, a + 0.18f, 6, col, 1.1f, true);
+    }
+
+    void DrawCallsignTags(CombatWorld w)
+    {
+        if (combatZoom < 0.28f || !(combatZoom < 0.70f || _combatPaused)) return;
+        var font = ThemeDB.FallbackFont;
+        foreach (var s in w.Ships)
+        {
+            if (!s.Alive || s.Retreated) continue;
+            var sp = CombatToScreen(s.X, s.Y);
+            if (sp.X < LeftWidth - 20 || sp.X > Size.X - ActiveRightWidth + 20) continue;
+            float r = (float)s.Hull.Radius * combatZoom;
+            string label = $"{s.Name} [{s.Hull.Role}]";
+            float tw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 9).X;
+            Color col = s.Team == 0 ? new Color(cyan, 0.85f) : new Color(coral, 0.85f);
+            DrawString(font, sp + new Vector2(-tw / 2f, r + 22f), label, fontSize: 9, modulate: col);
         }
     }
 
@@ -1046,6 +1146,9 @@ public partial class Atlas
         DrawOffscreenHostileIndicators(w);
         DrawIncomingMissileWarning(w);
         DrawTargetLockReticle(w);
+        DrawFocusFireMarker(w);
+        DrawLockedThreatRing(w);
+        DrawCallsignTags(w);
         DrawBattleHeader(w);
         DrawTacticalPausePill();
         DrawBattleConcludedBanner(w);

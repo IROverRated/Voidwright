@@ -108,6 +108,21 @@ public static class CombatEngine
         return true;
     }
 
+    public static void SetTeamFocusTarget(CombatWorld world, int team, int? targetShipId)
+    {
+        if (team != 0) return;
+        if (targetShipId == null)
+        {
+            world.Team0FocusTargetId = null;
+            world.Events.Add(new CombatEvent(world.Tick, "focus_target", "Team 0 focus-fire target cleared."));
+            return;
+        }
+        var target = world.Ships.FirstOrDefault(s => s.Id == targetShipId.Value && s.Alive && !s.Retreated && s.Team != 0);
+        if (target == null) return;
+        world.Team0FocusTargetId = target.Id;
+        world.Events.Add(new CombatEvent(world.Tick, "focus_target", $"Team 0 focus-fire target set to {target.Name}."));
+    }
+
     public static void IssueTeamOrder(CombatWorld world, int team, FleetOrder order, bool includeFreighters = false)
     {
         foreach (var s in world.Ships)
@@ -1164,6 +1179,12 @@ public static class CombatEngine
     /// tie-broken by lowest enemy Id.</summary>
     public static CombatShip? PickTarget(CombatWorld world, CombatShip self)
     {
+        if (self.Team == 0 && !self.IsPlayerControlled && world.Team0FocusTargetId is int fid)
+        {
+            var focus = world.Ships.FirstOrDefault(x => x.Id == fid && x.Alive && !x.Retreated && x.Team != self.Team);
+            if (focus != null) return focus;
+            world.Team0FocusTargetId = null;
+        }
         if (self.Order == FleetOrder.Intercept)
         {
             CombatShip? best = null;

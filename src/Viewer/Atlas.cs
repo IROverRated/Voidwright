@@ -1839,6 +1839,10 @@ public partial class Atlas : Node2D
                 };
                 if (order.HasValue && combatWorld != null) IssueFleetOrder(order.Value);
             }
+            if (e is InputEventMouseButton rb && rb.Pressed && rb.ButtonIndex == MouseButton.Right)
+            {
+                FocusFireAtScreen(rb.Position); QueueRedraw(); return;
+            }
             if (e is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
                 _targetCombatZoom = Math.Clamp(_targetCombatZoom * (mb.ButtonIndex == MouseButton.WheelUp ? 1.18f : 1 / 1.18f), 0.14f, 2.5f);
             else if (e is InputEventKey ck && ck.Pressed && !ck.Echo && ck.Keycode == Key.Space) ToggleCombatPause();

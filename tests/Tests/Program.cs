@@ -3147,4 +3147,20 @@ Test("Phase 8 SpawnPlayerEscorts honors PlayerEscortShip.DefaultOrder",()=>{
     Assert(battle.Ships.First(s=>s.LinkedPlayerEscortId==1).Order==FleetOrder.Flank,"Flank doctrine honored");
     Assert(battle.Ships.First(s=>s.LinkedPlayerEscortId==2).Order==FleetOrder.Escort,"invalid doctrine falls back to Escort");
 });
+Test("Phase 15 focus-fire: wingmen PickTarget far target, fallback on death",()=>{
+    var w=new CombatWorld{ScenarioName="focus",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var wingman=CombatEngine.SpawnShip(w,"Wingman",0,"patrol_frigate",0,0,0,FleetOrder.Attack);
+    var near=CombatEngine.SpawnShip(w,"Near",1,"interceptor",100,0,Math.PI,FleetOrder.Hold);
+    var target=CombatEngine.SpawnShip(w,"Far",1,"patrol_frigate",400,0,Math.PI,FleetOrder.Hold);
+    Assert(CombatEngine.PickTarget(w,wingman)==near,"nearest picked before focus set");
+    CombatEngine.SetTeamFocusTarget(w,0,target.Id);
+    Assert(w.Team0FocusTargetId==target.Id,"focus target stored");
+    Assert(w.Events.Any(e=>e.Kind=="focus_target"),"focus_target event logged");
+    Assert(CombatEngine.PickTarget(w,wingman)==target,"wingman picks focus target over closer hostile");
+    target.Alive=false;
+    Assert(CombatEngine.PickTarget(w,wingman)==near,"falls back to nearest after focus target destroyed");
+    Assert(w.Team0FocusTargetId==null,"stale focus cleared on fallback");
+    CombatEngine.SetTeamFocusTarget(w,0,null);
+    Assert(w.Team0FocusTargetId==null,"null clears focus");
+});
 Console.WriteLine($"{passed} tests passed");
