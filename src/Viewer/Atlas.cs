@@ -2152,7 +2152,7 @@ public partial class Atlas : Node2D
             if (e is InputEventKey rk && rk.Pressed && !rk.Echo && rk.Keycode == Key.R) { TryCallPlayerQrfFromHud(); return; }
             if (e is InputEventKey bk && bk.Pressed && !bk.Echo && bk.Keycode == Key.B) { _combatScorecardOpen = !_combatScorecardOpen; QueueRedraw(); return; }
             if (e is InputEventKey nk && nk.Pressed && !nk.Echo && nk.Keycode == Key.N) { _combatRangeOverlay = !_combatRangeOverlay; QueueRedraw(); return; }
-            if (e is InputEventKey fk2 && fk2.Pressed && !fk2.Echo && fk2.Keycode is Key.F1 or Key.F2 or Key.F3 or Key.F4)
+            if (e is InputEventKey fk2 && fk2.Pressed && !fk2.Echo && fk2.Keycode is Key.F1 or Key.F2 or Key.F3 or Key.F4 or Key.F5 or Key.F6)
             {
                 int idx = (int)(fk2.Keycode - Key.F1);
                 ToggleWeaponHoldFire(idx); QueueRedraw(); return;

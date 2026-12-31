@@ -48,7 +48,7 @@ public partial class Atlas
     struct SparkFx { public double X, Y, Vx, Vy, Age, Life; public Color Color; }
     struct SmokeFx { public double X, Y, Vx, Vy, Age, Life, Radius; public bool Ember; }
     struct DamageSmokeFx { public double X, Y, Vx, Vy, Age, Life, Radius; public bool Amber; }
-    struct MuzzleFx { public double X, Y, Age, Life, Angle; public WeaponArchetype Archetype; }
+    struct MuzzleFx { public double X, Y, Age, Life, Angle; public WeaponArchetype Archetype; public float HeavyScale; }
     struct DebrisFx { public double X, Y, Vx, Vy, Angle, Spin, Age, Life, Size; }
     struct EmpFx { public double X, Y, Age, Life, Radius; }
     struct WreckFx { public string HullId; public double X, Y, Vx, Vy, Angle, Spin, Radius, Age, Life; public float SmokeTimer; }
@@ -276,10 +276,10 @@ public partial class Atlas
         }
     }
 
-    void SpawnMuzzle(double x, double y, double angle = 0, WeaponArchetype archetype = WeaponArchetype.Autocannon)
+    void SpawnMuzzle(double x, double y, double angle = 0, WeaponArchetype archetype = WeaponArchetype.Autocannon, float heavyScale = 1f)
     {
         if (fxMuzzles.Count >= MaxMuzzleFlashes) fxMuzzles.RemoveAt(0);
-        fxMuzzles.Add(new MuzzleFx { X = x, Y = y, Age = 0, Life = 0.08, Angle = angle, Archetype = archetype });
+        fxMuzzles.Add(new MuzzleFx { X = x, Y = y, Age = 0, Life = 0.08, Angle = angle, Archetype = archetype, HeavyScale = heavyScale });
     }
 
     static double WrapAngleFx(double a) { while (a > Math.PI) a -= Math.Tau; while (a < -Math.PI) a += Math.Tau; return a; }
@@ -473,9 +473,14 @@ public partial class Atlas
                 }
                 for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++)
                     if (s.Turrets[i].Cooldown > st.PrevCooldowns[i])
+                    {
+                        float heavyScale = s.Turrets[i].Def.Damage >= 55 ? (float)Math.Clamp(0.85 + s.Turrets[i].Def.Damage / 55.0, 0.9, 2.2) : 1f;
+                        if (s.IsPlayerControlled && s.Turrets[i].Def.Damage >= 55)
+                            shakeIntensity = MathF.Min(18f, shakeIntensity + 2.4f);
                         SpawnMuzzle(s.X + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalX - Math.Sin(s.Angle) * s.Turrets[i].Def.LocalY,
                                     s.Y + Math.Sin(s.Angle) * s.Turrets[i].Def.LocalX + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalY,
-                                    s.Turrets[i].AimAngle, s.Turrets[i].Def.Archetype);
+                                    s.Turrets[i].AimAngle, s.Turrets[i].Def.Archetype, heavyScale);
+                    }
             }
             else if (!st.Seen && fxInitialized && w.Tick > 5 && s.CarrierParentId.HasValue) // Phase 23: new strike craft
             {
@@ -1203,16 +1208,17 @@ public partial class Atlas
         {
             case WeaponArchetype.Railgun:
             {
-                var tail = p - dir * 26f * combatZoom;
-                DrawLine(tail, p, new Color(1f, 0.8f, 0.3f, 0.22f), 5f, true);
-                DrawLine(tail, p, new Color(0.4f, 0.9f, 1f, 0.55f), 2.6f, true);
-                DrawLine(tail, p, new Color(1f, 0.98f, 0.85f, 0.95f), 1.4f, true);
+                float heavyScale = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.2);
+                var tail = p - dir * 26f * heavyScale * combatZoom;
+                DrawLine(tail, p, new Color(1f, 0.8f, 0.3f, 0.22f), 5f * heavyScale, true);
+                DrawLine(tail, p, new Color(0.4f, 0.9f, 1f, 0.55f), 2.6f * heavyScale, true);
+                DrawLine(tail, p, new Color(1f, 0.98f, 0.85f, 0.95f), 1.4f * heavyScale, true);
                 foreach (float sgn in new[] { -1f, 1f }) // Mach shock chevrons
                 {
-                    var basePt = p - dir * 10f + perp * sgn * 4f;
-                    DrawLine(basePt, basePt - dir * 6f + perp * sgn * 5f, new Color(0.7f, 0.95f, 1f, 0.6f), 1.2f, true);
+                    var basePt = p - dir * 10f * heavyScale + perp * sgn * 4f * heavyScale;
+                    DrawLine(basePt, basePt - dir * 6f * heavyScale + perp * sgn * 5f * heavyScale, new Color(0.7f, 0.95f, 1f, 0.6f), 1.2f * heavyScale, true);
                 }
-                DrawCircle(p, 2.2f, new Color(1f, 1f, 1f, 0.95f));
+                DrawCircle(p, 2.2f * heavyScale, new Color(1f, 1f, 1f, 0.95f));
                 break;
             }
             case WeaponArchetype.Autocannon:
@@ -1238,8 +1244,9 @@ public partial class Atlas
             }
             case WeaponArchetype.MissileSalvo:
             {
-                bool heavy = pr.SplashRadius >= 40.0; // e.g. Hammerhead Torpedo Pod
-                float scale = heavy ? 1.45f : 1f;
+                bool heavy = pr.SplashRadius >= 40.0 || pr.Damage >= 55; // e.g. Hammerhead Torpedo Pod / Siege Torpedo
+                float heavyScale = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.2);
+                float scale = heavy ? Math.Max(1.45f, heavyScale) : heavyScale;
                 var tail = p - dir * 22f * scale * combatZoom;
                 DrawLine(tail, p, new Color(0.55f, 0.55f, 0.58f, 0.18f), 6f * scale, true); // smoke
                 DrawLine(p - dir * 12f * scale * combatZoom, p, heavy ? new Color(1f, 0.85f, 0.35f, 0.95f * (float)flick) : new Color(1f, 0.55f, 0.15f, 0.8f * (float)flick), 3f * scale, true); // flame
@@ -1959,20 +1966,21 @@ public partial class Atlas
                 WeaponArchetype.PulseLaser or WeaponArchetype.PlasmaCannon => new Color(0.5f, 0.9f, 1f),
                 _ => new Color(1f, 0.75f, 0.35f)
             };
-            float len = m.Archetype == WeaponArchetype.MissileSalvo ? 10f : 14f;
-            DrawPolygon([mp + dir * len, mp + perp * 4f, mp - perp * 4f], [new Color(col, (1f - t) * 0.85f)]);
+            float heavyScale = m.HeavyScale > 0f ? m.HeavyScale : 1f;
+            float len = (m.Archetype == WeaponArchetype.MissileSalvo ? 10f : 14f) * heavyScale;
+            DrawPolygon([mp + dir * len, mp + perp * 4f * heavyScale, mp - perp * 4f * heavyScale], [new Color(col, (1f - t) * 0.85f)]);
             if (m.Archetype == WeaponArchetype.Railgun)
             {
                 // Phase 18: twin angled electromagnetic rail-spark lines
                 // flanking the central cyan-white muzzle flash cone.
                 foreach (float sgn in new[] { -1f, 1f })
                 {
-                    DrawLine(mp + perp * sgn * 4f, mp + dir * 18f + perp * sgn * 10f, new Color(0.7f, 0.95f, 1f, (1f - t) * 0.9f), 1.4f, true);
-                    DrawLine(mp + perp * sgn * 4f, mp + dir * 10f + perp * sgn * 7f, new Color(1f, 1f, 1f, (1f - t) * 0.8f), 1f, true);
+                    DrawLine(mp + perp * sgn * 4f * heavyScale, mp + dir * 18f * heavyScale + perp * sgn * 10f * heavyScale, new Color(0.7f, 0.95f, 1f, (1f - t) * 0.9f), 1.4f * heavyScale, true);
+                    DrawLine(mp + perp * sgn * 4f * heavyScale, mp + dir * 10f * heavyScale + perp * sgn * 7f * heavyScale, new Color(1f, 1f, 1f, (1f - t) * 0.8f), 1f * heavyScale, true);
                 }
             }
-            DrawCircle(mp, 3.5f, new Color(1f, 1f, 1f, (1f - t) * 0.95f));
-            if (m.Archetype == WeaponArchetype.MissileSalvo) DrawCircle(mp, 6f, new Color(0.5f, 0.5f, 0.52f, (1f - t) * 0.4f));
+            DrawCircle(mp, 3.5f * heavyScale, new Color(1f, 1f, 1f, (1f - t) * 0.95f));
+            if (m.Archetype == WeaponArchetype.MissileSalvo) DrawCircle(mp, 6f * heavyScale, new Color(0.5f, 0.5f, 0.52f, (1f - t) * 0.4f));
         }
         foreach (var d in fxDebris)
         {

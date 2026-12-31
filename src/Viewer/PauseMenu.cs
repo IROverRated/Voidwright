@@ -95,7 +95,7 @@ public sealed partial class PauseMenu : PanelContainer
             "G — Autofire",
             "T / Left-Click — Lock Target",
             "Right-Click — Focus Target / Tactical Rally",
-            "F1–F4 / Click Slot — Hold-Fire",
+            "F1–F6 / Click Slot — Hold-Fire",
             "Z / Click Shield — Shield Focus",
             "R — Call QRF",
             "B — Battle Scorecard",

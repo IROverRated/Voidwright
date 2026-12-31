@@ -1283,6 +1283,12 @@ public static class CombatEngine
     static void FireProjectile(CombatWorld world, CombatShip s, HardpointDef hp, double wx, double wy, double clamped, CombatShip? enemy)
     {
         double angle = clamped + (world.NextRand() - 0.5) * hp.SpreadRad;
+        if (hp.Damage >= 55)
+        {
+            double kick = (hp.Damage * 0.45) / Math.Max(40.0, s.Hull.Mass);
+            s.Vx -= Math.Cos(angle) * kick;
+            s.Vy -= Math.Sin(angle) * kick;
+        }
         bool isMissile = hp.WeaponKind == "missile";
         double speed = isMissile ? 0.45 * hp.ProjectileSpeed : hp.ProjectileSpeed;
         int lifeTicks = Math.Max(8, (int)Math.Ceiling((EffectiveHardpointRange(s, hp) / hp.ProjectileSpeed) / CombatWorld.Dt));
@@ -1310,6 +1316,12 @@ public static class CombatEngine
 
     static void FireBeam(CombatWorld world, CombatShip s, HardpointDef hp, double wx, double wy, double clamped, int turretIndex)
     {
+        if (hp.Damage >= 55)
+        {
+            double kick = (hp.Damage * 0.45) / Math.Max(40.0, s.Hull.Mass);
+            s.Vx -= Math.Cos(clamped) * kick;
+            s.Vy -= Math.Sin(clamped) * kick;
+        }
         double dx = Math.Cos(clamped), dy = Math.Sin(clamped);
         double maxRange = EffectiveHardpointRange(s, hp);
         CombatShip? best = null;

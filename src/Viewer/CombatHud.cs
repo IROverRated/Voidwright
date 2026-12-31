@@ -193,7 +193,9 @@ public partial class Atlas
     // Shared geometry for the weapon strip so input hit-testing matches _Draw.
     Rect2 GetWeaponSlotRect(int index, int count, Vector2 viewSize)
     {
-        const float slotW = 200f, slotH = 26f, gap = 4f;
+        const float slotW = 200f;
+        float slotH = count >= 6 ? 20f : count == 5 ? 23f : 26f;
+        float gap = count > 4 ? 2.5f : 4f;
         float x = LeftWidth + 16f + 300f + 12f;
         float bottom = viewSize.Y - 32f;
         float totalH = Math.Max(1, count) * slotH + Math.Max(0, Math.Max(1, count) - 1) * gap;
@@ -218,7 +220,9 @@ public partial class Atlas
     {
         var player = world.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
         if (player == null || player.Turrets.Length == 0) { _lastWeaponSlotRects = Array.Empty<Rect2>(); _lastAutofirePillRect = default; return; }
-        const float slotW = 200f, slotH = 26f, gap = 4f;
+        const float slotW = 200f;
+        float slotH = player.Turrets.Length >= 6 ? 20f : player.Turrets.Length == 5 ? 23f : 26f;
+        float gap = player.Turrets.Length > 4 ? 2.5f : 4f;
         float x = LeftWidth + 16f + 300f + 12f; // 12px gap right of the 300px console
         float bottom = viewSize.Y - 32f; // bottom-aligned with the console
         float totalH = player.Turrets.Length * slotH + Math.Max(0, player.Turrets.Length - 1) * gap;
@@ -246,9 +250,9 @@ public partial class Atlas
             canvas.DrawRect(rect, turret.HoldFire ? new Color(0.043f, 0.075f, 0.133f, 0.6f) : HudPanelBg);
             bool hovered = rect.HasPoint(GetViewport().GetMousePosition());
             canvas.DrawRect(rect, hovered ? cyan : turret.HoldFire ? new Color(0.45f, 0.5f, 0.55f, 0.9f) : HudBorder, filled: false, width: hovered ? 2f : 1f);
-            // [F1]..[F4] index badge in the free top-right strip.
+            // [F1]..[F6] index badge, vertically centered in the slot.
             const float fBadgeW = 24f;
-            var fBadgeRect = new Rect2(origin + new Vector2(slotW - 28f, 2f), new Vector2(fBadgeW, 10f));
+            var fBadgeRect = new Rect2(origin + new Vector2(slotW - 28f, (slotH - 10f) / 2f), new Vector2(fBadgeW, 10f));
             canvas.DrawRect(fBadgeRect, new Color(turret.HoldFire ? amber : cyan, 0.25f));
             canvas.DrawRect(fBadgeRect, turret.HoldFire ? amber : cyan, filled: false, width: 1f);
             string idxText = $"F{i + 1}";
@@ -269,7 +273,7 @@ public partial class Atlas
                 case WeaponArchetype.IonDisruptor: badge = "ION"; badgeCol = new Color(0.486f, 0.55f, 1f); break; // #7c8cff
                 default: badge = "AUTO"; badgeCol = new Color(1f, 0.85f, 0.3f); break;
             }
-            var badgeRect = new Rect2(origin + new Vector2(4f, 5f), new Vector2(30f, 14f));
+            var badgeRect = new Rect2(origin + new Vector2(4f, (slotH - 14f) / 2f), new Vector2(30f, 14f));
             canvas.DrawRect(badgeRect, new Color(badgeCol, 0.85f));
             float badgeTextW = font.GetStringSize(badge, HorizontalAlignment.Left, -1, 9).X;
             canvas.DrawString(font, badgeRect.Position + new Vector2((badgeRect.Size.X - badgeTextW) / 2f, 11f), badge, fontSize: 9, modulate: new Color(0.05f, 0.07f, 0.12f));
@@ -283,8 +287,8 @@ public partial class Atlas
             while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
                 name = name[..^1];
             if (name != turret.Def.Name && name.Length > 1) name = name[..^1] + "…";
-            canvas.DrawString(font, origin + new Vector2(38f, 16f), name, fontSize: 10, modulate: pale);
-            canvas.DrawString(font, new Vector2(statX, origin.Y + 16f), readout, fontSize: 9, modulate: turret.HoldFire ? amber : dim);
+            canvas.DrawString(font, origin + new Vector2(38f, slotH * 0.5f + 3.5f), name, fontSize: 10, modulate: pale);
+            canvas.DrawString(font, new Vector2(statX, origin.Y + slotH * 0.5f + 3.5f), readout, fontSize: 9, modulate: turret.HoldFire ? amber : dim);
             // Reload bar along the bottom edge.
             float frac = turret.Cooldown <= 0 ? 1f
                 : turret.Def.CooldownTicks > 0 ? (float)Math.Clamp(1.0 - (double)turret.Cooldown / turret.Def.CooldownTicks, 0.0, 1.0) : 1f;
@@ -317,7 +321,8 @@ public partial class Atlas
     {
         var player = w.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive && !s.Retreated);
         if (player == null) { _lastQrfPillRect = default; return; }
-        const float slotH = 26f, gap = 4f;
+        float slotH = player.Turrets.Length >= 6 ? 20f : player.Turrets.Length == 5 ? 23f : 26f;
+        float gap = player.Turrets.Length > 4 ? 2.5f : 4f;
         float x = LeftWidth + 16f + 300f + 12f;
         float bottom = Size.Y - 32f;
         float totalH = player.Turrets.Length * slotH + Math.Max(0, player.Turrets.Length - 1) * gap;
