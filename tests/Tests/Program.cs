@@ -3566,4 +3566,42 @@ Test("Phase 36 missile_racks adds +1 missile per salvo",()=>{
     var boostedTurret=boosted.Ships[0].Turrets.First(t=>t.Def.WeaponKind=="missile");
     Assert(boosted.Projectiles.Count(p=>p.Kind=="missile")==1 && boostedTurret.BurstRemaining==2,$"with missile_racks, salvo fires 1 missile with 2 burst remaining (+1), got {boosted.Projectiles.Count(p=>p.Kind=="missile")} missiles / BurstRemaining {boostedTurret.BurstRemaining}");
 });
+Test("Phase 45 WorldSave round-trip preserves every player and escort field",()=>{
+    var aw=AutonomyEngine.Create(seed:42,hardCap:16,systems:15); AutonomyEngine.Run(aw,5,verifyEveryTick:true);
+    var econ=aw.Economy;
+    var p=PlayerActions.EnablePlayer(econ,"Capt. RoundTrip",startingCredits:4000);
+    p.HullId="patrol_frigate"; p.ShipName="VNS RoundTrip"; p.HullName="Patrol Frigate";
+    p.FittedWeapons[0]="railgun_mk1"; p.FittedWeapons[1]="pulse_laser"; p.FittedWeapons[2]="missile_salvo";
+    p.InstalledHullMods.Add("targeting_core"); p.InstalledHullMods.Add("missile_racks"); p.InstalledHullMods.Add("heavy_armor");
+    p.ActiveBounty=new BountyContract(1,2,3,"Bounty Target",12345,9);
+    p.BountiesCompleted=4; p.BattlesWon=7; p.EnemiesDestroyed=23; p.FleetFormation="Screen";
+    foreach(var id in econ.Map.Systems.Take(3).Select(s=>s.Id)) p.BookmarkedSystems.Add(id);
+    var ace=new PlayerEscortShip{Id=1,Name="VNS Ace",HullId="interceptor",DefaultOrder="Intercept",Kills=6,BattlesSurvived=7};
+    ace.FittedWeapons[0]="plasma_lance"; ace.FittedWeapons[1]="pd_laser";
+    var vet=new PlayerEscortShip{Id=2,Name="VNS Vet",HullId="raider_corvette",DefaultOrder="Flank",Kills=3,BattlesSurvived=2};
+    vet.FittedWeapons[0]="missile_salvo";
+    p.Escorts.Add(ace); p.Escorts.Add(vet);
+    Assert(ace.VeteranRank==2 && vet.VeteranRank==1,"escort veteran ranks set up as ACE/VETERAN");
+    EconomyChecks.Reconcile(econ);
+    string path=TempFile();
+    try{
+        WorldSave.Save(aw,path);
+        var reloaded=WorldSave.Load(path); var rp=reloaded.Economy.Player!;
+        Assert(rp.HullId=="patrol_frigate" && rp.ShipName=="VNS RoundTrip" && rp.HullName=="Patrol Frigate","flagship identity round-trips");
+        Assert(rp.FittedWeapons.Count==3 && rp.FittedWeapons[0]=="railgun_mk1" && rp.FittedWeapons[1]=="pulse_laser" && rp.FittedWeapons[2]=="missile_salvo","flagship fitted weapons round-trip");
+        Assert(rp.InstalledHullMods.Count==3 && rp.InstalledHullMods.Contains("targeting_core") && rp.InstalledHullMods.Contains("missile_racks") && rp.InstalledHullMods.Contains("heavy_armor"),"installed hull mods incl. targeting_core/missile_racks round-trip");
+        Assert(rp.ActiveBounty is { IssuerFirmId:1, IssuerFactionId:2, TargetSystemId:3, TargetSystemName:"Bounty Target", RewardCredits:12345, StandingBonus:9 },"active bounty round-trips");
+        Assert(rp.BountiesCompleted==4 && rp.BattlesWon==7 && rp.EnemiesDestroyed==23,"combat counters round-trip");
+        Assert(rp.FleetFormation=="Screen","fleet formation round-trips");
+        Assert(rp.BookmarkedSystems.Count==3 && econ.Map.Systems.Take(3).All(s=>rp.BookmarkedSystems.Contains(s.Id)),"bookmarked systems round-trip");
+        Assert(rp.Escorts.Count==2,"escorts round-trip");
+        var ra=rp.Escorts[0];
+        Assert(ra.Name=="VNS Ace" && ra.HullId=="interceptor" && ra.DefaultOrder=="Intercept" && ra.Kills==6 && ra.BattlesSurvived==7 && ra.VeteranRank==2,"ace escort fields and derived VeteranRank round-trip");
+        Assert(ra.FittedWeapons.Count==2 && ra.FittedWeapons[0]=="plasma_lance" && ra.FittedWeapons[1]=="pd_laser","ace escort fitted weapons round-trip");
+        var rv=rp.Escorts[1];
+        Assert(rv.Name=="VNS Vet" && rv.HullId=="raider_corvette" && rv.DefaultOrder=="Flank" && rv.Kills==3 && rv.BattlesSurvived==2 && rv.VeteranRank==1,"veteran escort fields and derived VeteranRank round-trip");
+        Assert(rv.FittedWeapons.Count==1 && rv.FittedWeapons[0]=="missile_salvo","veteran escort fitted weapons round-trip");
+        EconomyChecks.Reconcile(reloaded.Economy);
+    } finally { if(File.Exists(path)) File.Delete(path); }
+});
 Console.WriteLine($"{passed} tests passed");

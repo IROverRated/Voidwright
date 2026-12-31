@@ -697,11 +697,12 @@ public partial class Atlas
     void DrawTacticalPausePill()
     {
         if (!_combatPaused) return;
-        const string text = "TACTICAL PAUSE  ·  [SPACE] RESUME";
+        const string text = "TACTICAL PAUSE · ISSUE ORDERS / CLICK TARGETS · [SPACE] RESUME";
         var font = ThemeDB.FallbackFont;
         float panelW = font.GetStringSize(text, HorizontalAlignment.Left, -1, 13).X + 28f;
         float centerX = (LeftWidth + (Size.X - ActiveRightWidth)) / 2f;
-        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 56f), new Vector2(panelW, 26f));
+        // Header at y=10 is 52px tall; y=68 leaves 6px breathing room below it.
+        var rect = new Rect2(new Vector2(centerX - panelW / 2f, 68f), new Vector2(panelW, 26f));
         DrawRect(rect, new Color(amber, 0.22f));
         DrawRect(rect, amber, filled: false, width: 1.5f);
         DrawString(font, rect.Position + new Vector2(14f, 17f), text, fontSize: 13, modulate: amber);
