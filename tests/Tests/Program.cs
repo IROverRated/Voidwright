@@ -3871,6 +3871,44 @@ Test("Slice 8 all 6 scenarios deterministic, zero-NaN over 300 ticks",()=>{
         Assert(w.Beams.All(b=>double.IsFinite(b.StartX)&&double.IsFinite(b.StartY)&&double.IsFinite(b.EndX)&&double.IsFinite(b.EndY)),$"{name} beam state finite");
     }
 });
+Test("Slice 9 all 6 scenarios 600-tick multi-seed stress: finite state, active combat, seed-42 replay",()=>{
+    var builders=new (string Name, Func<int,CombatWorld> Build)[]{
+        ("ConvoyAmbush",seed=>CombatScenarios.ConvoyAmbush(seed)),
+        ("CapitalFleetBattle",seed=>CombatScenarios.CapitalFleetBattle(seed)),
+        ("DestroyerWolfpack",seed=>CombatScenarios.DestroyerWolfpack(seed)),
+        ("FrigateDuel",seed=>CombatScenarios.FrigateDuel(seed)),
+        ("BastionSiege",seed=>CombatScenarios.BastionSiege(seed)),
+        ("AsteroidAmbush",seed=>CombatScenarios.AsteroidAmbush(seed)),
+    };
+    void Run600(CombatWorld w){ for(int i=0;i<600;i++) CombatEngine.Step(w); }
+    void AssertFinite(CombatWorld w,string label){
+        Assert(w.Tick==600,$"{label} should complete 600 ticks, got {w.Tick}");
+        foreach(var s in w.Ships){
+            Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)&&double.IsFinite(s.Angle)&&double.IsFinite(s.AngularVel), $"{label} {s.Name} position/velocity/angle finite");
+            Assert(double.IsFinite(s.HullHp)&&double.IsFinite(s.FrontShield)&&double.IsFinite(s.RearShield)&&double.IsFinite(s.SoftFlux)&&double.IsFinite(s.HardFlux), $"{label} {s.Name} hull/shields/flux finite");
+            Assert(double.IsFinite(s.EngineHp)&&double.IsFinite(s.ReactorHp)&&double.IsFinite(s.ShieldGenHp), $"{label} {s.Name} subsystem HPs finite");
+            foreach(var t in s.Turrets) Assert(double.IsFinite(t.Hp), $"{label} {s.Name} turret HP finite");
+        }
+        Assert(w.Projectiles.All(p=>double.IsFinite(p.X)&&double.IsFinite(p.Y)&&double.IsFinite(p.Vx)&&double.IsFinite(p.Vy)), $"{label} projectile state finite");
+        Assert(w.Beams.All(b=>double.IsFinite(b.StartX)&&double.IsFinite(b.StartY)&&double.IsFinite(b.EndX)&&double.IsFinite(b.EndY)), $"{label} beam state finite");
+    }
+    foreach(var (name,build) in builders){
+        foreach(int seed in new[]{42,101,777}){
+            var w=build(seed); Run600(w);
+            AssertFinite(w,$"{name} seed {seed}");
+            Assert(w.ShotsFired>0||w.TotalDamageDealt>0, $"{name} seed {seed} should have active combat (shots={w.ShotsFired}, damage={w.TotalDamageDealt})");
+        }
+        // Deterministic replay on seed 42: identical final positions, hull HPs, event count.
+        var a=build(42); Run600(a);
+        var b=build(42); Run600(b);
+        Assert(a.Ships.Count==b.Ships.Count, $"{name} replay ship count diverged");
+        for(int i=0;i<a.Ships.Count;i++){
+            Assert(a.Ships[i].Id==b.Ships[i].Id&&a.Ships[i].X==b.Ships[i].X&&a.Ships[i].Y==b.Ships[i].Y&&a.Ships[i].HullHp==b.Ships[i].HullHp, $"{name} replay diverged at ship {i} ({a.Ships[i].Name})");
+        }
+        Assert(a.Events.Count==b.Events.Count, $"{name} replay event count diverged {a.Events.Count} vs {b.Events.Count}");
+        Assert(a.ShotsFired==b.ShotsFired&&a.TotalDamageDealt==b.TotalDamageDealt, $"{name} replay shots/damage diverged");
+    }
+});
 Test("Phase 69 IonDisruptor hit applies +32 bonus flux and +6 turret cooldown ticks",()=>{
     var w=new CombatWorld{ ScenarioName="ion", Mode=CombatMode.Arena, Seed=69, RngState=69 };
     var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",0,0,0,FleetOrder.Hold);

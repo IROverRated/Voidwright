@@ -198,13 +198,20 @@ public partial class Atlas
         // Collect newest-first, scanning backwards so only the tail is read.
         var picked = new (string Kind, string Detail)[4];
         int count = 0;
+        string? lastPickedDetail = null;
         for (int i = w.Events.Count - 1; i >= 0 && count < 4; i--)
         {
             string kind = w.Events[i].Kind;
             string lk = kind.ToLowerInvariant();
             bool notable = lk is "subsystem_disabled" or "subsystem_repaired" or "break_off" or "emergency_retreat" or "reinforcementsarrived" or "overload"
                 || lk.Contains("destroyed");
-            if (notable) picked[count++] = (kind, w.Events[i].Detail);
+            // Skip consecutive duplicates (e.g. repeated break-off lines for
+            // the same ship) so every visible line adds fresh information.
+            if (notable && w.Events[i].Detail != lastPickedDetail)
+            {
+                picked[count++] = (kind, w.Events[i].Detail);
+                lastPickedDetail = w.Events[i].Detail;
+            }
         }
         if (count == 0) return;
         var origin = new Vector2(LeftWidth + 16f, 170f);
