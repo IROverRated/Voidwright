@@ -976,21 +976,21 @@ public static class CombatEngine
             double prev = s.EngineHp;
             s.EngineHp = Math.Min(s.EngineMaxHp, s.EngineHp + ratePerTick * s.EngineMaxHp);
             if (prev <= 0.25 * s.EngineMaxHp && s.EngineHp > 0.25 * s.EngineMaxHp)
-                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Engines restored!"));
+            { world.SubsystemsRepairedCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Engines restored!")); }
         }
         if (s.ReactorMaxHp > 0 && s.ReactorHp < s.ReactorMaxHp)
         {
             double prev = s.ReactorHp;
             s.ReactorHp = Math.Min(s.ReactorMaxHp, s.ReactorHp + ratePerTick * s.ReactorMaxHp);
             if (prev <= 0.25 * s.ReactorMaxHp && s.ReactorHp > 0.25 * s.ReactorMaxHp)
-                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Reactor restored!"));
+            { world.SubsystemsRepairedCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Reactor restored!")); }
         }
         if (s.ShieldGenMaxHp > 0 && s.ShieldGenHp < s.ShieldGenMaxHp)
         {
             double prev = s.ShieldGenHp;
             s.ShieldGenHp = Math.Min(s.ShieldGenMaxHp, s.ShieldGenHp + ratePerTick * s.ShieldGenMaxHp);
             if (prev <= 0.25 * s.ShieldGenMaxHp && s.ShieldGenHp > 0.25 * s.ShieldGenMaxHp)
-                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Shield generator restored!"));
+            { world.SubsystemsRepairedCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Shield generator restored!")); }
         }
         foreach (var t in s.Turrets)
         {
@@ -998,7 +998,7 @@ public static class CombatEngine
             double prev = t.Hp;
             t.Hp = Math.Min(t.MaxHp, t.Hp + ratePerTick * t.MaxHp);
             if (prev <= 0.25 * t.MaxHp && t.Hp > 0.25 * t.MaxHp)
-                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{t.Def.Name} back online!"));
+            { world.SubsystemsRepairedCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{t.Def.Name} back online!")); }
         }
     }
 
@@ -1971,20 +1971,20 @@ public static class CombatEngine
                 bool wasDisabled = ship.EnginesDisabled;
                 ship.EngineHp = Math.Max(0, ship.EngineHp - dmg * 0.60);
                 if (!wasDisabled && ship.EnginesDisabled)
-                    world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Engines disabled!"));
+                { world.SubsystemsDisabledCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Engines disabled!")); }
             }
             else if (coreHit)
             {
                 bool wasRDisabled = ship.ReactorDisabled;
                 ship.ReactorHp = Math.Max(0, ship.ReactorHp - dmg * 0.45);
                 if (!wasRDisabled && ship.ReactorDisabled)
-                    world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Reactor disabled!"));
+                { world.SubsystemsDisabledCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Reactor disabled!")); }
                 if (ship.ShieldGenMaxHp > 0)
                 {
                     bool wasSDisabled = ship.ShieldGenDisabled;
                     ship.ShieldGenHp = Math.Max(0, ship.ShieldGenHp - dmg * 0.45);
                     if (!wasSDisabled && ship.ShieldGenDisabled)
-                        world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Shield generator disabled!"));
+                    { world.SubsystemsDisabledCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Shield generator disabled!")); }
                 }
             }
             else
@@ -2004,7 +2004,7 @@ public static class CombatEngine
                     bool wasDisabled = nearest.Disabled;
                     nearest.Hp = Math.Max(0, nearest.Hp - dmg * 0.50);
                     if (!wasDisabled && nearest.Disabled)
-                        world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: {nearest.Def.Name} offline!"));
+                    { world.SubsystemsDisabledCount++; world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: {nearest.Def.Name} offline!")); }
                 }
             }
         }

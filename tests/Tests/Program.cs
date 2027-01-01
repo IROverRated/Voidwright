@@ -4602,6 +4602,37 @@ Test("Slice 6 emergency damage control restores disabled subsystems after quiet 
     Assert(w.Events.Any(e=>e.Kind=="subsystem_repaired" && e.Detail.Contains("Engines restored")),"engines restored event");
     Assert(w.Events.Any(e=>e.Kind=="subsystem_repaired" && e.Detail.Contains("back online")),"turret restored event");
 });
+Test("Slice 13 SubsystemsDisabledCount/RepairedCount track subsystem_disabled/repaired events",()=>{
+    // Stern hit disables engines -> exactly one disabled count.
+    var w1=new CombatWorld{ ScenarioName="s13-count", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var damaged=CombatEngine.SpawnShip(w1,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    damaged.ShieldsUp=false; damaged.FrontShield=0; damaged.RearShield=0; damaged.Armor=0; damaged.HullHp=damaged.Hull.MaxHull; damaged.EngineHp=5;
+    double r1=damaged.Hull.Radius; w1.Projectiles.Add(new Projectile{ Id=w1.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=-r1-8, Y=0, Vx=300, Vy=0, Damage=40, DamageType=DamageType.HighExplosive, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    Assert(w1.SubsystemsDisabledCount==0 && w1.SubsystemsRepairedCount==0,"counters start at zero");
+    CombatEngine.Step(w1);
+    Assert(damaged.EnginesDisabled,"engines disabled by stern hit");
+    Assert(w1.SubsystemsDisabledCount==1,$"one disabled counted (got {w1.SubsystemsDisabledCount})");
+    Assert(w1.SubsystemsDisabledCount==w1.Events.Count(e=>e.Kind=="subsystem_disabled"),"disabled count matches event log");
+    // Side hit disables a turret -> second disabled count.
+    var w2=new CombatWorld{ ScenarioName="s13-count", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w2,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    s.ShieldsUp=false; s.FrontShield=0; s.RearShield=0; s.Armor=0; s.HullHp=s.Hull.MaxHull;
+    foreach(var t in s.Turrets) t.Hp=1;
+    double r2=s.Hull.Radius; w2.Projectiles.Add(new Projectile{ Id=w2.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=0, Y=r2+5, Vx=0, Vy=-300, Damage=40, DamageType=DamageType.HighExplosive, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    CombatEngine.Step(w2);
+    Assert(s.Turrets.Any(t=>t.Disabled),"a turret disabled by side hit");
+    Assert(w2.SubsystemsDisabledCount==1,$"turret disable counted (got {w2.SubsystemsDisabledCount})");
+    Assert(w2.SubsystemsDisabledCount==w2.Events.Count(e=>e.Kind=="subsystem_disabled"),"turret disabled count matches event log");
+    // Emergency damage control crossing 25% restores subsystems -> repaired count.
+    var w3=new CombatWorld{ ScenarioName="s13-count", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var r=CombatEngine.SpawnShip(w3,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    r.EngineHp=0; r.ReactorHp=0; r.ShieldGenHp=0; foreach(var t in r.Turrets) t.Hp=0;
+    r.LastHullHitTick=w3.Tick-100;
+    for(int i=0;i<500;i++) CombatEngine.Step(w3);
+    Assert(w3.SubsystemsRepairedCount>0,$"repairs counted (got {w3.SubsystemsRepairedCount})");
+    Assert(w3.SubsystemsRepairedCount==w3.Events.Count(e=>e.Kind=="subsystem_repaired"),"repaired count matches event log");
+    Assert(w3.SubsystemsDisabledCount==0,"no disables fired during pure repair run");
+});
 Test("Slice 6 AI with all non-PD turrets disabled switches to Retreat",()=>{
     var w=new CombatWorld{ ScenarioName="s6-ai", Mode=CombatMode.Arena, Seed=1, RngState=1 };
     var ai=CombatEngine.SpawnShip(w,"AI",1,"patrol_frigate",400,0,Math.PI,FleetOrder.Attack);

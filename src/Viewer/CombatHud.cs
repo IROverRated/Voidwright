@@ -1046,7 +1046,10 @@ public partial class Atlas
             ($"Shots Fired: {w.ShotsFired}  ·  Missiles Intercepted: {w.MissilesIntercepted}", pale),
             ($"Overloads: {w.OverloadsTriggered}  ·  Systems Activated: {w.SystemsActivated}", pale),
             ($"Flank Crits: {w.FlankCrits}", pale),
+            ($"Subsystems Disabled: {w.SubsystemsDisabledCount}", amber),
         };
+        if (w.SubsystemsRepairedCount > 0)
+            rightLines.Add(( $"Subsystems Repaired: {w.SubsystemsRepairedCount}", emerald));
         if (hostileLost > 0 && friendlyRem > 0)
             rightLines.Add(( $"Est. Salvage: +{hostileLost * 2} Metal · +{hostileLost * 2} Fuel · +{hostileLost} Supplies", emerald));
         // Phase 68: friendly MVP (highest BattleDamageDealt > 0), gold line.

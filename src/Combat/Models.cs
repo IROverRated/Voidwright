@@ -334,6 +334,8 @@ public sealed class CombatWorld
     public int VentsPerformed { get; set; }
     public int SystemsActivated { get; set; }
     public int FlankCrits { get; set; }
+    public int SubsystemsDisabledCount { get; set; }
+    public int SubsystemsRepairedCount { get; set; }
     public bool Team0QrfCalled { get; set; }
     public bool Team0AutoRetreatCrippled { get; set; }
     public bool OutcomeAppliedToEconomy { get; set; }
