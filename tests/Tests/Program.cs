@@ -4678,4 +4678,50 @@ Test("Slice 14 friendly collision deals zero ramming damage",()=>{
     Assert(cruiser.HullHp==cruiser.Hull.MaxHull && frigate.HullHp==frigate.Hull.MaxHull,"friendly hulls untouched");
     Assert(cruiser.Armor==cruiser.Hull.MaxArmor && frigate.Armor==frigate.Hull.MaxArmor,"friendly armor untouched");
 });
+Test("Slice 17 pacing/balance audit: all 6 scenarios seed 42, up to 1500 ticks",()=>{
+    var builders=new (string Name, Func<CombatWorld> Build, bool Heavy)[]{
+        ("ConvoyAmbush",()=>CombatScenarios.ConvoyAmbush(42),false),
+        ("CapitalFleetBattle",()=>CombatScenarios.CapitalFleetBattle(42),true),
+        ("DestroyerWolfpack",()=>CombatScenarios.DestroyerWolfpack(42),false),
+        ("FrigateDuel",()=>CombatScenarios.FrigateDuel(42),false),
+        ("BastionSiege",()=>CombatScenarios.BastionSiege(42),true),
+        ("AsteroidAmbush",()=>CombatScenarios.AsteroidAmbush(42),false),
+    };
+    Console.WriteLine("Slice 17 pacing audit (seed 42, max 1500 ticks):");
+    Console.WriteLine("  Scenario | ticks | over | firstDmg | firstKill | shots | damage | destroyed | subsDisabled | subsRepaired | alive0/alive1");
+    int totalDisabled=0, totalRepaired=0; bool anyQuadrantDamaged=false;
+    foreach(var (name,build,heavy) in builders){
+        var w=build();
+        int firstDamageTick=0, firstKillTick=0, firstDisabledTick=0;
+        double prevDamage=0; int prevDead=0, prevDisabled=0;
+        for(int i=0;i<1500;i++){
+            CombatEngine.Step(w);
+            if(firstDamageTick==0 && w.TotalDamageDealt>prevDamage) firstDamageTick=w.Tick;
+            int dead=w.Ships.Count(s=>!s.Alive);
+            if(firstKillTick==0 && dead>prevDead) firstKillTick=w.Tick;
+            if(firstDisabledTick==0 && w.SubsystemsDisabledCount>prevDisabled) firstDisabledTick=w.Tick;
+            prevDamage=w.TotalDamageDealt; prevDead=dead; prevDisabled=w.SubsystemsDisabledCount;
+            foreach(var s in w.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)&&double.IsFinite(s.Angle)&&double.IsFinite(s.HullHp)&&double.IsFinite(s.EngineHp)&&double.IsFinite(s.ReactorHp)&&double.IsFinite(s.ShieldGenHp), $"{name} {s.Name} finite at tick {w.Tick}");
+            Assert(w.Projectiles.All(p=>double.IsFinite(p.X)&&double.IsFinite(p.Y)&&double.IsFinite(p.Vx)&&double.IsFinite(p.Vy)), $"{name} projectiles finite at tick {w.Tick}");
+            Assert(w.Beams.All(b=>double.IsFinite(b.StartX)&&double.IsFinite(b.StartY)&&double.IsFinite(b.EndX)&&double.IsFinite(b.EndY)), $"{name} beams finite at tick {w.Tick}");
+            if(CombatEngine.IsBattleOver(w) && w.Reinforcements.All(r=>r.Deployed)) break;
+        }
+        int destroyed=w.Ships.Count(s=>!s.Alive);
+        int alive0=w.Ships.Count(s=>s.Team==0&&s.Alive&&!s.Retreated);
+        int alive1=w.Ships.Count(s=>s.Team==1&&s.Alive&&!s.Retreated);
+        totalDisabled+=w.SubsystemsDisabledCount; totalRepaired+=w.SubsystemsRepairedCount;
+        anyQuadrantDamaged |= w.Ships.Any(s=>s.ForeArmor<s.ForeArmorMax-1e-9||s.PortArmor<s.PortArmorMax-1e-9||s.StarboardArmor<s.StarboardArmorMax-1e-9||s.AftArmor<s.AftArmorMax-1e-9);
+        Console.WriteLine($"  {name} | {w.Tick} | {CombatEngine.IsBattleOver(w)} | {firstDamageTick} | {firstKillTick} | {w.ShotsFired} | {w.TotalDamageDealt:0.0} | {destroyed} | {w.SubsystemsDisabledCount} | {w.SubsystemsRepairedCount} | {alive0}/{alive1}");
+        Assert(w.TotalDamageDealt>0, $"{name} should deal damage (got {w.TotalDamageDealt})");
+        Assert(w.ShotsFired>0, $"{name} should fire shots (got {w.ShotsFired})");
+        Assert(firstDamageTick>1, $"{name} first damage should not be tick 1 (got {firstDamageTick})");
+        if(heavy){
+            Assert(firstKillTick==0||firstKillTick>30, $"{name} no ship destroyed in first 30 ticks (first kill {firstKillTick})");
+            Assert(destroyed>=1||w.SubsystemsDisabledCount>=1, $"{name} should show attrition by 1500 ticks (destroyed={destroyed}, disabled={w.SubsystemsDisabledCount})");
+        }
+        if(w.Mode==CombatMode.Arena) foreach(var s in w.Ships.Where(s=>s.Alive&&!s.Retreated)) Assert(Math.Sqrt(s.X*s.X+s.Y*s.Y)<=w.BoundaryRadius+1e-6, $"{name} {s.Name} inside arena boundary");
+    }
+    Assert(totalDisabled>0, $"sub-systems should disable across the audit (total {totalDisabled})");
+    Assert(anyQuadrantDamaged, "4-quadrant armor should take damage across the audit");
+});
 Console.WriteLine($"{passed} tests passed");
