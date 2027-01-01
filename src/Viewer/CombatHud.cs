@@ -128,10 +128,20 @@ public partial class Atlas
         else
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
         {
+            // Slice 15: venting doubles EmergencyDamageControl repair
+            // (Engine.cs: 0.04 vs 0.02/tick). Surface "DMG CTRL 2x" only
+            // while venting with a damaged subsystem, right-aligned on
+            // the subsystem line; subsystem entries stop 10px short of
+            // it so the cue never overlaps bars or text.
+            bool dmgCtrl2x = player.Venting && (player.EngineIntegrity < 1.0 || player.ReactorIntegrity < 1.0 || player.ShieldGenIntegrity < 1.0 || player.Turrets.Any(t => t.Hp < t.MaxHp));
+            const string dmgCtrlText = "DMG CTRL 2\u00D7";
+            float dmgCtrlW = dmgCtrl2x ? font.GetStringSize(dmgCtrlText, HorizontalAlignment.Left, -1, 10).X : 0f;
+            float rightLimit = origin.X + panelW - 8f - (dmgCtrl2x ? dmgCtrlW + 10f : 0f);
             float sx = origin.X + 10f;
-            if (player.EngineIntegrity < 1.0) { string t = player.EnginesDisabled ? "ENG OFFLINE" : $"ENG {player.EngineIntegrity * 100:0}%"; DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.EnginesDisabled ? coral : amber); sx += font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X + 10f; }
-            if (player.ReactorMaxHp > 0 && player.ReactorIntegrity < 1.0) { string t = player.ReactorDisabled ? "RCT OFFLINE" : $"RCT {player.ReactorIntegrity * 100:0}%"; DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.ReactorDisabled ? coral : amber); sx += font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X + 10f; }
-            if (player.ShieldGenMaxHp > 0 && player.ShieldGenIntegrity < 1.0) { string t = player.ShieldGenDisabled ? "SHD-G OFFLINE" : $"SHD-G {player.ShieldGenIntegrity * 100:0}%"; DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.ShieldGenDisabled ? coral : amber); }
+            if (player.EngineIntegrity < 1.0) { string t = player.EnginesDisabled ? "ENG OFFLINE" : $"ENG {player.EngineIntegrity * 100:0}%"; float tw = font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X; if (sx + tw <= rightLimit) { DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.EnginesDisabled ? coral : amber); sx += tw + 10f; } }
+            if (player.ReactorMaxHp > 0 && player.ReactorIntegrity < 1.0) { string t = player.ReactorDisabled ? "RCT OFFLINE" : $"RCT {player.ReactorIntegrity * 100:0}%"; float tw = font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X; if (sx + tw <= rightLimit) { DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.ReactorDisabled ? coral : amber); sx += tw + 10f; } }
+            if (player.ShieldGenMaxHp > 0 && player.ShieldGenIntegrity < 1.0) { string t = player.ShieldGenDisabled ? "SHD-G OFFLINE" : $"SHD-G {player.ShieldGenIntegrity * 100:0}%"; float tw = font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X; if (sx + tw <= rightLimit) DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.ShieldGenDisabled ? coral : amber); }
+            if (dmgCtrl2x) DrawString(font, new Vector2(origin.X + panelW - dmgCtrlW - 8f, origin.Y + panelH - 12f), dmgCtrlText, fontSize: 10, modulate: new Color(0.42f, 0.72f, 0.52f)); // muted emerald
         }
     }
 

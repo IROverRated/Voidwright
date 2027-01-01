@@ -1288,19 +1288,41 @@ public partial class Atlas
         }
     }
 
-    // Slice 12: crisp compact world-space subsystem callouts. Drift up
-    // gently, fade over 1.6s, dark backing plate for legibility.
+    // Slice 12/15: crisp compact world-space subsystem callouts. Start
+    // well above the hull (and its below-hull status badge) at
+    // -radius - 34px, drift up gently, fade over 1.6s, dark backing
+    // plate for legibility. De-conflicted at draw time against every
+    // already-placed callout: any pair within 90px horizontally and
+    // 18px vertically is pushed 18px further up, so no two labels
+    // (including callouts for different ships) ever overlap.
     void DrawCallouts()
     {
         if (combatZoom < 0.28f) return;
         var font = ThemeDB.FallbackFont;
+        var placed = new List<Vector2>(fxCallouts.Count); // text-baseline centres already drawn
         foreach (var c in fxCallouts)
         {
             float t = (float)(c.Age / c.Life);
             float alpha = t < 0.12f ? t / 0.12f : 1f - Math.Max(0f, t - 0.55f) / 0.45f;
             if (alpha <= 0f) continue;
-            var p = CombatToScreen(c.X, c.Y) + new Vector2(0, -(float)c.OffsetY - 14f - (float)c.Age * 14f);
+            float radiusPx = 14f;
+            if (combatWorld != null)
+            {
+                var ship = combatWorld.Ships.FirstOrDefault(s => s.Id == c.ShipId);
+                if (ship != null) radiusPx = (float)ship.Hull.Radius * combatZoom;
+            }
+            float offsetY = -radiusPx - 34f - (float)c.OffsetY - (float)c.Age * 14f;
+            var p = CombatToScreen(c.X, c.Y) + new Vector2(0, offsetY);
             float w = font.GetStringSize(c.Text, HorizontalAlignment.Left, -1, 11).X;
+            for (int guard = 0; guard < MaxCallouts; guard++)
+            {
+                bool conflict = false;
+                foreach (var q in placed)
+                    if (Math.Abs(q.X - p.X) < 90f && Math.Abs(q.Y - p.Y) < 18f) { conflict = true; break; }
+                if (!conflict) break;
+                p.Y -= 18f;
+            }
+            placed.Add(p);
             var rect = new Rect2(p - new Vector2(w / 2f - 5f, 13f), new Vector2(w + 10f, 16f));
             DrawRect(rect, new Color(0.05f, 0.06f, 0.08f, 0.78f * alpha));
             DrawRect(rect, new Color(c.Color, 0.55f * alpha), filled: false, width: 1f);
@@ -3104,6 +3126,10 @@ public partial class Atlas
                 {
                     DrawArc(sp, r + 7f, 0, MathF.Tau, 24, new Color(cyan, 0.4f + 0.6f * pulse), 2f, true);
                     DrawString(ThemeDB.FallbackFont, sp + new Vector2(-bw / 2f, r + 24f), "VENTING", fontSize: 9, modulate: cyan);
+                }
+                else if (s.IsCrippled)
+                {
+                    DrawString(ThemeDB.FallbackFont, sp + new Vector2(-bw / 2f, r + 24f), "CRIPPLED", fontSize: 9, modulate: coral);
                 }
             }
         }
