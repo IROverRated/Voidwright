@@ -665,12 +665,19 @@ public partial class Atlas
             if (ship.IsOverloaded) { tag = "OVL"; tagCol = coral; }
             else if (ship.Venting) { tag = "VNT"; tagCol = cyan; }
             float tagW = font.GetStringSize(tag, HorizontalAlignment.Left, -1, 10).X;
+            // Slice 16: prioritized offline-subsystem alert pill, laid out
+            // right-to-left between the class tag and the order/status tag
+            // so it never overlaps the name, class tag, or ATK/VNT/FLAG.
+            string? alert = ship.EnginesDisabled ? "ENG!" : ship.ReactorDisabled ? "RCT!" : ship.ShieldGenDisabled ? "SHD!"
+                : ship.Turrets.Any(t => t.Disabled && t.Def.WeaponKind != "pd") ? "WPN!" : null;
+            Color alertCol = alert is "ENG!" or "SHD!" ? new Color(0.85f, 0.35f, 0.30f) : new Color(1f, 0.78f, 0.25f); // muted crimson / amber
+            float alertW = alert != null ? font.GetStringSize(alert, HorizontalAlignment.Left, -1, 9).X + 8f : 0f;
             // Phase W13: muted 3-letter class tag beside the name, reserving its
             // width (plus gaps) so the truncated name can never reach the
             // right-aligned order/status tag.
             string classTag = ScorecardClassTag(ship.Hull.Role);
             float classTagW = font.GetStringSize(classTag, HorizontalAlignment.Left, -1, 10).X;
-            float nameMaxW = cardW - 32f - classTagW - tagW - 18f;
+            float nameMaxW = cardW - 32f - classTagW - tagW - 18f - (alert != null ? alertW + 6f : 0f);
             string name = ship.Name;
             while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
                 name = name[..^1];
@@ -678,6 +685,13 @@ public partial class Atlas
             canvas.DrawString(font, origin + new Vector2(32f, 13f), name, fontSize: 10, modulate: pale);
             float nameW = font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X;
             canvas.DrawString(font, origin + new Vector2(32f + nameW + 4f, 13f), classTag, fontSize: 10, modulate: dim);
+            if (alert != null)
+            {
+                var alertRect = new Rect2(new Vector2(cardW - tagW - 6f - alertW - 6f, origin.Y + 4f), new Vector2(alertW, 12f));
+                canvas.DrawRect(alertRect, new Color(alertCol, 0.9f));
+                float alertTextW = font.GetStringSize(alert, HorizontalAlignment.Left, -1, 9).X;
+                canvas.DrawString(font, alertRect.Position + new Vector2((alertRect.Size.X - alertTextW) / 2f, 9f), alert, fontSize: 9, modulate: new Color(0.05f, 0.07f, 0.12f));
+            }
             canvas.DrawString(font, origin + new Vector2(cardW - tagW - 6f, 13f), tag, fontSize: 10, modulate: tagCol);
             float barX = origin.X + 32f, barW = cardW - 38f;
             double hullFrac = ship.Hull.MaxHull > 0 ? Math.Clamp(ship.HullHp / ship.Hull.MaxHull, 0.0, 1.0) : 0.0;
@@ -719,6 +733,17 @@ public partial class Atlas
             Vector2 p = center + new Vector2((float)obs.X, (float)obs.Y) * scale;
             if (p.DistanceTo(center) > 76f) p = center + (p - center).Normalized() * 76f;
             DrawCircle(p, Math.Max(2f, (float)obs.Radius * scale), new Color(0.45f, 0.52f, 0.62f, 0.45f));
+        }
+        // Slice 16: active drifting wrecks as tiny dim dark-grey × markers,
+        // drawn under live ships so fallen hulls stay unobtrusive.
+        foreach (var wreck in fxWrecks)
+        {
+            if (wreck.Age >= wreck.Life) continue;
+            Vector2 wp = center + new Vector2((float)wreck.X, (float)wreck.Y) * scale;
+            if (wp.DistanceTo(center) > 76f) wp = center + (wp - center).Normalized() * 76f;
+            var xCol = new Color(0.35f, 0.35f, 0.38f, 0.7f);
+            DrawLine(wp - new Vector2(2.5f, 2.5f), wp + new Vector2(2.5f, 2.5f), xCol, 1f, true);
+            DrawLine(wp + new Vector2(-2.5f, 2.5f), wp + new Vector2(2.5f, -2.5f), xCol, 1f, true);
         }
         foreach (var s in w.Ships)
         {
@@ -767,6 +792,12 @@ public partial class Atlas
             }
             else // fighter (interceptor)
                 DrawCircle(p, 1.5f, s.Team == 0 ? emerald : coral);
+            // Slice 16: subtle amber outline + pip for engine-disabled ships.
+            if (s.EnginesDisabled)
+            {
+                DrawArc(p, 8f, 0, MathF.Tau, 20, new Color(1f, 0.78f, 0.25f, 0.9f), 1.2f, true);
+                DrawCircle(p, 1.5f, new Color(1f, 0.78f, 0.25f, 0.9f));
+            }
         }
         // Hostile missile pings: pulsing amber dots.
         float pulse = 0.5f + 0.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.012f);
