@@ -73,9 +73,10 @@ public partial class Atlas
             return;
         }
         int slot = 0;
-        var fireHot = new Vector3(1.0f, 0.96f, 0.84f);
-        var fireMid = new Vector3(1.0f, 0.48f, 0.12f);
-        var fireCool = new Vector3(0.55f, 0.10f, 0.03f);
+        // Slice 4B: dark molten-crimson / burnt-amber fissures, no bright disc.
+        var fireHot = new Vector3(1.0f, 0.72f, 0.38f);
+        var fireMid = new Vector3(0.85f, 0.22f, 0.05f);
+        var fireCool = new Vector3(0.30f, 0.05f, 0.03f);
         var plasmaHot = new Vector3(1.0f, 0.94f, 1.0f);
         var plasmaMid = new Vector3(0.78f, 0.34f, 1.0f);
         var plasmaCool = new Vector3(0.32f, 0.08f, 0.65f);
@@ -89,7 +90,7 @@ public partial class Atlas
             var ep = CombatToScreen(e.X, e.Y);
             float rad = (float)e.Radius * 3.8f * combatZoom;
             float seed = (float)(Math.Abs((e.X * 0.13 + e.Y * 0.29 + e.Radius * 0.71) % 97.0) + 1.0);
-            explosionShaderPool.SetSlot(slot++, ep, rad, t, seed, fireHot, fireMid, fireCool, 1.15f);
+            explosionShaderPool.SetSlot(slot++, ep, rad, t, seed, fireHot, fireMid, fireCool, 1.0f);
         }
         foreach (var imp in combatWorld.Impacts)
         {
@@ -173,7 +174,7 @@ public partial class Atlas
     struct SmokeFx { public double X, Y, Vx, Vy, Age, Life, Radius; public bool Ember; }
     struct DamageSmokeFx { public double X, Y, Vx, Vy, Age, Life, Radius; public bool Amber; }
     struct MuzzleFx { public double X, Y, Age, Life, Angle; public WeaponArchetype Archetype; public float HeavyScale; }
-    struct DebrisFx { public double X, Y, Vx, Vy, Angle, Spin, Age, Life, Size; }
+    struct DebrisFx { public double X, Y, Vx, Vy, Angle, Spin, Age, Life, Size; public bool Slag; }
     struct EmpFx { public double X, Y, Age, Life, Radius; }
     struct WreckFx { public string HullId; public double X, Y, Vx, Vy, Angle, Spin, Radius, Age, Life; public float SmokeTimer; }
     struct FloaterFx { public double X, Y, Age, Life; public string Text; public Color Color; }
@@ -190,6 +191,7 @@ public partial class Atlas
         public float BrakeRcsTimer; // Phase W11: bow retro-braking RCS accumulator (seconds)
         public float DamageSmokeTimer; // Phase 85: crippled-ship smoke accumulator (seconds)
         public float ArcTimer; // Phase 85: crippled-ship electrical-arc accumulator (seconds)
+        public float FireTimer; // Slice 4B: hull-breach fire/ember accumulator (seconds)
         public double PrevAngle; // Phase 12: previous frame angle for RCS puff detection
         public double RcsDelta; // Phase 12: wrapped angle delta since previous frame
         public readonly Vector2[] Trail = new Vector2[TrailPoints]; // world coords, oldest at Head
@@ -303,10 +305,32 @@ public partial class Atlas
         SpawnFloater(next.X, next.Y, $"CONTROL: {next.Name}", cyan);
     }
 
+    // Slice 4B: mass-weighted, damped shake. Tonnage scales the impulse
+    // (fighter ~0.5x, capital ~2.5x); capped so the HUD stays readable.
+    void AddMassWeightedShake(double mass, double baseAmount)
+    {
+        double scale = Math.Clamp(0.5 + Math.Log(Math.Max(1.0, mass)) / Math.Log(850.0) * 2.0, 0.5, 2.5);
+        shakeIntensity = MathF.Min(18f, shakeIntensity + (float)(baseAmount * scale));
+    }
+
     void SpawnExplosion(double x, double y, double radius, bool isCapital = false)
     {
         if (fxExplosions.Count >= MaxExplosions) fxExplosions.RemoveAt(0);
         fxExplosions.Add(new ExplosionFx { X = x, Y = y, Age = 0, Life = 0.8, Radius = radius });
+        // Slice 4B: fast glowing slag streaks radiating from the detonation.
+        int slagCount = isCapital ? 8 : 4;
+        for (int i = 0; i < slagCount; i++)
+        {
+            if (fxDebris.Count >= MaxDebris) fxDebris.RemoveAt(0);
+            double a = FxRand() * Math.Tau;
+            double speed = isCapital ? 140 + FxRand() * 320 : 110 + FxRand() * 260;
+            fxDebris.Add(new DebrisFx
+            {
+                X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
+                Angle = a, Spin = (FxRand() - 0.5) * 4.0,
+                Age = 0, Life = 0.35 + FxRand() * 0.45, Size = 1.5 + FxRand() * 2.0, Slag = true
+            });
+        }
         if (isCapital) // Phase 23: delayed/wider secondary shockwave ring.
         {
             if (fxExplosions.Count >= MaxExplosions) fxExplosions.RemoveAt(0);
@@ -460,17 +484,18 @@ public partial class Atlas
 
     void SpawnDebris(double x, double y, bool isCapital = false)
     {
-        int count = isCapital ? 10 : 5 + (int)(FxRand() * 3); // capital: 10 shards, else 5-7
+        int count = isCapital ? 14 : 7 + (int)(FxRand() * 3); // capital: 14 shards, else 7-9
         for (int i = 0; i < count; i++)
         {
             if (fxDebris.Count >= MaxDebris) fxDebris.RemoveAt(0);
             double a = FxRand() * Math.Tau;
-            double speed = 20 + FxRand() * 70;
+            bool slag = FxRand() < 0.35; // Slice 4B: some shards are glowing slag streaks
+            double speed = slag ? 120 + FxRand() * 260 : 30 + FxRand() * 110;
             fxDebris.Add(new DebrisFx
             {
                 X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed,
                 Angle = FxRand() * Math.Tau, Spin = (FxRand() - 0.5) * 6.0,
-                Age = 0, Life = 2.5 + FxRand() * 2.0, Size = 2.5 + FxRand() * 4.0
+                Age = 0, Life = slag ? 0.4 + FxRand() * 0.5 : 2.5 + FxRand() * 2.0, Size = slag ? 1.5 + FxRand() * 2.0 : 2.5 + FxRand() * 4.0, Slag = slag
             });
         }
     }
@@ -536,13 +561,16 @@ public partial class Atlas
                 }
             }
         }
-        // Damped screen-shake: exponential decay, deterministic jitter.
-        shakeIntensity *= MathF.Exp(-5f * dt);
+        // Slice 4B: damped mass-weighted shake — quadratic falloff so
+        // small impacts barely move the camera, capital detonations kick
+        // hard then settle; two incommensurate frequencies, no HUD jitter.
+        shakeIntensity *= MathF.Exp(-4.2f * dt);
         if (shakeIntensity <= 0.1f) { shakeIntensity = 0f; shakeOffset = Vector2.Zero; }
         else
         {
             double t = Time.GetTicksMsec() / 1000.0;
-            shakeOffset = new Vector2((float)Math.Sin(t * 47.0), (float)Math.Cos(t * 53.0)) * shakeIntensity * 0.5f;
+            float amp = shakeIntensity * shakeIntensity / 18f * 0.55f;
+            shakeOffset = new Vector2((float)Math.Sin(t * 41.0), (float)Math.Cos(t * 47.0)) * amp;
         }
         foreach (var s in w.Ships)
         {
@@ -589,8 +617,7 @@ public partial class Atlas
                     SpawnExplosion(s.X, s.Y, s.Hull.Radius, isCapital);
                     SpawnDebris(s.X, s.Y, isCapital);
                     SpawnWreck(s);
-                    shakeIntensity += (float)Math.Clamp(6.0 + s.Hull.Radius * 0.1, 6.0, 12.0);
-                    if (isCapital) shakeIntensity += 14f; // Phase 23: capital-ship impulse
+                    AddMassWeightedShake(s.Hull.Mass, isCapital ? 9.0 : 5.0);
                 }
                 if (!st.PrevOverloaded && s.IsOverloaded)
                 {
@@ -630,7 +657,7 @@ public partial class Atlas
                     {
                         float heavyScale = s.Turrets[i].Def.Damage >= 55 ? (float)Math.Clamp(0.85 + s.Turrets[i].Def.Damage / 55.0, 0.9, 2.2) : 1f;
                         if (s.IsPlayerControlled && s.Turrets[i].Def.Damage >= 55)
-                            shakeIntensity = MathF.Min(18f, shakeIntensity + 2.4f);
+                            AddMassWeightedShake(s.Hull.Mass, 1.6);
                         SpawnMuzzle(s.X + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalX - Math.Sin(s.Angle) * s.Turrets[i].Def.LocalY,
                                     s.Y + Math.Sin(s.Angle) * s.Turrets[i].Def.LocalX + Math.Cos(s.Angle) * s.Turrets[i].Def.LocalY,
                                     s.Turrets[i].AimAngle, s.Turrets[i].Def.Archetype, heavyScale);
@@ -656,40 +683,59 @@ public partial class Atlas
             st.Seen = true; st.PrevAlive = s.Alive; st.PrevOverloaded = s.IsOverloaded; st.PrevVenting = s.Venting; st.PrevCrippled = s.IsCrippled; st.PrevSystemActive = s.IsSystemActive; st.PrevFront = s.FrontShield; st.PrevRear = s.RearShield; st.PrevArmor = s.Armor; st.PrevHullHp = s.HullHp; st.PrevAngle = s.Angle; st.PrevOrder = s.Order;
             for (int i = 0; i < s.Turrets.Length && i < st.PrevCooldowns.Length; i++) st.PrevCooldowns[i] = s.Turrets[i].Cooldown;
             st.FrontFlash = Math.Max(0f, st.FrontFlash - dt); st.RearFlash = Math.Max(0f, st.RearFlash - dt);
-            // Visual Slice 18: crippled hulls (<50% HP) trail smoke/embers.
-            // Rate rises as hull falls; pool is capped, so this never grows unbounded.
-            if (s.Alive && !s.Retreated && s.Hull.MaxHull > 0 && s.HullHp < s.Hull.MaxHull * 0.50)
+            // Slice 4B: persistent battle damage. Hull <65% OR armor
+            // stripped (<=10% of MaxArmor) trails charcoal smoke behind
+            // the hull and flickers breach fires; <35% hull adds heavier
+            // smoke/embers and intermittent blue-white electrical arcs.
+            bool armorStripped = s.Hull.MaxArmor > 0 && s.Armor <= s.Hull.MaxArmor * 0.10;
+            double hullFrac = s.Hull.MaxHull > 0 ? s.HullHp / s.Hull.MaxHull : 1.0;
+            bool damaged = s.Alive && !s.Retreated && (hullFrac < 0.65 || armorStripped);
+            bool critical = damaged && hullFrac < 0.35;
+            if (damaged)
             {
-                double frac = s.HullHp / s.Hull.MaxHull; // 0..0.5
+                double severity = Math.Clamp((0.65 - hullFrac) / 0.65 + (armorStripped ? 0.25 : 0.0), 0.1, 1.25);
                 st.SmokeTimer += dt;
-                float interval = (float)(0.35 - 0.23 * (0.5 - frac) / 0.5); // 0.35s at 50% -> 0.12s at 0%
+                float interval = (float)(0.42 - 0.30 * Math.Clamp(severity, 0.0, 1.0)); // 0.42s -> 0.12s
                 while (st.SmokeTimer >= interval)
                 {
                     st.SmokeTimer -= interval;
-                    double a = FxRand() * Math.Tau;
-                    double off = FxRand() * s.Hull.Radius * 0.5;
-                    bool ember = FxRand() < 0.3;
+                    // Trail behind the hull: emit opposite velocity, drift aft.
+                    double a = s.Angle + Math.PI + (FxRand() - 0.5) * 1.2;
+                    double off = FxRand() * s.Hull.Radius * 0.6;
+                    bool ember = FxRand() < (critical ? 0.45 : 0.25);
                     double speed = ember ? 25.0 + FxRand() * 35.0 : 8.0 + FxRand() * 18.0;
                     SpawnSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
-                        Math.Cos(a) * speed - s.Vx * 0.1, Math.Sin(a) * speed - s.Vy * 0.1, ember);
+                        Math.Cos(a) * speed - s.Vx * 0.35, Math.Sin(a) * speed - s.Vy * 0.35, ember);
+                }
+                // Hull-breach fires: flickering ember sparks on the silhouette.
+                st.FireTimer += dt;
+                float fireInterval = critical ? 0.10f : 0.22f;
+                while (st.FireTimer >= fireInterval)
+                {
+                    st.FireTimer -= fireInterval;
+                    double a = FxRand() * Math.Tau;
+                    double off = s.Hull.Radius * (0.55 + FxRand() * 0.45);
+                    SpawnSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
+                        Math.Cos(a) * (20.0 + FxRand() * 30.0) - s.Vx * 0.1,
+                        Math.Sin(a) * (20.0 + FxRand() * 30.0) - s.Vy * 0.1, true);
                 }
             }
-            else st.SmokeTimer = 0f;
-            // Phase 85: crippled (<30% hull) ships smoke and arc when zoomed in.
-            if (s.Alive && !s.Retreated && s.IsCrippled && (float)s.Hull.Radius * combatZoom >= 8f)
+            else { st.SmokeTimer = 0f; st.FireTimer = 0f; }
+            if (critical && (float)s.Hull.Radius * combatZoom >= 8f)
             {
                 st.DamageSmokeTimer += dt;
-                while (st.DamageSmokeTimer >= 0.18f)
+                float smokeInterval = 0.12f; // heavier than the <65% trail
+                while (st.DamageSmokeTimer >= smokeInterval)
                 {
-                    st.DamageSmokeTimer -= 0.18f;
+                    st.DamageSmokeTimer -= smokeInterval;
                     double a = FxRand() * Math.Tau;
                     double off = FxRand() * s.Hull.Radius * 0.5;
                     SpawnDamageSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
-                        (FxRand() - 0.5) * 14.0 - s.Vx * 0.05, (FxRand() - 0.5) * 14.0 - s.Vy * 0.05,
-                        FxRand() < 0.35);
+                        (FxRand() - 0.5) * 14.0 - s.Vx * 0.25, (FxRand() - 0.5) * 14.0 - s.Vy * 0.25,
+                        FxRand() < 0.45);
                 }
                 st.ArcTimer += dt;
-                if (st.ArcTimer >= 0.35f + (float)FxRand() * 0.4f)
+                if (st.ArcTimer >= 0.25f + (float)FxRand() * 0.35f)
                 {
                     st.ArcTimer = 0f;
                     double a = FxRand() * Math.Tau;
@@ -793,6 +839,15 @@ public partial class Atlas
                 }
             }
             else SpawnFlareBurst(imp.X, imp.Y);
+        }
+        // Slice 4B: heavy impacts kick the camera, scaled by target tonnage.
+        foreach (var imp in w.Impacts)
+        {
+            if (imp.RemainingTicks != imp.MaxTicks) continue;
+            if (imp.Kind is not ("hull" or "armor" or "missile_blast" or "plasma_splash")) continue;
+            var tgt = imp.TargetShipId is int tid ? w.Ships.FirstOrDefault(s => s.Id == tid) : null;
+            if (tgt != null && tgt.IsPlayerControlled) AddMassWeightedShake(tgt.Hull.Mass, imp.Kind == "missile_blast" ? 2.2 : 1.2);
+            else if (tgt != null) AddMassWeightedShake(tgt.Hull.Mass, 0.5);
         }
         // Phase 37: continuous BeamLance contact scorch sparks, 1-2 per
         // active hitting beam per frame, capped by the shared spark pool.
@@ -2481,7 +2536,12 @@ public partial class Atlas
             {
                 // Sprites point UP (-Y); ship.Angle == 0 points RIGHT (+X).
                 bool cloaked = s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.PhaseCloak;
-                SpriteBank.DrawCentered(this, sprite, sp, (float)s.Angle + MathF.PI * 0.5f, (float)(s.Hull.Radius * 2.6) * combatZoom, cloaked ? new Color(0.75f, 0.65f, 1f, 0.35f) : null);
+                // Slice 4B: scorch the hull sprite as damage mounts (no sprite art change).
+                double hullFracD = s.Hull.MaxHull > 0 ? s.HullHp / s.Hull.MaxHull : 1.0;
+                bool armorStrippedD = s.Hull.MaxArmor > 0 && s.Armor <= s.Hull.MaxArmor * 0.10;
+                Color? spriteMod = cloaked ? new Color(0.75f, 0.65f, 1f, 0.35f)
+                    : hullFracD < 0.65 || armorStrippedD ? new Color(0.62f, 0.58f, 0.56f, 1f) : null;
+                SpriteBank.DrawCentered(this, sprite, sp, (float)s.Angle + MathF.PI * 0.5f, (float)(s.Hull.Radius * 2.6) * combatZoom, spriteMod);
             }
             else
             {
@@ -2490,6 +2550,38 @@ public partial class Atlas
                     : [sp + fwd * r * 1.25f, sp - fwd * r * 0.85f + right * r * 0.85f, sp - fwd * r * 0.45f, sp - fwd * r * 0.85f - right * r * 0.85f];
                 DrawColoredPolygon(poly, new Color("1c2f48"));
                 DrawPolyline([.. poly, poly[0]], teamCol, 1.6f, true);
+            }
+            // Slice 4B: flickering hull-breach fires on the silhouette
+            // (<65% hull or stripped armor); <35% adds blue-white arcs.
+            {
+                double hullFracD = s.Hull.MaxHull > 0 ? s.HullHp / s.Hull.MaxHull : 1.0;
+                bool armorStrippedD = s.Hull.MaxArmor > 0 && s.Armor <= s.Hull.MaxArmor * 0.10;
+                if ((hullFracD < 0.65 || armorStrippedD) && r >= 8f)
+                {
+                    double nowSecD = Time.GetTicksMsec() / 1000.0;
+                    int breachCount = hullFracD < 0.35 ? 3 : 2;
+                    for (int bi = 0; bi < breachCount; bi++)
+                    {
+                        double ba = s.Angle + bi * 2.1 + s.Id * 0.7;
+                        float flick = 0.55f + 0.45f * MathF.Sin((float)(nowSecD * (9.0 + bi * 3.1) + s.Id * 2.399 + bi * 1.7));
+                        var bp = sp + new Vector2((float)Math.Cos(ba), (float)Math.Sin(ba)) * r * 0.85f;
+                        DrawCircle(bp, Math.Max(1.5f, r * 0.10f) * flick, new Color(0.85f, 0.22f, 0.05f, 0.85f * flick));
+                        DrawCircle(bp, Math.Max(1f, r * 0.05f) * flick, new Color(1f, 0.72f, 0.38f, 0.95f * flick));
+                    }
+                    if (hullFracD < 0.35)
+                    {
+                        // Quantized seed so arcs jump in short bursts, not per-frame noise.
+                        ulong arcSeed = (ulong)(nowSecD * 14.0) * 2654435761UL ^ (ulong)(s.Id * 40503);
+                        var arcPts = new Vector2[4];
+                        for (int ai = 0; ai < arcPts.Length; ai++)
+                        {
+                            arcSeed = arcSeed * 6364136223846793005UL + 1442695040888963407UL;
+                            double aa = s.Angle + (arcSeed % 628) / 100.0 + ai * 0.55;
+                            arcPts[ai] = sp + new Vector2((float)Math.Cos(aa), (float)Math.Sin(aa)) * (r * (0.8f + ((arcSeed >> 33) % 30) / 100f));
+                        }
+                        DrawPolyline(arcPts, new Color(0.6f, 0.85f, 1f, 0.85f), 1.3f, true);
+                    }
+                }
             }
 
             // Phase W6: visible rotating turret barrels on capital/destroyer
@@ -2652,7 +2744,7 @@ public partial class Atlas
                 float jetLen = baseR * (1.2f + 2.4f * easeOut) * (0.55f + 0.45f * NextR());
                 var jDir = new Vector2(MathF.Cos(a), MathF.Sin(a));
                 var jPerp = new Vector2(-jDir.Y, jDir.X);
-                DrawTaperedStreak(ep + jDir * jetLen, ep + jDir * (baseR * 0.35f), jPerp, baseR * 0.16f * inv, new Color(1f, 0.52f, 0.14f, inv * inv * 0.42f));
+                DrawTaperedStreak(ep + jDir * jetLen, ep + jDir * (baseR * 0.35f), jPerp, baseR * 0.16f * inv, new Color(0.85f, 0.22f, 0.05f, inv * inv * 0.38f));
             }
         }
 
@@ -2738,6 +2830,19 @@ public partial class Atlas
             var fwd = new Vector2((float)Math.Cos(d.Angle), (float)Math.Sin(d.Angle));
             var perp = new Vector2(-fwd.Y, fwd.X);
             float sz = (float)d.Size * combatZoom;
+            if (d.Slag) // Slice 4B: glowing slag streak along velocity
+            {
+                var vel = new Vector2((float)d.Vx, (float)d.Vy);
+                float spd = vel.Length();
+                if (spd > 1f)
+                {
+                    var dir = vel / spd;
+                    var sPerp = new Vector2(-dir.Y, dir.X);
+                    DrawTaperedStreak(dp + dir * sz * 0.5f, dp - dir * sz * 3.0f, sPerp, sz * 0.35f * inv, new Color(1f, 0.48f, 0.14f, inv * 0.9f));
+                    DrawCircle(dp, sz * 0.4f, new Color(1f, 0.85f, 0.55f, inv * 0.95f));
+                }
+                continue;
+            }
             // Jagged asymmetric hull-plate shard with sunlit edge & fresh molten glow
             Vector2 p0 = dp + fwd * sz * 1.1f;
             Vector2 p1 = dp + fwd * sz * 0.25f + perp * sz * 0.65f;
