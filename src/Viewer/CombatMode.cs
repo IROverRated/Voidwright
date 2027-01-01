@@ -403,25 +403,28 @@ public partial class Atlas
     }
 
     // Visual Slice 18: one capped smoke puff or ember from a crippled hull.
-    void SpawnSmoke(double x, double y, double vx, double vy, bool ember)
+    // Slice 18 (atmosphere): scale multiplies both lifetime and radius so
+    // damaged heavy hulls (>=150t) trail a visibly larger, longer plume.
+    void SpawnSmoke(double x, double y, double vx, double vy, bool ember, float scale = 1f)
     {
         if (fxSmoke.Count >= MaxSmoke) fxSmoke.RemoveAt(0);
         fxSmoke.Add(new SmokeFx
         {
             X = x, Y = y, Vx = vx, Vy = vy, Age = 0,
-            Life = ember ? 0.5 + FxRand() * 0.4 : 1.2 + FxRand() * 0.8,
-            Radius = ember ? 1.5 : 4.0 + FxRand() * 3.0, Ember = ember
+            Life = (ember ? 0.5 + FxRand() * 0.4 : 1.2 + FxRand() * 0.8) * scale,
+            Radius = (ember ? 1.5 : 4.0 + FxRand() * 3.0) * scale, Ember = ember
         });
     }
 
     // Phase 85: one capped slow-drifting charcoal/amber puff from a crippled hull.
-    void SpawnDamageSmoke(double x, double y, double vx, double vy, bool amber)
+    // Slice 18 (atmosphere): scale multiplies both lifetime and radius.
+    void SpawnDamageSmoke(double x, double y, double vx, double vy, bool amber, float scale = 1f)
     {
         if (fxDamageSmoke.Count >= MaxDamageSmoke) fxDamageSmoke.RemoveAt(0);
         fxDamageSmoke.Add(new DamageSmokeFx
         {
             X = x, Y = y, Vx = vx, Vy = vy, Age = 0,
-            Life = 1.4 + FxRand() * 1.0, Radius = 3.5 + FxRand() * 3.0, Amber = amber
+            Life = (1.4 + FxRand() * 1.0) * scale, Radius = (3.5 + FxRand() * 3.0) * scale, Amber = amber
         });
     }
 
@@ -876,6 +879,10 @@ public partial class Atlas
             bool critical = damaged && hullFrac < 0.35;
             if (damaged)
             {
+                // Slice 18 (atmosphere): heavy hulls (>=150t: destroyers,
+                // cruisers, carriers) get 1.35x smoke lifetime/size so a
+                // battered capital visibly trails a grim plume.
+                float heavySmokeScale = s.Hull.Mass >= 150.0 ? 1.35f : 1f;
                 double severity = Math.Clamp((0.65 - hullFrac) / 0.65 + (armorStripped ? 0.25 : 0.0), 0.1, 1.25);
                 st.SmokeTimer += dt;
                 float interval = (float)(0.42 - 0.30 * Math.Clamp(severity, 0.0, 1.0)); // 0.42s -> 0.12s
@@ -888,7 +895,7 @@ public partial class Atlas
                     bool ember = FxRand() < (critical ? 0.45 : 0.25);
                     double speed = ember ? 25.0 + FxRand() * 35.0 : 8.0 + FxRand() * 18.0;
                     SpawnSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
-                        Math.Cos(a) * speed - s.Vx * 0.35, Math.Sin(a) * speed - s.Vy * 0.35, ember);
+                        Math.Cos(a) * speed - s.Vx * 0.35, Math.Sin(a) * speed - s.Vy * 0.35, ember, heavySmokeScale);
                 }
                 // Hull-breach fires: flickering ember sparks on the silhouette.
                 st.FireTimer += dt;
@@ -900,7 +907,7 @@ public partial class Atlas
                     double off = s.Hull.Radius * (0.55 + FxRand() * 0.45);
                     SpawnSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
                         Math.Cos(a) * (20.0 + FxRand() * 30.0) - s.Vx * 0.1,
-                        Math.Sin(a) * (20.0 + FxRand() * 30.0) - s.Vy * 0.1, true);
+                        Math.Sin(a) * (20.0 + FxRand() * 30.0) - s.Vy * 0.1, true, heavySmokeScale);
                 }
             }
             else { st.SmokeTimer = 0f; st.FireTimer = 0f; }
@@ -915,7 +922,7 @@ public partial class Atlas
                     double off = FxRand() * s.Hull.Radius * 0.5;
                     SpawnDamageSmoke(s.X + Math.Cos(a) * off, s.Y + Math.Sin(a) * off,
                         (FxRand() - 0.5) * 14.0 - s.Vx * 0.25, (FxRand() - 0.5) * 14.0 - s.Vy * 0.25,
-                        FxRand() < 0.45);
+                        FxRand() < 0.45, s.Hull.Mass >= 150.0 ? 1.35f : 1f);
                 }
                 st.ArcTimer += dt;
                 if (st.ArcTimer >= 0.25f + (float)FxRand() * 0.35f)
@@ -2665,6 +2672,34 @@ public partial class Atlas
         }
     }
 
+    // Slice 18 (atmosphere): 52 deterministic drifting void-dust / battle-ash
+    // motes at 0.35x camera parallax, drawn behind grid/ships so tactical
+    // readability is untouched. Charcoal/warm-grey, alpha 0.08..0.18, with
+    // slow sinusoidal drift (phase from the same integer hash as the
+    // starfield, so positions are stable per seed and allocation-free).
+    void DrawCombatVoidDust(Rect2 playArea, int seed)
+    {
+        if (playArea.Size.X <= 0f || playArea.Size.Y <= 0f) return;
+        double t = Time.GetTicksMsec() / 1000.0;
+        for (int i = 0; i < 52; i++)
+        {
+            uint h = CombatStarHash(i, 2, seed);
+            float driftX = (float)Math.Sin(t * (0.10 + CombatStarFrac(h, 20) * 0.12) + CombatStarFrac(h, 30) * Math.Tau) * 6f;
+            float driftY = (float)Math.Cos(t * (0.08 + CombatStarFrac(h, 20) * 0.10) + CombatStarFrac(h, 30) * Math.Tau) * 5f;
+            Vector2 pos = playArea.Position + new Vector2(
+                CombatStarMod(CombatStarFrac(h, 0) * playArea.Size.X - combatCamPos.X * 0.35f + driftX, playArea.Size.X),
+                CombatStarMod(CombatStarFrac(h, 10) * playArea.Size.Y - combatCamPos.Y * 0.35f + driftY, playArea.Size.Y));
+            Color tint = (h % 3u) switch
+            {
+                0u => new Color(0.32f, 0.30f, 0.29f), // charcoal
+                1u => new Color(0.55f, 0.50f, 0.44f), // warm grey
+                _ => new Color(0.42f, 0.40f, 0.38f),  // battle ash
+            };
+            DrawCircle(pos, 0.8f + CombatStarFrac(h, 30) * 0.8f, // 0.8..1.6
+                new Color(tint, 0.08f + CombatStarFrac(h, 20) * 0.10f)); // 0.08..0.18
+        }
+    }
+
     // Phase 92: 4 diagonal hit-marker ticks around the locked target,
     // expanding slightly (r+6 -> r+14px) and fading as the timer decays.
     void DrawHitMarker(CombatWorld w)
@@ -2700,7 +2735,9 @@ public partial class Atlas
         Vector2 backdropVel = backdropPlayer != null ? new Vector2((float)backdropPlayer.Vx, (float)backdropPlayer.Vy) : Vector2.Zero;
         SpaceBackdrop.Draw(this, Size, combatCamPos, backdropVel, w.Seed);
         // Phase 92: parallax combat starfield, before grid/asteroids/ships.
-        DrawCombatStarfield(new Rect2(new Vector2(LeftWidth, 0f), new Vector2(Math.Max(0f, Size.X - ActiveRightWidth - LeftWidth), Size.Y)), w.Seed);
+        var combatPlayArea = new Rect2(new Vector2(LeftWidth, 0f), new Vector2(Math.Max(0f, Size.X - ActiveRightWidth - LeftWidth), Size.Y));
+        DrawCombatStarfield(combatPlayArea, w.Seed);
+        DrawCombatVoidDust(combatPlayArea, w.Seed);
 
         float gridStep = 250f * combatZoom;
         if (gridStep >= 22f)
