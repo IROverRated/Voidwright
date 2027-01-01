@@ -165,6 +165,11 @@ public sealed class CombatShip
     /// carrier/cruiser enters its broadside band it holds until the
     /// target leaves the wider exit band, preventing thrust oscillation.</summary>
     public bool InStandoffBand { get; set; }
+    /// <summary>Slice 11: broadside side presented in standoff band.
+    /// +1 = starboard, -1 = port, 0 = unset (chosen from armor state).
+    /// Flips only when the fresh broadside beats the exposed one by
+    /// at least 20% of max armor (hysteresis).</summary>
+    public int BroadsideSide { get; set; }
     /// <summary>Hull fraction at last break-off; a new break-off only
     /// re-triggers if hull dropped a further 10% since then, so a hurt
     /// ship cannot enter a stable break-off/chase loop with a pursuer.</summary>

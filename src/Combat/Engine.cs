@@ -130,6 +130,35 @@ public static class CombatEngine
 
     public static void SyncArmorTotal(CombatShip s) => s.Armor = s.ForeArmor + s.PortArmor + s.StarboardArmor + s.AftArmor;
 
+    /// <summary>Slice 11: choose which broadside a heavy hull presents in
+    /// its standoff band. +1 = starboard, -1 = port. Unset ships take the
+    /// fresher side (parity tie-break, preserving the historical Id-based
+    /// side). Once set, the side only flips when the fresh broadside is
+    /// at least 20% of max armor fresher than the exposed one, so a
+    /// stripped side is abandoned without flicker.</summary>
+    public static int ChooseBroadsideSide(CombatShip s)
+    {
+        double portFrac = s.PortArmorMax > 0 ? s.PortArmor / s.PortArmorMax : 1.0;
+        double starFrac = s.StarboardArmorMax > 0 ? s.StarboardArmor / s.StarboardArmorMax : 1.0;
+        if (s.BroadsideSide == 0)
+            s.BroadsideSide = starFrac > portFrac ? 1 : starFrac < portFrac ? -1 : (s.Id % 2 == 0 ? -1 : 1);
+        else
+        {
+            double current = s.BroadsideSide > 0 ? starFrac : portFrac;
+            double fresh = s.BroadsideSide > 0 ? portFrac : starFrac;
+            if (fresh - current >= 0.20) s.BroadsideSide = -s.BroadsideSide;
+        }
+        return s.BroadsideSide;
+    }
+
+    static bool IsCapitalTarget(CombatShip enemy) => enemy.Hull.Role is "cruiser" or "carrier";
+    static void SteerToSternPoint(CombatWorld world, CombatShip s, CombatShip enemy, double dist = 210.0)
+    {
+        double sternX = enemy.X - Math.Cos(enemy.Angle) * dist;
+        double sternY = enemy.Y - Math.Sin(enemy.Angle) * dist;
+        SteerTowardsAngle(world, s, Math.Atan2(sternY - s.Y, sternX - s.X), thrust: true);
+    }
+
     static void ReconcileQuadrantsFromTotal(CombatShip s)
     {
         double sum = s.ForeArmor + s.PortArmor + s.StarboardArmor + s.AftArmor;
@@ -1120,7 +1149,12 @@ public static class CombatEngine
         if (s.Order == FleetOrder.Flank)
         {
             var flankTarget = PickTarget(world, s);
-            if (flankTarget != null)
+            if (flankTarget != null && IsCapitalTarget(flankTarget))
+            {
+                // Slice 11: hunt the stern / aft quadrant of capital hulls.
+                SteerToSternPoint(world, s, flankTarget);
+            }
+            else if (flankTarget != null)
             {
                 double dx = flankTarget.X - s.X, dy = flankTarget.Y - s.Y;
                 double d = Math.Sqrt(dx * dx + dy * dy);
@@ -1221,6 +1255,15 @@ public static class CombatEngine
                 return;
             }
 
+            // Slice 11: flankers hunt the stern / aft quadrant of capital
+            // hulls (behind enemy.Angle + PI) instead of circling blindly.
+            if (s.Doctrine == AiDoctrine.Flanker && IsCapitalTarget(enemy))
+            {
+                SteerToSternPoint(world, s, enemy);
+                FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                return;
+            }
+
             // Opening approach (first 5s): angle toward the enemy centroid
             // instead of charging head-on, so fleets meet at an angle and
             // flankers/snipers take up their geometry before weapons range.
@@ -1270,7 +1313,9 @@ public static class CombatEngine
                     else if (s.InStandoffBand && d > 760) s.InStandoffBand = false;
                     if (s.InStandoffBand)
                     {
-                        SteerTowardsAngle(world, s, toEnemy + 0.85 * side, thrust: false);
+                        // Slice 11: present the fresher broadside (starboard
+                        // = enemy bearing +45..135deg relative to heading).
+                        SteerTowardsAngle(world, s, toEnemy - 1.15 * ChooseBroadsideSide(s), thrust: false);
                         s.Vx *= CoastDrag(s);
                         s.Vy *= CoastDrag(s);
                     }
@@ -1287,7 +1332,8 @@ public static class CombatEngine
                     else if (s.InStandoffBand && (d < 320 || d > 620)) s.InStandoffBand = false;
                     if (s.InStandoffBand)
                     {
-                        SteerTowardsAngle(world, s, toEnemy + 0.72 * side, thrust: false);
+                        // Slice 11: present the fresher broadside.
+                        SteerTowardsAngle(world, s, toEnemy - 1.05 * ChooseBroadsideSide(s), thrust: false);
                         s.Vx *= CoastDrag(s);
                         s.Vy *= CoastDrag(s);
                     }

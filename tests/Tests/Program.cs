@@ -4427,6 +4427,35 @@ Test("Slice 10 broadside port hits deplete PortArmor while StarboardArmor intact
     Assert(s.StarboardArmor==100 && s.ForeArmor==100 && s.AftArmor==100,"other quadrants intact");
     Assert(s.HullHp<200,$"overflow penetrated to hull, HullHp={s.HullHp}");
 });
+Test("Slice 11 cruiser with depleted PortArmor presents starboard broadside",()=>{
+    var w=new CombatWorld{ScenarioName="s11-broadside",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var cruiser=CombatEngine.SpawnShip(w,"Cruiser",0,"cruiser_heavy",0,0,0,FleetOrder.Attack);
+    var enemy=CombatEngine.SpawnShip(w,"Enemy",1,"patrol_frigate",470,0,0,FleetOrder.Hold);
+    foreach(var t in cruiser.Turrets) t.Cooldown=10000;
+    foreach(var t in enemy.Turrets) t.Cooldown=10000;
+    cruiser.PortArmor=0; // stripped port broadside
+    cruiser.StarboardArmor=cruiser.StarboardArmorMax; // intact starboard
+    CombatEngine.SyncArmorTotal(cruiser);
+    for(int i=0;i<150;i++){ CombatEngine.Step(w); enemy.X=470; enemy.Y=0; enemy.Angle=0; enemy.Vx=0; enemy.Vy=0; }
+    Assert(cruiser.InStandoffBand,$"cruiser in standoff band (d={Math.Sqrt(enemy.X*enemy.X+enemy.Y*enemy.Y):F1})");
+    Assert(CombatEngine.ChooseBroadsideSide(cruiser)==1,$"starboard chosen, got {cruiser.BroadsideSide}");
+    double rel=Math.Atan2(Math.Sin(Math.Atan2(enemy.Y-cruiser.Y,enemy.X-cruiser.X)-cruiser.Angle),Math.Cos(Math.Atan2(enemy.Y-cruiser.Y,enemy.X-cruiser.X)-cruiser.Angle));
+    Assert(CombatEngine.GetArmorQuadrant(cruiser,Math.Atan2(enemy.Y-cruiser.Y,enemy.X-cruiser.X))==1,$"enemy in starboard quadrant (rel={rel:F2})");
+    Assert(rel>Math.PI/4 && rel<3*Math.PI/4,$"enemy bearing in starboard arc rel={rel:F2}");
+});
+Test("Slice 11 flanker maneuvers behind cruiser stern over 150 ticks",()=>{
+    var w=new CombatWorld{ScenarioName="s11-flanker",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var cruiser=CombatEngine.SpawnShip(w,"Cruiser",1,"cruiser_heavy",0,0,0,FleetOrder.Hold);
+    var flanker=CombatEngine.SpawnShip(w,"Flanker",0,"interceptor",600,0,0,FleetOrder.Attack);
+    flanker.Doctrine=AiDoctrine.Flanker;
+    foreach(var t in cruiser.Turrets) t.Cooldown=10000;
+    foreach(var t in flanker.Turrets) t.Cooldown=10000;
+    for(int i=0;i<150;i++){ CombatEngine.Step(w); cruiser.X=0; cruiser.Y=0; cruiser.Angle=0; cruiser.Vx=0; cruiser.Vy=0; }
+    Assert(flanker.Alive,"flanker survives");
+    Assert(CombatEngine.IsInRearFlankArc(flanker,cruiser),"flanker in rear flank arc (pos {flanker.X:F1},{flanker.Y:F1})");
+    double d=Math.Sqrt(flanker.X*flanker.X+flanker.Y*flanker.Y);
+    Assert(d<420,$"flanker closed to stern arc (d={d:F1})");
+});
 Test("Slice 10 all six skirmish scenarios deterministic and zero-NaN over 300 ticks with quadrant armor",()=>{
     string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel","bastion_siege","asteroid_ambush"];
     foreach(var id in ids){
