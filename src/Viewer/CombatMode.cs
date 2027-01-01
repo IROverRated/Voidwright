@@ -925,6 +925,41 @@ public partial class Atlas
     // Length scales with speed/maxSpeed; BurnDrive boosts 1.7x with a bloom
     // ring. Large hulls (Radius >= 18, cruiser/carrier/destroyer/freighter)
     // get twin rear nozzles; smaller hulls get one focused main plume.
+    // Slice 5: dark aft smoke + orange/blue sparks for damaged/disabled
+    // engines, and intermittent sparks/smoke at disabled turret mounts.
+    void DrawSubsystemDamageFx(CombatShip s, Vector2 sp, Vector2 fwd, Vector2 right, float r, int tick)
+    {
+        if (r < 2.5f) return;
+        if (s.EngineIntegrity < 0.6)
+        {
+            float sputter = 0.5f + 0.5f * MathF.Sin(tick * 0.7f + s.Id * 2.399f);
+            for (int k = 0; k < 3; k++)
+            {
+                float back = r * (1.2f + 0.45f * k + 0.2f * sputter);
+                float side = ((k * 37 + s.Id * 11) % 5 - 2) * r * 0.18f;
+                DrawCircle(sp - fwd * back + right * side, r * (0.28f + 0.08f * k), new Color(0.12f, 0.11f, 0.11f, 0.35f - 0.07f * k));
+            }
+            if ((tick + s.Id * 7) % 3 == 0)
+            {
+                Vector2 stern = sp - fwd * r * 0.9f;
+                DrawLine(stern, stern - fwd * r * 0.5f + right * r * 0.3f, new Color(1f, 0.55f, 0.15f, 0.9f), 1.4f, true);
+                DrawLine(stern, stern - fwd * r * 0.4f - right * r * 0.25f, new Color(0.45f, 0.7f, 1f, 0.9f), 1.2f, true);
+            }
+        }
+        double cosA = Math.Cos(s.Angle), sinA = Math.Sin(s.Angle);
+        for (int i = 0; i < s.Turrets.Length; i++)
+        {
+            if (!s.Turrets[i].Disabled) continue;
+            var hp = s.Turrets[i].Def;
+            Vector2 mount = sp + new Vector2((float)(hp.LocalX * cosA - hp.LocalY * sinA), (float)(hp.LocalX * sinA + hp.LocalY * cosA)) * combatZoom;
+            if ((tick + i * 13 + s.Id * 7) % 9 < 4)
+            {
+                DrawCircle(mount, 2.2f, new Color(0.15f, 0.14f, 0.14f, 0.5f));
+                DrawLine(mount, mount + new Vector2((float)Math.Cos(tick * 1.3f + i), (float)Math.Sin(tick * 1.3f + i)) * 5f, new Color(1f, 0.6f, 0.2f, 0.9f), 1.2f, true);
+            }
+        }
+    }
+
     void DrawEngineExhaustPlume(CombatShip s, Vector2 sp, Vector2 fwd, Vector2 right, float r, int tick)
     {
         double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
@@ -942,7 +977,7 @@ public partial class Atlas
         float flicker = capital ? 0.94f + 0.06f * MathF.Sin(tick * 0.18f + s.Id * 2.399f)
             : lightCraft ? 0.90f + 0.10f * MathF.Sin(tick * 1.6f + s.Id * 2.399f)
             : 0.92f + 0.08f * MathF.Sin(tick * 0.9f + s.Id * 2.399f);
-        float plumeLen = r * (1.0f + 1.8f * frac) * flicker * (burnDrive ? 1.7f : 1f) * (lightCraft ? 1.18f : 1f);
+        float plumeLen = r * (1.0f + 1.8f * frac) * flicker * (burnDrive ? 1.7f : 1f) * (lightCraft ? 1.18f : 1f) * (0.35f + 0.65f * (float)s.EngineIntegrity);
         float plumeHalf = r * (0.22f + 0.12f * frac) * flicker * (capital ? 1.45f : lightCraft ? 0.7f : 1f);
         // Gritty naval exhaust: hot pale-white/amber core at the nozzle fading
         // into muted smoky steel-grey / desaturated amber-blue plume. No neon.
@@ -2486,7 +2521,9 @@ public partial class Atlas
             }
 
             // Phase 85: faction-tinted dynamic exhaust plume (drawn before hull/sprite).
-            DrawEngineExhaustPlume(s, sp, fwd, right, r, w.Tick);
+            // Slice 5: disabled engines cut the plume; damaged engines get smoke/sparks.
+            if (!s.EnginesDisabled) DrawEngineExhaustPlume(s, sp, fwd, right, r, w.Tick);
+            DrawSubsystemDamageFx(s, sp, fwd, right, r, w.Tick);
 
             // Phase 37: sideways flux-venting exhaust plumes from both flanks.
             if (s.Venting && s.Alive && !s.Retreated && r >= 10f)

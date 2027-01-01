@@ -104,6 +104,8 @@ public partial class Atlas
         }
         else
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
+        if (player.EngineIntegrity < 1.0)
+            DrawString(font, origin + new Vector2(10f, panelH - 12f), player.EnginesDisabled ? "ENG OFFLINE" : $"ENG {player.EngineIntegrity * 100:0}%", fontSize: 10, modulate: player.EnginesDisabled ? coral : amber);
     }
 
     // Phase 80: diegetic incoming-missile warning pill, right above the
@@ -296,7 +298,7 @@ public partial class Atlas
             canvas.DrawString(font, badgeRect.Position + new Vector2((badgeRect.Size.X - badgeTextW) / 2f, 11f), badge, fontSize: 9, modulate: new Color(0.05f, 0.07f, 0.12f));
             // Flux/shot or range readout at the right edge (measured first so the
             // name truncation can reserve its width and never overlap it).
-            string readout = turret.HoldFire ? "HOLD" : turret.Def.BeamDurationTicks > 0 ? $"{turret.Def.Range:0}u" : $"{turret.Def.Damage:0} dmg";
+            string readout = turret.Disabled ? "[OFFLINE]" : turret.HoldFire ? "HOLD" : turret.Def.BeamDurationTicks > 0 ? $"{turret.Def.Range:0}u" : $"{turret.Def.Damage:0} dmg";
             float statW = font.GetStringSize(readout, HorizontalAlignment.Left, -1, 9).X;
             float statX = fBadgeRect.Position.X - statW - 6f;
             float nameMaxW = slotW - 38f - (fBadgeW + statW + 16f);
@@ -304,15 +306,15 @@ public partial class Atlas
             while (name.Length > 1 && font.GetStringSize(name, HorizontalAlignment.Left, -1, 10).X > nameMaxW)
                 name = name[..^1];
             if (name != turret.Def.Name && name.Length > 1) name = name[..^1] + "…";
-            canvas.DrawString(font, origin + new Vector2(38f, slotH * 0.5f + 3.5f), name, fontSize: 10, modulate: pale);
-            canvas.DrawString(font, new Vector2(statX, origin.Y + slotH * 0.5f + 3.5f), readout, fontSize: 9, modulate: turret.HoldFire ? amber : dim);
+            canvas.DrawString(font, origin + new Vector2(38f, slotH * 0.5f + 3.5f), name, fontSize: 10, modulate: turret.Disabled ? new Color(0.55f, 0.5f, 0.5f) : pale);
+            canvas.DrawString(font, new Vector2(statX, origin.Y + slotH * 0.5f + 3.5f), readout, fontSize: 9, modulate: turret.Disabled ? new Color(0.85f, 0.35f, 0.3f) : turret.HoldFire ? amber : dim);
             // Reload bar along the bottom edge.
             float frac = turret.Cooldown <= 0 ? 1f
                 : turret.Def.CooldownTicks > 0 ? (float)Math.Clamp(1.0 - (double)turret.Cooldown / turret.Def.CooldownTicks, 0.0, 1.0) : 1f;
             var barPos = origin + new Vector2(4f, slotH - 4f);
             float barW = slotW - 8f;
             canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 3f)), new Color(0.09f, 0.14f, 0.22f, 0.95f));
-            if (!turret.HoldFire && frac > 0)
+            if (!turret.Disabled && !turret.HoldFire && frac > 0)
             {
                 Color fill = fluxBlocked ? new Color(0.7f, 0.2f, 0.15f, 0.6f) : badgeCol;
                 canvas.DrawRect(new Rect2(barPos, new Vector2(barW * frac, 3f)), fill);
@@ -474,6 +476,8 @@ public partial class Atlas
         canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), HudBorder, filled: false, width: 1f);
         canvas.DrawString(font, new Vector2(barX + barW + 6f, y), $"{target.TotalFlux:0}/{target.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
         string sysText = target.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE" : target.IsSystemActive ? $"SYS: {target.Hull.ShipSystem}  ACTIVE" : $"SYS: {target.Hull.ShipSystem}";
+        if (target.EngineIntegrity < 1.0)
+            canvas.DrawString(font, origin + new Vector2(10f, panelH - 38f), target.EnginesDisabled ? "ENG OFFLINE" : $"ENG {target.EngineIntegrity * 100:0}%", fontSize: 10, modulate: target.EnginesDisabled ? coral : amber);
         canvas.DrawString(font, origin + new Vector2(10f, panelH - 24f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
         // Phase 83: role + fitted-DPS telemetry on its own bottom row, with
         // right-aligned status/flank tags kept clear of the left-hand text.

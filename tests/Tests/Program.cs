@@ -4390,4 +4390,47 @@ Test("Slice 3 AllSixScenarios_WidenedSeparationActiveFinite300Ticks",()=>{
         Assert(w.Ships.Sum(s=>s.BattleDamageDealt)>0,$"{id} damage dealt");
     }
 });
+Test("Slice 5 stern hits damage engines, degrade speed/turn, and log subsystem_disabled",()=>{
+    var w1=new CombatWorld{ ScenarioName="s5-engines", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var damaged=CombatEngine.SpawnShip(w1,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    damaged.ShieldsUp=false; damaged.FrontShield=0; damaged.RearShield=0; damaged.Armor=0; damaged.HullHp=damaged.Hull.MaxHull; damaged.EngineHp=5;
+    double r0=damaged.Hull.Radius; w1.Projectiles.Add(new Projectile{ Id=w1.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=-r0-8, Y=0, Vx=300, Vy=0, Damage=40, DamageType=DamageType.HighExplosive, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    CombatEngine.Step(w1);
+    Assert(damaged.EnginesDisabled && damaged.EngineIntegrity==0,$"stern hit disables engines (Hp={damaged.EngineHp})");
+    Assert(w1.Events.Any(e=>e.Kind=="subsystem_disabled" && e.Detail.Contains("Engines disabled")),"engines disabled event logged");
+    var w2=new CombatWorld{ ScenarioName="s5-engines", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var fresh=CombatEngine.SpawnShip(w2,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    var inp=new PlayerFlightInput(Thrust:true,Brake:false,TurnLeft:false,TurnRight:true,Fire:false);
+    for(int i=0;i<30;i++){ CombatEngine.Step(w1,inp); CombatEngine.Step(w2,inp); }
+    Assert(damaged.AngularVel<fresh.AngularVel,$"damaged turn slower ({damaged.AngularVel} vs {fresh.AngularVel})");
+    Assert(Math.Sqrt(damaged.Vx*damaged.Vx+damaged.Vy*damaged.Vy)<Math.Sqrt(fresh.Vx*fresh.Vx+fresh.Vy*fresh.Vy),"damaged speed lower");
+    Assert(double.IsFinite(damaged.Vx)&&double.IsFinite(damaged.AngularVel),"finite after engine loss");
+});
+Test("Slice 5 turret-arc hits disable a turret, stop it firing, and log subsystem_disabled",()=>{
+    var w=new CombatWorld{ ScenarioName="s5-turret", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    CombatEngine.SpawnShip(w,"Enemy",1,"interceptor",200,0,Math.PI,FleetOrder.Hold);
+    s.ShieldsUp=false; s.FrontShield=0; s.RearShield=0; s.Armor=0; s.HullHp=s.Hull.MaxHull;
+    foreach(var t in s.Turrets) t.Hp=1;
+    double r0=s.Hull.Radius; w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=0, Y=r0+5, Vx=0, Vy=-300, Damage=40, DamageType=DamageType.HighExplosive, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    CombatEngine.Step(w);
+    Assert(s.Turrets.Any(t=>t.Disabled),"a turret is disabled by side hit");
+    Assert(w.Events.Any(e=>e.Kind=="subsystem_disabled" && e.Detail.Contains("offline")),"turret offline event logged");
+    foreach(var t in s.Turrets) t.Hp=0;
+    foreach(var other in w.Ships) foreach(var t in other.Turrets) t.Hp=0; // isolate: no ship can fire
+    int shotsBefore=w.ShotsFired;
+    var inp=new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:true);
+    for(int i=0;i<60;i++) CombatEngine.Step(w,inp);
+    Assert(w.ShotsFired==shotsBefore,$"disabled turrets do not fire (shots {shotsBefore}->{w.ShotsFired})");
+});
+Test("Slice 5 all six scenarios deterministic, active, zero-NaN over 300 ticks with sub-systems",()=>{
+    string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel","bastion_siege","asteroid_ambush"];
+    foreach(var id in ids){
+        var w1=CombatScenarios.CreateById(id,42,CombatMode.Continuous); var w2=CombatScenarios.CreateById(id,42,CombatMode.Continuous);
+        for(int i=0;i<300;i++){ CombatEngine.Step(w1); CombatEngine.Step(w2); }
+        Assert(w1.ShotsFired>=20,$"{id} active (ShotsFired={w1.ShotsFired})");
+        Assert(w1.ShotsFired==w2.ShotsFired && w1.Ships.Sum(s=>s.BattleDamageDealt)==w2.Ships.Sum(s=>s.BattleDamageDealt),"{id} deterministic");
+        foreach(var s in w1.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)&&double.IsFinite(s.EngineHp)&&s.Turrets.All(t=>double.IsFinite(t.Hp)),"finite sub-system state in "+id+": "+s.Name);
+    }
+});
 Console.WriteLine($"{passed} tests passed");

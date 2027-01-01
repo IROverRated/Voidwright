@@ -6,6 +6,11 @@ namespace Voidwright.Combat;
 
 public static class CombatEngine
 {
+    public static double EngineMaxHpFor(HullDef hull) => Math.Max(10.0, Math.Round(hull.MaxHull * 0.40));
+    public static double TurretMaxHpFor(HardpointDef hp) => Math.Max(20.0, Math.Round(15.0 + hp.Damage * 0.8));
+    static double EngineSpeedFactor(CombatShip s) => 0.25 + 0.75 * s.EngineIntegrity;
+    static double EngineTurnFactor(CombatShip s) => 0.35 + 0.65 * s.EngineIntegrity;
+
     public static CombatShip SpawnShip(
         CombatWorld world,
         string name,
@@ -38,6 +43,8 @@ public static class CombatEngine
             RearShield = hull.MaxShield * 0.5,
             Armor = hull.MaxArmor,
             HullHp = hull.MaxHull,
+            EngineMaxHp = EngineMaxHpFor(hull),
+            EngineHp = EngineMaxHpFor(hull),
             Order = order,
             IsPlayerControlled = isPlayer,
             EscortTargetId = escortTargetId,
@@ -47,7 +54,7 @@ public static class CombatEngine
             CarrierParentId = carrierParentId,
             CargoKind = cargoKind,
             CargoQty = cargoQty,
-            Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, AimAngle = angle + hp.NeutralAngle }).ToArray()
+            Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, MaxHp = TurretMaxHpFor(hp), Hp = TurretMaxHpFor(hp), AimAngle = angle + hp.NeutralAngle }).ToArray()
         };
         world.Ships.Add(ship);
         if (team == 0) world.Team0Started++;
@@ -103,7 +110,7 @@ public static class CombatEngine
             if (idx < 0 || idx >= ship.Turrets.Length) continue;
             var w = WeaponCatalog.TryGet(weaponId);
             if (w == null) continue;
-            ship.Turrets[idx] = new TurretState { Def = ship.Turrets[idx].Def.WithWeapon(w), AimAngle = ship.Turrets[idx].AimAngle, HoldFire = ship.Turrets[idx].HoldFire };
+            ship.Turrets[idx] = new TurretState { Def = ship.Turrets[idx].Def.WithWeapon(w), MaxHp = ship.Turrets[idx].MaxHp, Hp = ship.Turrets[idx].Hp, AimAngle = ship.Turrets[idx].AimAngle, HoldFire = ship.Turrets[idx].HoldFire };
         }
     }
 
@@ -310,7 +317,7 @@ public static class CombatEngine
 
             // Integrate inertial position
             double speed = Math.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
-            double maxSpeed = s.IsCrippled ? s.Hull.MaxSpeed * 0.80 : s.Hull.MaxSpeed;
+            double maxSpeed = (s.IsCrippled ? s.Hull.MaxSpeed * 0.80 : s.Hull.MaxSpeed) * EngineSpeedFactor(s);
             if (speed > maxSpeed)
             {
                 double scale = maxSpeed / speed;
@@ -851,8 +858,8 @@ public static class CombatEngine
     {
         if (inp.ActivateSystem) TryActivateSystem(world, s);
         double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
-        double maxTurnRate = s.Hull.TurnRate * helmFactor * TurnMultiplier(s);
-        double turnAccel = s.Hull.TurnAccel * helmFactor * TurnMultiplier(s);
+        double maxTurnRate = s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * EngineTurnFactor(s);
+        double turnAccel = s.Hull.TurnAccel * helmFactor * TurnMultiplier(s) * EngineTurnFactor(s);
         if (inp.TurnLeft || inp.TurnRight)
         {
             double desired = (inp.TurnLeft ? -1.0 : 1.0) * maxTurnRate;
@@ -868,7 +875,7 @@ public static class CombatEngine
         s.Thrusting = inp.Thrust;
         if (inp.Thrust)
         {
-            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0) * (s.IsCrippled ? 0.80 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0) * (s.IsCrippled ? 0.80 : 1.0) * EngineSpeedFactor(s);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }
@@ -1251,6 +1258,7 @@ public static class CombatEngine
         for (int ti = 0; ti < s.Turrets.Length; ti++)
         {
             var turret = s.Turrets[ti];
+            if (turret.Disabled) { turret.BurstRemaining = 0; turret.BurstTimer = 0; continue; }
             if (turret.Cooldown > 0) turret.Cooldown--;
             // Per-turret fire control: HOLD suppresses autofire/AI fire, but
             // an explicit manual primary fire (Fire held) overrides it.
@@ -1760,6 +1768,41 @@ public static class CombatEngine
             }
         }
 
+        // Slice 5: directional sub-system damage, only on hull penetration
+        // (dmg > 0 after shields/armor). Stern hits damage engines; other
+        // hits damage the nearest live turret on the struck side/arc.
+        if (dmg > 0 && ship.Alive)
+        {
+            double relAngle = WrapAngle(Math.Atan2(hitY - ship.Y, hitX - ship.X) - ship.Angle);
+            if (Math.Abs(relAngle) > 125.0 * Math.PI / 180.0)
+            {
+                bool wasDisabled = ship.EnginesDisabled;
+                ship.EngineHp = Math.Max(0, ship.EngineHp - dmg * 0.60);
+                if (!wasDisabled && ship.EnginesDisabled)
+                    world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Engines disabled!"));
+            }
+            else
+            {
+                TurretState? nearest = null; double bestD2 = double.PositiveInfinity;
+                double cosA = Math.Cos(ship.Angle), sinA = Math.Sin(ship.Angle);
+                foreach (var t in ship.Turrets)
+                {
+                    if (t.Disabled) continue;
+                    double wx = ship.X + t.Def.LocalX * cosA - t.Def.LocalY * sinA;
+                    double wy = ship.Y + t.Def.LocalX * sinA + t.Def.LocalY * cosA;
+                    double d2 = (wx - hitX) * (wx - hitX) + (wy - hitY) * (wy - hitY);
+                    if (d2 < bestD2) { bestD2 = d2; nearest = t; }
+                }
+                if (nearest != null)
+                {
+                    bool wasDisabled = nearest.Disabled;
+                    nearest.Hp = Math.Max(0, nearest.Hp - dmg * 0.50);
+                    if (!wasDisabled && nearest.Disabled)
+                        world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: {nearest.Def.Name} offline!"));
+                }
+            }
+        }
+
         // Slice 3: kinetic impact impulse. Heavy ordnance shoves the
         // target by impulse/mass along the projectile's travel direction;
         // shield-only hits impart ~35%, armor hits ~70%, hull penetration
@@ -2004,8 +2047,8 @@ public static class CombatEngine
         }
         double helmFactor = 1.0 + 0.10 * Math.Clamp(s.Skills.Helm, 0, 3);
         double diff = WrapAngle(targetAngle - s.Angle);
-        double maxTurnRate = s.Hull.TurnRate * helmFactor * TurnMultiplier(s);
-        double turnAccel = s.Hull.TurnAccel * helmFactor * TurnMultiplier(s);
+        double maxTurnRate = s.Hull.TurnRate * helmFactor * TurnMultiplier(s) * EngineTurnFactor(s);
+        double turnAccel = s.Hull.TurnAccel * helmFactor * TurnMultiplier(s) * EngineTurnFactor(s);
         double stopDist = (s.AngularVel * s.AngularVel) / Math.Max(0.1, 2.0 * turnAccel);
         double desiredVel = Math.Abs(diff) <= stopDist
             ? Math.Sign(diff) * Math.Min(maxTurnRate, Math.Sqrt(Math.Max(0.0, 2.0 * turnAccel * Math.Abs(diff))))
@@ -2018,7 +2061,7 @@ public static class CombatEngine
         if (thrust && Math.Abs(diff) < 1.35)
         {
             s.Thrusting = true;
-            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0) * (s.IsCrippled ? 0.80 : 1.0);
+            double accel = s.Hull.Accel * helmFactor * ThrustMultiplier(s) * (s.IsOverloaded ? 0.5 : 1.0) * (s.IsSystemActive && s.Hull.ShipSystem == ShipSystemKind.BurnDrive ? 2.2 : 1.0) * (s.IsCrippled ? 0.80 : 1.0) * EngineSpeedFactor(s);
             s.Vx += Math.Cos(s.Angle) * accel * CombatWorld.Dt;
             s.Vy += Math.Sin(s.Angle) * accel * CombatWorld.Dt;
         }

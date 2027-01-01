@@ -88,6 +88,9 @@ public sealed class OfficerSkills
 public sealed class TurretState
 {
     public HardpointDef Def { get; init; } = null!;
+    public double MaxHp { get; set; }
+    public double Hp { get; set; }
+    public bool Disabled => Hp <= 0;
     public double AimAngle { get; set; }
     public int Cooldown { get; set; }
     public int BurstRemaining { get; set; }
@@ -112,6 +115,10 @@ public sealed class CombatShip
     public ShieldFocus ShieldFocus { get; set; } = ShieldFocus.Balanced;
     public double Armor { get; set; }
     public double HullHp { get; set; }
+    public double EngineMaxHp { get; set; }
+    public double EngineHp { get; set; }
+    public double EngineIntegrity => EngineMaxHp > 0 ? Math.Clamp(EngineHp / EngineMaxHp, 0.0, 1.0) : 1.0;
+    public bool EnginesDisabled => EngineHp <= 0;
     public double Heat { get; set; }
     public bool Overheated { get; set; }
     public double SoftFlux { get; set; }
