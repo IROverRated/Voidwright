@@ -1449,7 +1449,7 @@ Test("Phase 40 BastionSiege(42) spawns 8 asteroids, 5v4, deterministic, no NaN",
     var routed=CombatScenarios.CreateById("bastion_siege",42,CombatMode.Continuous);
     Assert(routed.ScenarioName=="bastion-siege" && routed.Ships.Count==9 && routed.Obstacles.Count==8,"CreateById(bastion_siege) should route to BastionSiege");
     var routedArena=CombatScenarios.CreateById("bastion_siege",42,CombatMode.Arena);
-    Assert(routedArena.Mode==CombatMode.Arena && routedArena.BoundaryRadius==1100,"CreateById(bastion_siege, Arena) should honour arena mode");
+    Assert(routedArena.Mode==CombatMode.Arena && routedArena.BoundaryRadius==1500,"CreateById(bastion_siege, Arena) should honour arena mode");
 });
 
 Test("Phase 77 AsteroidAmbush via CreateById: 12 asteroids, 4v4, no tick-0 overlap, 120 ticks finite with damage",()=>{
@@ -1472,7 +1472,7 @@ Test("Phase 77 AsteroidAmbush via CreateById: 12 asteroids, 4v4, no tick-0 overl
 
 Test("Phase 13 FrigateDuel(42) is deterministic with identical OutcomeHash",()=>{
     var w=CombatScenarios.FrigateDuel(42);
-    Assert(w.Mode==CombatMode.Arena && w.BoundaryRadius==1100,"FrigateDuel should be a bounded arena of radius 1100");
+    Assert(w.Mode==CombatMode.Arena && w.BoundaryRadius==1400,"FrigateDuel should be a bounded arena of radius 1400");
     Assert(w.Ships.Count==4 && w.Ships.Count(s=>s.Team==0)==2 && w.Ships.Count(s=>s.Team==1)==2,"FrigateDuel should be 2v2");
     var o1=CombatEngine.Run(CombatScenarios.FrigateDuel(42),600);
     var o2=CombatEngine.Run(CombatScenarios.FrigateDuel(42),600);
@@ -1560,7 +1560,7 @@ Test("Visual Slice 2 HeavyCruiser resolves in HullCatalog and spawns cleanly",()
     var def=HullCatalog.Get("cruiser_heavy");
     Assert(ReferenceEquals(def,HullCatalog.HeavyCruiser),"HullCatalog resolves cruiser_heavy");
     Assert(def.Id=="cruiser_heavy" && def.DisplayName=="Vanguard Heavy Cruiser" && def.Role=="cruiser","HeavyCruiser identity");
-    Assert(def.Radius==30 && def.MaxSpeed==64 && def.Accel==42 && def.TurnRate==0.65 && def.TurnAccel==1.15 && def.Mass==480,"HeavyCruiser mobility");
+    Assert(def.Radius==30 && def.MaxSpeed==58 && def.Accel==38 && def.TurnRate==0.55 && def.TurnAccel==0.95 && def.Mass==480,"HeavyCruiser mobility");
     Assert(def.MaxShield==460 && def.MaxArmor==380 && def.MaxHull==680 && def.MaxFlux==640 && def.FluxDissipation==62 && def.ShieldRechargePerTick==1.5 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==8.0,"HeavyCruiser defenses/flux");
     Assert(def.ShipSystem==ShipSystemKind.FortressShield,"HeavyCruiser FortressShield");
     Assert(def.Hardpoints.Any(h=>h.DamageType==DamageType.Kinetic) && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Energy) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"HeavyCruiser hardpoint damage types");
@@ -1573,7 +1573,7 @@ Test("Visual Slice 45 LancerDestroyer resolves in HullCatalog and spawns cleanly
     var def=HullCatalog.Get("destroyer_lancer");
     Assert(ReferenceEquals(def,HullCatalog.LancerDestroyer),"HullCatalog resolves destroyer_lancer");
     Assert(def.Id=="destroyer_lancer" && def.DisplayName=="Lancer Strike Destroyer" && def.Role=="destroyer","LancerDestroyer identity");
-    Assert(def.Radius==22 && def.MaxSpeed==120 && def.Accel==115 && def.TurnRate==1.65 && def.TurnAccel==3.4 && def.Mass==165,"LancerDestroyer mobility");
+    Assert(def.Radius==22 && def.MaxSpeed==108 && def.Accel==100 && def.TurnRate==1.5 && def.TurnAccel==3.0 && def.Mass==165,"LancerDestroyer mobility");
     Assert(def.MaxShield==220 && def.MaxArmor==180 && def.MaxHull==330 && def.MaxFlux==340 && def.FluxDissipation==42 && def.ShieldEfficiency==0.95 && def.ShieldUpkeep==5.5,"LancerDestroyer defenses/flux");
     Assert(def.ShipSystem==ShipSystemKind.BurnDrive,"LancerDestroyer BurnDrive");
     Assert(def.Hardpoints.Count(h=>h.DamageType==DamageType.Kinetic)==2 && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"LancerDestroyer hardpoints");
@@ -1586,7 +1586,7 @@ Test("Visual Slice 46 BastionCarrier resolves in HullCatalog and spawns cleanly"
     var def=HullCatalog.Get("carrier_bastion");
     Assert(ReferenceEquals(def,HullCatalog.BastionCarrier),"HullCatalog resolves carrier_bastion");
     Assert(def.Id=="carrier_bastion" && def.DisplayName=="Bastion Fleet Carrier" && def.Role=="carrier","BastionCarrier identity");
-    Assert(def.Radius==36 && def.MaxSpeed==46 && def.Accel==28 && def.TurnRate==0.42 && def.TurnAccel==0.72 && def.Mass==850,"BastionCarrier mobility");
+    Assert(def.Radius==36 && def.MaxSpeed==38 && def.Accel==22 && def.TurnRate==0.36 && def.TurnAccel==0.58 && def.Mass==850,"BastionCarrier mobility");
     Assert(def.MaxShield==620 && def.MaxArmor==480 && def.MaxHull==920 && def.MaxFlux==780 && def.FluxDissipation==72 && def.ShieldRechargePerTick==1.8 && def.ShieldEfficiency==0.90 && def.ShieldUpkeep==9.0,"BastionCarrier defenses/flux");
     Assert(def.ShipSystem==ShipSystemKind.FortressShield,"BastionCarrier FortressShield");
     Assert(def.Hardpoints.Count(h=>h.DamageType==DamageType.Energy)==2 && def.Hardpoints.Any(h=>h.DamageType==DamageType.HighExplosive) && def.Hardpoints.Any(h=>h.DamageType==DamageType.Fragmentation),"BastionCarrier hardpoints");
@@ -1611,7 +1611,7 @@ Test("Phase W1 AngularInertia_CapitalTurnsSlowerThanFighter",()=>{
     int TicksToHeading(string hullId){
         var w=new CombatWorld{ ScenarioName="w1-inertia", Mode=CombatMode.Arena, Seed=1, RngState=1 };
         var ship=CombatEngine.SpawnShip(w,"Turner",0,hullId,0,0,0,FleetOrder.Hold);
-        CombatEngine.SpawnShip(w,"Target",1,"interceptor",0,1000,Math.PI,FleetOrder.Hold);
+        CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",0,1000,Math.PI,FleetOrder.Hold); // non-cloaking target: PhaseCloak interceptors would vanish from FindNearestEnemy
         double maxAngularVel=0;
         for(int tick=1;tick<=300;tick++){
             CombatEngine.Step(w);
@@ -4342,5 +4342,52 @@ Test("Phase W10 BastionSiege_CarrierProjectsWingsFromBackline",()=>{
     foreach(var s in w.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy),"BastionSiege ship position/velocity finite: "+s.Name);
     Assert(w.ShotsFired>40,$"combat actively underway: ShotsFired={w.ShotsFired}");
     Assert(w.Ships.Sum(s=>s.BattleDamageDealt)>0,"combat actively underway: total BattleDamageDealt>0");
+});
+Test("Slice 3 MassScaledAngularInertia_CarrierCruiserSlowerThanInterceptor",()=>{
+    // 30 ticks of full-right player turn: heavy hulls ramp AngularVel far
+    // slower than the interceptor and stay below their TurnRate cap.
+    (CombatShip Ship,double First) Run(string hullId){
+        var w=new CombatWorld{ ScenarioName="s3-inertia", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var s=CombatEngine.SpawnShip(w,"T",0,hullId,0,0,0,FleetOrder.Hold,isPlayer:true);
+        var right=new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:true,Fire:false);
+        double first=0;
+        for(int i=0;i<30;i++){ CombatEngine.Step(w,right); if(i==0) first=s.AngularVel; }
+        return (s,first);
+    }
+    var carrier=Run("carrier_bastion"); var cruiser=Run("cruiser_heavy"); var interceptor=Run("interceptor");
+    Assert(carrier.First>0 && carrier.First<carrier.Ship.Hull.TurnRate,$"carrier AngularVel ramps, not snaps ({carrier.First})");
+    Assert(interceptor.First>0 && interceptor.First<interceptor.Ship.Hull.TurnRate,$"interceptor AngularVel ramps, not snaps ({interceptor.First})");
+    Assert(interceptor.Ship.AngularVel>cruiser.Ship.AngularVel && cruiser.Ship.AngularVel>carrier.Ship.AngularVel,$"mass-scaled turn: interceptor {interceptor.Ship.AngularVel} > cruiser {cruiser.Ship.AngularVel} > carrier {carrier.Ship.AngularVel}");
+    Assert(interceptor.Ship.AngularVel>carrier.Ship.AngularVel*3,$"interceptor AngularVel >3x carrier ({interceptor.Ship.AngularVel} vs {carrier.Ship.AngularVel})");
+    Assert(double.IsFinite(carrier.Ship.AngularVel)&&double.IsFinite(cruiser.Ship.AngularVel),"AngularVel finite");
+});
+Test("Slice 3 HeavyHitImpulse_MassScaledFiniteVelocity",()=>{
+    CombatShip Hit(string hullId,double dmg,WeaponArchetype arch){
+        var w=new CombatWorld{ ScenarioName="s3-impulse", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+        var s=CombatEngine.SpawnShip(w,"T",0,hullId,0,0,0,FleetOrder.Hold);
+        s.ShieldsUp=false; s.FrontShield=0; s.RearShield=0; s.HardFlux=s.Hull.MaxFlux*0.95; s.SoftFlux=0; s.Vx=0; s.Vy=0; // high flux blocks PhaseCloak activation on the close projectile
+        double r=s.Hull.Radius;
+        w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=r+5, Y=0, Vx=-800, Vy=0, Damage=dmg, DamageType=DamageType.Kinetic, Radius=3, RemainingTicks=30, Archetype=arch });
+        CombatEngine.Step(w);
+        return s;
+    }
+    var light=Hit("interceptor",40,WeaponArchetype.Railgun); // survives: hull dmg after armor < 55
+    var heavy=Hit("carrier_bastion",85,WeaponArchetype.Railgun);
+    Assert(double.IsFinite(light.Vx)&&double.IsFinite(light.Vy)&&double.IsFinite(heavy.Vx)&&double.IsFinite(heavy.Vy),"impulse velocities finite, no NaN");
+    Assert(light.Vx<-0.5,$"light hull shoved by railgun (Vx={light.Vx})");
+    Assert(light.Vx<heavy.Vx*5,$"impulse mass-scaled: interceptor Vx {light.Vx} << carrier Vx {heavy.Vx}");
+    Assert(heavy.Vx<=-0.0 && heavy.Vx>-2.0,$"carrier barely moves from single railgun (Vx={heavy.Vx})");
+});
+Test("Slice 3 AllSixScenarios_WidenedSeparationActiveFinite300Ticks",()=>{
+    string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel","bastion_siege","asteroid_ambush"];
+    foreach(var id in ids){
+        var w=CombatScenarios.CreateById(id,42,CombatMode.Continuous);
+        double min0=w.Ships.Where(s=>s.Team==0).Min(s=>s.X), max1=w.Ships.Where(s=>s.Team==1).Max(s=>s.X);
+        Assert(max1-min0>=900,$"{id} initial front-line separation >=900 (got {max1-min0})");
+        for(int i=0;i<300;i++) CombatEngine.Step(w);
+        foreach(var s in w.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy),"finite state in "+id+": "+s.Name);
+        Assert(w.ShotsFired>=20,$"{id} still engages in 300 ticks (ShotsFired={w.ShotsFired})");
+        Assert(w.Ships.Sum(s=>s.BattleDamageDealt)>0,$"{id} damage dealt");
+    }
 });
 Console.WriteLine($"{passed} tests passed");

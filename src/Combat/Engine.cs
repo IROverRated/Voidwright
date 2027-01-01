@@ -120,6 +120,15 @@ public static class CombatEngine
     static double ThrustMultiplier(CombatShip s) => (HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0) * (HasHullMod(s, "heavy_armor") ? 0.90 : 1.0);
     static double TurnMultiplier(CombatShip s) => HasHullMod(s, "auxiliary_thrusters") ? 1.20 : 1.0;
     static double CoastDrag(CombatShip s) => s.Hull.Mass >= 400 ? 0.985 : 0.95;
+    /// <summary>Slice 3: gentle continuous space-drag, mass-scaled. Heavy
+    /// hulls barely bleed speed; light hulls bleed noticeably, so coasting
+    /// feels inertial rather than arcade-instant. Applied every tick in
+    /// Step() regardless of thrust state.</summary>
+    static double SpaceDrag(CombatShip s) => s.Hull.Mass >= 400 ? 0.9992 : s.Hull.Mass >= 100 ? 0.9988 : 0.9982;
+    /// <summary>Slice 3: rotational damping applied to AngularVel after
+    /// steering each tick, so heavy hulls carry momentum into the next
+    /// tick while fighters settle quickly.</summary>
+    static double AngularDrag(CombatShip s) => s.Hull.Mass >= 400 ? 0.998 : s.Hull.Mass >= 100 ? 0.997 : 0.995;
 
     public static (double OffsetX, double OffsetY) ComputeFormationOffset(FleetFormation formation, int slotIndex, double wardHeading)
     {
@@ -292,6 +301,10 @@ public static class CombatEngine
                 StepPlayerShip(world, s, playerInput);
             else
                 StepAiShip(world, s);
+            // Slice 3: continuous mass-scaled drag (linear + rotational).
+            double drag = SpaceDrag(s);
+            s.Vx *= drag; s.Vy *= drag;
+            s.AngularVel *= AngularDrag(s);
             CheckOverload(world, s);
             SyncHeat(s);
 
@@ -1663,9 +1676,9 @@ public static class CombatEngine
     };
 
     static void ApplyDamage(CombatWorld world, CombatShip ship, Projectile pr) =>
-        ApplyDamageAt(world, ship, pr.Damage, pr.DamageType, pr.X, pr.Y, pr.Archetype, pr.SourceShipId);
+        ApplyDamageAt(world, ship, pr.Damage, pr.DamageType, pr.X, pr.Y, pr.Archetype, pr.SourceShipId, pr.Vx, pr.Vy);
 
-    static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY, WeaponArchetype archetype = WeaponArchetype.Autocannon, int sourceShipId = -1)
+    static void ApplyDamageAt(CombatWorld world, CombatShip ship, double dmg, DamageType damageType, double hitX, double hitY, WeaponArchetype archetype = WeaponArchetype.Autocannon, int sourceShipId = -1, double impactVx = 0, double impactVy = 0)
     {
         double totalApplied = dmg;
         world.TotalDamageDealt += dmg;
@@ -1745,6 +1758,26 @@ public static class CombatEngine
                 string cargoMsg = ship.CargoQty > 0 ? $" (lost {ship.CargoQty} {ship.CargoKind})" : "";
                 world.Events.Add(new CombatEvent(world.Tick, "ShipDestroyed", $"{ship.Name} destroyed{cargoMsg}."));
             }
+        }
+
+        // Slice 3: kinetic impact impulse. Heavy ordnance shoves the
+        // target by impulse/mass along the projectile's travel direction;
+        // shield-only hits impart ~35%, armor hits ~70%, hull penetration
+        // full impulse. Guarded against non-finite inputs and capped.
+        {
+            double heavyFactor = archetype is WeaponArchetype.Railgun or WeaponArchetype.MissileSalvo or WeaponArchetype.BeamLance or WeaponArchetype.PlasmaCannon ? 1.0 : 0.35;
+            double penFactor = dmg > 0 ? 1.0 : armorAbsorbed ? 0.7 : shieldAbsorbed ? 0.35 : 0.5;
+            double impulse = totalApplied * heavyFactor * penFactor * 6.0;
+            double mass = Math.Max(1.0, ship.Hull.Mass);
+            double dv = impulse / mass;
+            double dirX, dirY;
+            double spd2 = impactVx * impactVx + impactVy * impactVy;
+            if (double.IsFinite(impactVx) && double.IsFinite(impactVy) && spd2 > 1e-9)
+            { double inv = 1.0 / Math.Sqrt(spd2); dirX = impactVx * inv; dirY = impactVy * inv; }
+            else { double dx = ship.X - hitX, dy = ship.Y - hitY; double d = Math.Sqrt(dx * dx + dy * dy); if (d < 1e-9) { dirX = 1.0; dirY = 0.0; } else { dirX = dx / d; dirY = dy / d; } }
+            dv = Math.Clamp(dv, 0.0, 18.0);
+            if (double.IsFinite(dv) && dv > 0 && ship.Alive)
+            { ship.Vx += dirX * dv; ship.Vy += dirY * dv; }
         }
 
         if (archetype == WeaponArchetype.IonDisruptor)
