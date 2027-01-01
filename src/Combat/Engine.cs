@@ -7,6 +7,8 @@ namespace Voidwright.Combat;
 public static class CombatEngine
 {
     public static double EngineMaxHpFor(HullDef hull) => Math.Max(10.0, Math.Round(hull.MaxHull * 0.40));
+    public static double ReactorMaxHpFor(HullDef hull) => Math.Max(10.0, Math.Round(hull.MaxHull * 0.45));
+    public static double ShieldGenMaxHpFor(HullDef hull) => hull.MaxShield > 0 ? Math.Max(10.0, Math.Round(hull.MaxHull * 0.35)) : 0.0;
     public static double TurretMaxHpFor(HardpointDef hp) => Math.Max(20.0, Math.Round(15.0 + hp.Damage * 0.8));
     static double EngineSpeedFactor(CombatShip s) => 0.25 + 0.75 * s.EngineIntegrity;
     static double EngineTurnFactor(CombatShip s) => 0.35 + 0.65 * s.EngineIntegrity;
@@ -45,6 +47,10 @@ public static class CombatEngine
             HullHp = hull.MaxHull,
             EngineMaxHp = EngineMaxHpFor(hull),
             EngineHp = EngineMaxHpFor(hull),
+            ReactorMaxHp = ReactorMaxHpFor(hull),
+            ReactorHp = ReactorMaxHpFor(hull),
+            ShieldGenMaxHp = ShieldGenMaxHpFor(hull),
+            ShieldGenHp = ShieldGenMaxHpFor(hull),
             Order = order,
             IsPlayerControlled = isPlayer,
             EscortTargetId = escortTargetId,
@@ -296,13 +302,15 @@ public static class CombatEngine
             TickSystem(world, s);
 
             // Recharge directional shields only while raised (not venting/overloaded)
-            if (s.ShieldsUp && !s.Venting && !s.IsOverloaded)
+            if (s.ShieldsUp && !s.Venting && !s.IsOverloaded && !s.ShieldGenDisabled)
             {
+                double shieldGenFactor = 0.30 + 0.70 * s.ShieldGenIntegrity;
                 double frontMult = s.ShieldFocus switch { ShieldFocus.Front => 1.4, ShieldFocus.Rear => 0.6, _ => 1.0 };
                 double rearMult = s.ShieldFocus switch { ShieldFocus.Rear => 1.4, ShieldFocus.Front => 0.6, _ => 1.0 };
-                s.FrontShield = Math.Min(FrontShieldCap(s), s.FrontShield + s.Hull.ShieldRechargePerTick * frontMult);
-                s.RearShield = Math.Min(RearShieldCap(s), s.RearShield + s.Hull.ShieldRechargePerTick * rearMult);
+                s.FrontShield = Math.Min(FrontShieldCap(s), s.FrontShield + s.Hull.ShieldRechargePerTick * shieldGenFactor * frontMult);
+                s.RearShield = Math.Min(RearShieldCap(s), s.RearShield + s.Hull.ShieldRechargePerTick * shieldGenFactor * rearMult);
             }
+            EmergencyDamageControl(world, s);
 
             if (s.IsPlayerControlled && playerInput != null)
                 StepPlayerShip(world, s, playerInput);
@@ -833,11 +841,14 @@ public static class CombatEngine
             {
                 s.Venting = false;
                 s.ShieldsUp = true;
-                // Phase 74: vent-complete shield recovery reward (+15% of MaxShield, split by focus, clamped to caps).
-                double frontFrac = s.ShieldFocus switch { ShieldFocus.Front => 0.70, ShieldFocus.Rear => 0.30, _ => 0.50 };
-                double bonus = s.Hull.MaxShield * 0.15;
-                s.FrontShield = Math.Min(FrontShieldCap(s), s.FrontShield + bonus * frontFrac);
-                s.RearShield = Math.Min(RearShieldCap(s), s.RearShield + bonus * (1.0 - frontFrac));
+                if (!s.ShieldGenDisabled)
+                {
+                    // Phase 74: vent-complete shield recovery reward (+15% of MaxShield, split by focus, clamped to caps).
+                    double frontFrac = s.ShieldFocus switch { ShieldFocus.Front => 0.70, ShieldFocus.Rear => 0.30, _ => 0.50 };
+                    double bonus = s.Hull.MaxShield * 0.15;
+                    s.FrontShield = Math.Min(FrontShieldCap(s), s.FrontShield + bonus * frontFrac);
+                    s.RearShield = Math.Min(RearShieldCap(s), s.RearShield + bonus * (1.0 - frontFrac));
+                }
             }
             SyncHeat(s);
             return;
@@ -852,7 +863,44 @@ public static class CombatEngine
     }
 
     static double EffectiveFluxDissipation(CombatShip s) =>
-        s.Hull.FluxDissipation * (1.0 + 0.10 * Math.Clamp(s.Skills.Shields, 0, 3)) * (HasHullMod(s, "flux_distributor") ? 1.20 : 1.0);
+        s.Hull.FluxDissipation * (1.0 + 0.10 * Math.Clamp(s.Skills.Shields, 0, 3)) * (HasHullMod(s, "flux_distributor") ? 1.20 : 1.0) * (0.40 + 0.60 * s.ReactorIntegrity);
+
+    static void EmergencyDamageControl(CombatWorld world, CombatShip s)
+    {
+        if (!s.Alive || s.Retreated) return;
+        bool quiet = world.Tick - s.LastHullHitTick >= 90;
+        if (!quiet && !s.Venting) return;
+        double ratePerTick = (s.Venting ? 0.04 : 0.02) / 30.0; // ~2%/s, 2x while venting
+        if (s.EngineHp < s.EngineMaxHp)
+        {
+            double prev = s.EngineHp;
+            s.EngineHp = Math.Min(s.EngineMaxHp, s.EngineHp + ratePerTick * s.EngineMaxHp);
+            if (prev <= 0.25 * s.EngineMaxHp && s.EngineHp > 0.25 * s.EngineMaxHp)
+                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Engines restored!"));
+        }
+        if (s.ReactorMaxHp > 0 && s.ReactorHp < s.ReactorMaxHp)
+        {
+            double prev = s.ReactorHp;
+            s.ReactorHp = Math.Min(s.ReactorMaxHp, s.ReactorHp + ratePerTick * s.ReactorMaxHp);
+            if (prev <= 0.25 * s.ReactorMaxHp && s.ReactorHp > 0.25 * s.ReactorMaxHp)
+                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Reactor restored!"));
+        }
+        if (s.ShieldGenMaxHp > 0 && s.ShieldGenHp < s.ShieldGenMaxHp)
+        {
+            double prev = s.ShieldGenHp;
+            s.ShieldGenHp = Math.Min(s.ShieldGenMaxHp, s.ShieldGenHp + ratePerTick * s.ShieldGenMaxHp);
+            if (prev <= 0.25 * s.ShieldGenMaxHp && s.ShieldGenHp > 0.25 * s.ShieldGenMaxHp)
+                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{s.Name}: Shield generator restored!"));
+        }
+        foreach (var t in s.Turrets)
+        {
+            if (t.Hp >= t.MaxHp) continue;
+            double prev = t.Hp;
+            t.Hp = Math.Min(t.MaxHp, t.Hp + ratePerTick * t.MaxHp);
+            if (prev <= 0.25 * t.MaxHp && t.Hp > 0.25 * t.MaxHp)
+                world.Events.Add(new CombatEvent(world.Tick, "subsystem_repaired", $"{t.Def.Name} back online!"));
+        }
+    }
 
     static void StepPlayerShip(CombatWorld world, CombatShip s, PlayerFlightInput inp)
     {
@@ -905,6 +953,20 @@ public static class CombatEngine
         if (ShouldAiActivateSystem(world, s)) TryActivateSystem(world, s);
         s.Thrusting = false;
         var enemy = FindNearestEnemy(world, s);
+        bool hasNonPd = s.Turrets.Any(t => t.Def.WeaponKind != "pd");
+        if (hasNonPd && s.Turrets.Where(t => t.Def.WeaponKind != "pd").All(t => t.Disabled) && s.Order != FleetOrder.Retreat)
+        {
+            s.Order = FleetOrder.Retreat;
+            world.Events.Add(new CombatEvent(world.Tick, "emergency_retreat", $"{s.Name} disengaging: all non-PD turrets offline."));
+        }
+        if (s.EnginesDisabled && s.Order != FleetOrder.Retreat)
+        {
+            var lastStandTarget = PickTarget(world, s) ?? enemy;
+            if (lastStandTarget != null)
+                SteerTowardsAngle(world, s, Math.Atan2(lastStandTarget.Y - s.Y, lastStandTarget.X - s.X), thrust: false);
+            FireTurrets(world, s, lastStandTarget, manualPrimaryFire: null);
+            return;
+        }
 
         if (s.Order == FleetOrder.Retreat)
         {
@@ -1752,6 +1814,7 @@ public static class CombatEngine
             dmg = effective - armorLoss;
         }
 
+        bool hullBelow75Before = ship.Hull.MaxHull > 0 && ship.HullHp < ship.Hull.MaxHull * 0.75;
         if (dmg > 0)
         {
             ship.HullHp = Math.Max(0, ship.HullHp - dmg);
@@ -1773,13 +1836,29 @@ public static class CombatEngine
         // hits damage the nearest live turret on the struck side/arc.
         if (dmg > 0 && ship.Alive)
         {
+            ship.LastHullHitTick = world.Tick;
             double relAngle = WrapAngle(Math.Atan2(hitY - ship.Y, hitX - ship.X) - ship.Angle);
+            bool coreHit = hullBelow75Before || flankCrit;
             if (Math.Abs(relAngle) > 125.0 * Math.PI / 180.0)
             {
                 bool wasDisabled = ship.EnginesDisabled;
                 ship.EngineHp = Math.Max(0, ship.EngineHp - dmg * 0.60);
                 if (!wasDisabled && ship.EnginesDisabled)
                     world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Engines disabled!"));
+            }
+            else if (coreHit)
+            {
+                bool wasRDisabled = ship.ReactorDisabled;
+                ship.ReactorHp = Math.Max(0, ship.ReactorHp - dmg * 0.45);
+                if (!wasRDisabled && ship.ReactorDisabled)
+                    world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Reactor disabled!"));
+                if (ship.ShieldGenMaxHp > 0)
+                {
+                    bool wasSDisabled = ship.ShieldGenDisabled;
+                    ship.ShieldGenHp = Math.Max(0, ship.ShieldGenHp - dmg * 0.45);
+                    if (!wasSDisabled && ship.ShieldGenDisabled)
+                        world.Events.Add(new CombatEvent(world.Tick, "subsystem_disabled", $"{ship.Name}: Shield generator disabled!"));
+                }
             }
             else
             {
@@ -1897,6 +1976,7 @@ public static class CombatEngine
                 score *= 0.65;
             else if (dominant == DamageType.Kinetic && other.ShieldsUp && !other.IsOverloaded && !other.Venting)
                 score *= 0.75;
+            if (other.EnginesDisabled) score -= 60;
             // Doctrine target preference.
             switch (self.Doctrine)
             {

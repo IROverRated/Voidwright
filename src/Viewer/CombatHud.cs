@@ -104,8 +104,12 @@ public partial class Atlas
         }
         else
             DrawString(font, sysRect.Position + new Vector2(6f, 12f), $"SYS [F]: {player.Hull.ShipSystem}  READY", fontSize: 10, modulate: cyan);
-        if (player.EngineIntegrity < 1.0)
-            DrawString(font, origin + new Vector2(10f, panelH - 12f), player.EnginesDisabled ? "ENG OFFLINE" : $"ENG {player.EngineIntegrity * 100:0}%", fontSize: 10, modulate: player.EnginesDisabled ? coral : amber);
+        {
+            float sx = origin.X + 10f;
+            if (player.EngineIntegrity < 1.0) { string t = player.EnginesDisabled ? "ENG OFFLINE" : $"ENG {player.EngineIntegrity * 100:0}%"; DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.EnginesDisabled ? coral : amber); sx += font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X + 10f; }
+            if (player.ReactorMaxHp > 0 && player.ReactorIntegrity < 1.0) { string t = player.ReactorDisabled ? "RCT OFFLINE" : $"RCT {player.ReactorIntegrity * 100:0}%"; DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.ReactorDisabled ? coral : amber); sx += font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X + 10f; }
+            if (player.ShieldGenMaxHp > 0 && player.ShieldGenIntegrity < 1.0) { string t = player.ShieldGenDisabled ? "SHD-G OFFLINE" : $"SHD-G {player.ShieldGenIntegrity * 100:0}%"; DrawString(font, new Vector2(sx, origin.Y + panelH - 12f), t, fontSize: 10, modulate: player.ShieldGenDisabled ? coral : amber); }
+        }
     }
 
     // Phase 80: diegetic incoming-missile warning pill, right above the
@@ -476,8 +480,12 @@ public partial class Atlas
         canvas.DrawRect(new Rect2(barPos, new Vector2(barW, 6f)), HudBorder, filled: false, width: 1f);
         canvas.DrawString(font, new Vector2(barX + barW + 6f, y), $"{target.TotalFlux:0}/{target.Hull.MaxFlux:0}", fontSize: 10, modulate: pale);
         string sysText = target.Hull.ShipSystem == ShipSystemKind.None ? "SYS: NONE" : target.IsSystemActive ? $"SYS: {target.Hull.ShipSystem}  ACTIVE" : $"SYS: {target.Hull.ShipSystem}";
-        if (target.EngineIntegrity < 1.0)
-            canvas.DrawString(font, origin + new Vector2(10f, panelH - 38f), target.EnginesDisabled ? "ENG OFFLINE" : $"ENG {target.EngineIntegrity * 100:0}%", fontSize: 10, modulate: target.EnginesDisabled ? coral : amber);
+        {
+            float sx = origin.X + 10f;
+            if (target.EngineIntegrity < 1.0) { string t = target.EnginesDisabled ? "ENG OFFLINE" : $"ENG {target.EngineIntegrity * 100:0}%"; canvas.DrawString(font, new Vector2(sx, origin.Y + panelH - 38f), t, fontSize: 10, modulate: target.EnginesDisabled ? coral : amber); sx += font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X + 10f; }
+            if (target.ReactorMaxHp > 0 && target.ReactorIntegrity < 1.0) { string t = target.ReactorDisabled ? "RCT OFFLINE" : $"RCT {target.ReactorIntegrity * 100:0}%"; canvas.DrawString(font, new Vector2(sx, origin.Y + panelH - 38f), t, fontSize: 10, modulate: target.ReactorDisabled ? coral : amber); sx += font.GetStringSize(t, HorizontalAlignment.Left, -1, 10).X + 10f; }
+            if (target.ShieldGenMaxHp > 0 && target.ShieldGenIntegrity < 1.0) { string t = target.ShieldGenDisabled ? "SHD-G OFFLINE" : $"SHD-G {target.ShieldGenIntegrity * 100:0}%"; canvas.DrawString(font, new Vector2(sx, origin.Y + panelH - 38f), t, fontSize: 10, modulate: target.ShieldGenDisabled ? coral : amber); }
+        }
         canvas.DrawString(font, origin + new Vector2(10f, panelH - 24f), sysText, fontSize: 10, modulate: target.IsSystemActive ? amber : dim);
         // Phase 83: role + fitted-DPS telemetry on its own bottom row, with
         // right-aligned status/flank tags kept clear of the left-hand text.

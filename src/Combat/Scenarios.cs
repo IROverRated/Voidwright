@@ -269,6 +269,10 @@ public static class CombatScenarios
                 player.HullHp = hull.MaxHull;
                 player.EngineMaxHp = CombatEngine.EngineMaxHpFor(hull);
                 player.EngineHp = player.EngineMaxHp;
+                player.ReactorMaxHp = CombatEngine.ReactorMaxHpFor(hull);
+                player.ReactorHp = player.ReactorMaxHp;
+                player.ShieldGenMaxHp = CombatEngine.ShieldGenMaxHpFor(hull);
+                player.ShieldGenHp = player.ShieldGenMaxHp;
                 player.Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, MaxHp = CombatEngine.TurretMaxHpFor(hp), Hp = CombatEngine.TurretMaxHpFor(hp), AimAngle = player.Angle + hp.NeutralAngle }).ToArray();
             }
         }

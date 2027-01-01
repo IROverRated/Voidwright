@@ -119,6 +119,16 @@ public sealed class CombatShip
     public double EngineHp { get; set; }
     public double EngineIntegrity => EngineMaxHp > 0 ? Math.Clamp(EngineHp / EngineMaxHp, 0.0, 1.0) : 1.0;
     public bool EnginesDisabled => EngineHp <= 0;
+    public double ReactorMaxHp { get; set; }
+    public double ReactorHp { get; set; }
+    public double ReactorIntegrity => ReactorMaxHp > 0 ? Math.Clamp(ReactorHp / ReactorMaxHp, 0.0, 1.0) : 1.0;
+    public bool ReactorDamaged => ReactorIntegrity < 0.75;
+    public bool ReactorDisabled => ReactorHp <= 0;
+    public double ShieldGenMaxHp { get; set; }
+    public double ShieldGenHp { get; set; }
+    public double ShieldGenIntegrity => ShieldGenMaxHp > 0 ? Math.Clamp(ShieldGenHp / ShieldGenMaxHp, 0.0, 1.0) : 1.0;
+    public bool ShieldGenDisabled => ShieldGenMaxHp > 0 && ShieldGenHp <= 0;
+    public int LastHullHitTick { get; set; }
     public double Heat { get; set; }
     public bool Overheated { get; set; }
     public double SoftFlux { get; set; }

@@ -4433,4 +4433,53 @@ Test("Slice 5 all six scenarios deterministic, active, zero-NaN over 300 ticks w
         foreach(var s in w1.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)&&double.IsFinite(s.EngineHp)&&s.Turrets.All(t=>double.IsFinite(t.Hp)),"finite sub-system state in "+id+": "+s.Name);
     }
 });
+Test("Slice 6 reactor/shield-gen damage degrades flux dissipation and shield recharge, logs subsystem_disabled",()=>{
+    var w=new CombatWorld{ ScenarioName="s6-core", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    s.ShieldsUp=false; s.FrontShield=0; s.RearShield=0; s.Armor=0; s.HullHp=s.Hull.MaxHull*0.5; s.ReactorHp=5; s.ShieldGenHp=5;
+    double r0=s.Hull.Radius; w.Projectiles.Add(new Projectile{ Id=w.NextProjectileId++, Team=1, SourceShipId=99, Kind="ballistic", X=0, Y=r0+5, Vx=0, Vy=-300, Damage=40, DamageType=DamageType.HighExplosive, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    CombatEngine.Step(w);
+    Assert(s.ReactorDisabled && s.ShieldGenDisabled,$"core hit disables reactor/shield-gen (R={s.ReactorHp} SG={s.ShieldGenHp})");
+    Assert(w.Events.Any(e=>e.Kind=="subsystem_disabled" && e.Detail.Contains("Reactor disabled")),"reactor disabled event");
+    Assert(w.Events.Any(e=>e.Kind=="subsystem_disabled" && e.Detail.Contains("Shield generator disabled")),"shield-gen disabled event");
+    // Shield recharge blocked while shield-gen disabled (within 90-tick repair window).
+    s.ShieldsUp=true; s.FrontShield=0; s.RearShield=0;
+    for(int i=0;i<30;i++) CombatEngine.Step(w);
+    Assert(s.FrontShield==0 && s.RearShield==0,$"no shield recharge while shield-gen disabled ({s.FrontShield}/{s.RearShield})");
+    // Flux dissipation degraded by dead reactor vs fresh ship.
+    var w2=new CombatWorld{ ScenarioName="s6-flux", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var dead=CombatEngine.SpawnShip(w2,"D",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    var fresh=CombatEngine.SpawnShip(w2,"F",0,"patrol_frigate",500,0,0,FleetOrder.Hold,isPlayer:true);
+    dead.ReactorHp=0; dead.SoftFlux=100; fresh.SoftFlux=100;
+    CombatEngine.Step(w2);
+    Assert(dead.SoftFlux>fresh.SoftFlux,$"dead reactor dissipates slower ({dead.SoftFlux} vs {fresh.SoftFlux})");
+});
+Test("Slice 6 emergency damage control restores disabled subsystems after quiet ticks",()=>{
+    var w=new CombatWorld{ ScenarioName="s6-edc", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"T",0,"patrol_frigate",0,0,0,FleetOrder.Hold);
+    s.EngineHp=0; s.ReactorHp=0; s.ShieldGenHp=0; foreach(var t in s.Turrets) t.Hp=0;
+    s.LastHullHitTick=w.Tick-100;
+    for(int i=0;i<500;i++) CombatEngine.Step(w);
+    Assert(s.EngineHp>0.25*s.EngineMaxHp,$"engines repaired ({s.EngineHp}/{s.EngineMaxHp})");
+    Assert(s.ReactorHp>0.25*s.ReactorMaxHp,$"reactor repaired ({s.ReactorHp}/{s.ReactorMaxHp})");
+    Assert(w.Events.Any(e=>e.Kind=="subsystem_repaired" && e.Detail.Contains("Engines restored")),"engines restored event");
+    Assert(w.Events.Any(e=>e.Kind=="subsystem_repaired" && e.Detail.Contains("back online")),"turret restored event");
+});
+Test("Slice 6 AI with all non-PD turrets disabled switches to Retreat",()=>{
+    var w=new CombatWorld{ ScenarioName="s6-ai", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var ai=CombatEngine.SpawnShip(w,"AI",1,"patrol_frigate",400,0,Math.PI,FleetOrder.Attack);
+    CombatEngine.SpawnShip(w,"Enemy",0,"interceptor",-400,0,0,FleetOrder.Attack);
+    foreach(var t in ai.Turrets) if(t.Def.WeaponKind!="pd") t.Hp=0;
+    CombatEngine.Step(w);
+    Assert(ai.Order==FleetOrder.Retreat,$"all non-PD turrets disabled -> Retreat (got {ai.Order})");
+});
+Test("Slice 6 all six scenarios deterministic and zero-NaN over 300 ticks with reactor/shield-gen",()=>{
+    string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel","bastion_siege","asteroid_ambush"];
+    foreach(var id in ids){
+        var w1=CombatScenarios.CreateById(id,42,CombatMode.Continuous); var w2=CombatScenarios.CreateById(id,42,CombatMode.Continuous);
+        for(int i=0;i<300;i++){ CombatEngine.Step(w1); CombatEngine.Step(w2); }
+        Assert(w1.ShotsFired==w2.ShotsFired && w1.Ships.Sum(s=>s.BattleDamageDealt)==w2.Ships.Sum(s=>s.BattleDamageDealt),"deterministic "+id);
+        foreach(var s in w1.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.ReactorHp)&&double.IsFinite(s.ShieldGenHp)&&double.IsFinite(s.EngineHp),"finite core state in "+id+": "+s.Name);
+    }
+});
 Console.WriteLine($"{passed} tests passed");
