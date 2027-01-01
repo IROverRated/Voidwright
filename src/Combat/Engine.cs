@@ -1011,9 +1011,85 @@ public static class CombatEngine
         if (enemy != null)
         {
             double dx = enemy.X - s.X, dy = enemy.Y - s.Y;
-            double d = Math.Sqrt(dx * dx + dy * dy);
+            double rawD = Math.Sqrt(dx * dx + dy * dy);
             double toEnemy = Math.Atan2(dy, dx);
             double side = (s.Id % 2 == 0) ? 1.0 : -1.0;
+            if (s.Doctrine == AiDoctrine.Flanker) side = -side;
+
+            // Self-preservation: break off when hurt, flux-heavy, or locally
+            // outnumbered (Aggressive ships press on regardless). Hysteresis
+            // via BreakOffUntilTick prevents re-engage flicker. Critical
+            // hull (<15%) converts to a full Retreat order.
+            bool breakingOff = world.Tick < s.BreakOffUntilTick;
+            if (!breakingOff && s.Doctrine != AiDoctrine.Aggressive && s.Hull.MaxHull > 0)
+            {
+                double hullFrac = s.HullHp / s.Hull.MaxHull;
+                double shieldFrac = s.Hull.MaxShield > 0 ? (s.FrontShield + s.RearShield) / s.Hull.MaxShield : 1.0;
+                int foesNear = 0, alliesNear = 0;
+                foreach (var o in world.Ships)
+                {
+                    if (!o.Alive || o.Retreated) continue;
+                    if (Dist(s.X, s.Y, o.X, o.Y) > 520) continue;
+                    if (o.Team == s.Team) alliesNear++; else foesNear++;
+                }
+                bool outnumbered = foesNear > alliesNear * 1.5;
+                bool hurt = s.Doctrine == AiDoctrine.Cautious
+                    ? hullFrac < 0.85 || shieldFrac < 0.55 || s.HardFlux > s.Hull.MaxFlux * 0.55
+                    : hullFrac < 0.70 || shieldFrac < 0.40 || s.HardFlux > s.Hull.MaxFlux * 0.70;
+                if ((hurt && threat != null && nearestThreatDist < 420) || (outnumbered && hurt))
+                {
+                    s.BreakOffUntilTick = world.Tick + (s.Doctrine == AiDoctrine.Cautious ? 150 : 90);
+                    breakingOff = true;
+                    world.Events.Add(new CombatEvent(world.Tick, "break_off", $"{s.Name} ({s.Doctrine}) breaking off to recover."));
+                }
+            }
+            if (s.Doctrine == AiDoctrine.Cautious && s.Hull.MaxHull > 0 && s.HullHp < s.Hull.MaxHull * 0.15 && s.Order != FleetOrder.Retreat)
+            {
+                s.Order = FleetOrder.Retreat;
+                world.Events.Add(new CombatEvent(world.Tick, "emergency_retreat", $"{s.Name} disengaging at critical hull ({Math.Round(s.HullHp / s.Hull.MaxHull * 100)}%)."));
+                SteerTowardsAngle(world, s, Math.Atan2(s.Y, s.X), thrust: true);
+                FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                return;
+            }
+            if (breakingOff && threat != null)
+            {
+                SteerTowardsAngle(world, s, Math.Atan2(s.Y - threat.Y, s.X - threat.X), thrust: true);
+                FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                return;
+            }
+
+            // Opening approach (first 5s): angle toward the enemy centroid
+            // instead of charging head-on, so fleets meet at an angle and
+            // flankers/snipers take up their geometry before weapons range.
+            if (world.Tick < 150 && rawD > EffectiveWeaponRange(s) * 0.9)
+            {
+                double cx = 0, cy = 0; int n = 0;
+                foreach (var o in world.Ships)
+                    if (o.Alive && !o.Retreated && o.Team != s.Team) { cx += o.X; cy += o.Y; n++; }
+                if (n > 0)
+                {
+                    double baseAngle = Math.Atan2(cy / n - s.Y, cx / n - s.X);
+                    double lateral = s.Doctrine switch { AiDoctrine.Aggressive => 0.15, AiDoctrine.Cautious => 0.50, AiDoctrine.Flanker => 0.85, AiDoctrine.Sniper => 0.25, _ => 0.35 };
+                    SteerTowardsAngle(world, s, baseAngle + lateral * side, thrust: true);
+                    FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                    return;
+                }
+            }
+
+            // Sniper: hold at max weapon range, never close inside 55% of it.
+            if (s.Doctrine == AiDoctrine.Sniper)
+            {
+                double maxRange = EffectiveWeaponRange(s);
+                if (rawD > maxRange * 0.92) SteerTowardsAngle(world, s, toEnemy, thrust: true);
+                else if (rawD < maxRange * 0.55) SteerTowardsAngle(world, s, toEnemy + Math.PI * 0.85 * side, thrust: true);
+                else { SteerTowardsAngle(world, s, toEnemy, thrust: false); s.Vx *= CoastDrag(s); s.Vy *= CoastDrag(s); }
+                FireTurrets(world, s, enemy, manualPrimaryFire: null);
+                return;
+            }
+
+            // Doctrine standoff scaling: Aggressive closes to ~75% of the
+            // role band, Cautious holds ~125%, Flanker ~90%.
+            double d = rawD * (s.Doctrine switch { AiDoctrine.Aggressive => 1.33, AiDoctrine.Cautious => 0.80, AiDoctrine.Flanker => 1.11, _ => 1.0 });
             switch (s.Hull.Role)
             {
                 case "carrier":
@@ -1713,6 +1789,25 @@ public static class CombatEngine
                 score *= 0.65;
             else if (dominant == DamageType.Kinetic && other.ShieldsUp && !other.IsOverloaded && !other.Venting)
                 score *= 0.75;
+            // Doctrine target preference.
+            switch (self.Doctrine)
+            {
+                case AiDoctrine.Aggressive:
+                    break; // raw distance already prefers nearest
+                case AiDoctrine.Cautious:
+                    if (other.IsOverloaded || other.Venting || other.HullHp < other.Hull.MaxHull * 0.6) score *= 0.70;
+                    break;
+                case AiDoctrine.Sniper:
+                    if (other.Hull.Role is "carrier" or "cruiser") score -= 150;
+                    break;
+                case AiDoctrine.Flanker:
+                    // Prefer targets whose own side is thin nearby (isolated).
+                    int alliesNear = 0;
+                    foreach (var o in world.Ships)
+                        if (o.Alive && !o.Retreated && o.Team == other.Team && Dist(other.X, other.Y, o.X, o.Y) < 300) alliesNear++;
+                    if (alliesNear <= 1) score -= 90;
+                    break;
+            }
             // Phase W3 role-based target priority: effectiveScore =
             // distance - roleBonus, where roleBonus = -RoleScoreDelta.
             // Negative deltas prefer the target, positive deltas deprioritize it.

@@ -49,7 +49,7 @@ public sealed partial class CelestialRenderer : Node2D
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Material = mat,
                 Visible = false,
-                ZIndex = 11 // effective +1: above Atlas._Draw orbit arcs (parent is -10)
+                ZIndex = 8 // effective -2: above backdrop (-20), below Atlas._Draw HUD/ships (0)
             };
             AddChild(rect);
             if (mat != null) starPool.Add((rect, mat));
@@ -63,7 +63,7 @@ public sealed partial class CelestialRenderer : Node2D
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Material = mat,
                 Visible = false,
-                ZIndex = 12 // effective +2: planets on top of their orbit paths
+                ZIndex = 9 // effective -1: above backdrop/stars, below Atlas._Draw HUD/ships (0)
             };
             AddChild(rect);
             if (mat != null) planetPool.Add((rect, mat));
@@ -84,7 +84,7 @@ public sealed partial class CelestialRenderer : Node2D
             Multimesh = asteroidMultiMesh,
             Material = asteroidShader != null ? new ShaderMaterial { Shader = asteroidShader } : null,
             Visible = false,
-            ZIndex = 12 // effective +2, with planets
+            ZIndex = 9 // effective -1: above backdrop, below Atlas._Draw HUD/ships (0)
         };
         AddChild(asteroidMesh);
 

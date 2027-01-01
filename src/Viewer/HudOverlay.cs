@@ -19,8 +19,8 @@ public enum HudMode { Obs, Voyage, Campaign, Lab, Combat }
 /// </summary>
 public sealed partial class HudOverlay : Control
 {
-    const float LeftWidth = 240f; // matches Atlas.LeftWidth
-    const float RightWidth = 316f; // matches Atlas.RightWidth
+    float _leftInset = 0f;
+    float _rightInset = 0f;
 
     static readonly Color Gold = new("ffb347");
     static readonly Color Cyan = new("5cc8ff");
@@ -77,19 +77,23 @@ public sealed partial class HudOverlay : Control
     }
 
     /// <summary>Repositions both panels for a viewport resize.</summary>
-    public void Layout(Vector2 viewportSize)
+    public void Layout(Vector2 viewportSize, float leftInset = 0f, float rightInset = 0f)
     {
         _viewport = viewportSize;
+        _leftInset = leftInset;
+        _rightInset = rightInset;
         Position = Vector2.Zero;
         Size = viewportSize;
         // Re-centre strictly inside the playable canvas rect
-        // [LeftWidth .. viewportSize.X - RightWidth] at y = 8.
+        // [_leftInset .. viewportSize.X - _rightInset] at y = 8.
         _topBar.Position = new Vector2(CentredX(viewportSize, _topBar.Size.X), 8f);
-        _feed.Position = new Vector2(LeftWidth + 12f, Math.Max(0f, viewportSize.Y - _feed.Size.Y - 12f));
+        _feed.Position = new Vector2(_leftInset + 12f, Math.Max(0f, viewportSize.Y - _feed.Size.Y - 12f));
     }
 
-    public void Refresh(EconomyWorld? world, int currentSystemId, HudMode mode, bool anyModalOpen, bool paused = false, int speedMultiplier = 1)
+    public void Refresh(EconomyWorld? world, int currentSystemId, HudMode mode, bool anyModalOpen, bool paused = false, int speedMultiplier = 1, float leftInset = 0f, float rightInset = 0f)
     {
+        _leftInset = leftInset;
+        _rightInset = rightInset;
         bool showBar = world != null && mode is not (HudMode.Lab or HudMode.Combat);
         _topBar.Visible = showBar;
         if (!showBar)
@@ -109,17 +113,17 @@ public sealed partial class HudOverlay : Control
 
         // Fit to content, then centre on the top edge between the side panels.
         _topBar.ResetSize();
-        float avail = Math.Max(200f, _viewport.X - LeftWidth - RightWidth - 32f);
+        float avail = Math.Max(200f, _viewport.X - _leftInset - _rightInset - 32f);
         if (_topBar.Size.X > avail) _topBar.Size = new Vector2(avail, _topBar.Size.Y);
         _topBar.Position = new Vector2(CentredX(_viewport, _topBar.Size.X), 8f);
 
         RefreshFeed(world, anyModalOpen);
     }
 
-    static float CentredX(Vector2 viewportSize, float width)
+    float CentredX(Vector2 viewportSize, float width)
     {
-        float left = LeftWidth;
-        float right = viewportSize.X - RightWidth;
+        float left = _leftInset;
+        float right = viewportSize.X - _rightInset;
         return left + Math.Max(0f, (right - left - width) / 2f);
     }
 
@@ -157,7 +161,7 @@ public sealed partial class HudOverlay : Control
         }
         _feed.Visible = true;
         _feed.ResetSize();
-        _feed.Position = new Vector2(LeftWidth + 12f, Math.Max(0f, _viewport.Y - _feed.Size.Y - 12f));
+        _feed.Position = new Vector2(_leftInset + 12f, Math.Max(0f, _viewport.Y - _feed.Size.Y - 12f));
     }
 
     void BuildIdentity(EconomyWorld world, int currentSystemId)

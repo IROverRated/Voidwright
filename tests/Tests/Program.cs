@@ -1136,6 +1136,43 @@ Test("P4 45-ship and 120-ship fleet skirmish scalability and determinism",()=>{
     Assert(o120.Team0Started+o120.Team1Started==120 && o120.ShotsFired>500);
 });
 
+Test("AI doctrines: CustomBattle assigns varied temperaments and echelon depth",()=>{
+    var w=CombatScenarios.CustomBattle(42,CombatMode.Continuous,"patrol_frigate",
+        new Dictionary<string,int>{["carrier_bastion"]=1,["cruiser_heavy"]=1,["interceptor"]=3},
+        new Dictionary<string,int>{["cruiser_heavy"]=1,["interceptor"]=3});
+    var doctrines=w.Ships.Where(s=>!s.IsPlayerControlled).Select(s=>s.Doctrine).Distinct().ToArray();
+    Assert(doctrines.Length>=3,$"Expected >=3 distinct doctrines, got {doctrines.Length}");
+    var carrier=w.Ships.First(s=>s.Hull.Id=="carrier_bastion");
+    var fighter=w.Ships.First(s=>s.Hull.Id=="interceptor");
+    Assert(carrier.X < fighter.X - 100,$"Carrier should anchor behind fighters (carrier x={carrier.X}, fighter x={fighter.X})");
+    var w2=CombatScenarios.CustomBattle(42,CombatMode.Continuous,"patrol_frigate",
+        new Dictionary<string,int>{["carrier_bastion"]=1,["cruiser_heavy"]=1,["interceptor"]=3},
+        new Dictionary<string,int>{["cruiser_heavy"]=1,["interceptor"]=3});
+    Assert(w.Ships.Select(s=>s.Doctrine).SequenceEqual(w2.Ships.Select(s=>s.Doctrine)),"Doctrine assignment should be deterministic");
+});
+
+Test("AI self-preservation: crippled Cautious ship breaks off, critical hull retreats",()=>{
+    var w=new CombatWorld{ ScenarioName="doctrine-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var cautious=CombatEngine.SpawnShip(w,"Cautious",0,"patrol_frigate",0,0,0,FleetOrder.Attack);
+    cautious.Doctrine=AiDoctrine.Cautious;
+    CombatEngine.SpawnShip(w,"Foe",1,"raider_corvette",300,0,Math.PI,FleetOrder.Attack);
+    cautious.HullHp=cautious.Hull.MaxHull*0.5; cautious.FrontShield=0; cautious.RearShield=0;
+    CombatEngine.Step(w);
+    Assert(w.Tick < cautious.BreakOffUntilTick || cautious.Vx < 0,$"Cautious ship should break off (BreakOffUntil={cautious.BreakOffUntilTick}, Vx={cautious.Vx})");
+    cautious.HullHp=cautious.Hull.MaxHull*0.10;
+    CombatEngine.Step(w);
+    Assert(cautious.Order==FleetOrder.Retreat,$"Critical hull should convert to Retreat, got {cautious.Order}");
+});
+
+Test("AI doctrines: Sniper PickTarget prefers capital over nearer fighter",()=>{
+    var w=new CombatWorld{ ScenarioName="sniper-test", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var sniper=CombatEngine.SpawnShip(w,"Sniper",0,"cruiser_heavy",0,0,0,FleetOrder.Attack);
+    sniper.Doctrine=AiDoctrine.Sniper;
+    CombatEngine.SpawnShip(w,"NearFighter",1,"interceptor",200,0,Math.PI,FleetOrder.Attack);
+    var capital=CombatEngine.SpawnShip(w,"FarCapital",1,"carrier_bastion",500,0,Math.PI,FleetOrder.Attack);
+    Assert(CombatEngine.PickTarget(w,sniper)==capital,"Sniper should prefer capital hull");
+});
+
 Test("Slice 14 damage-type multipliers match Starsector shield/armor triangle",()=>{
     Assert(CombatEngine.ShieldMultiplier(DamageType.Kinetic)==2.0 && CombatEngine.ArmorMultiplier(DamageType.Kinetic)==0.5,"Kinetic 2.0 shield / 0.5 armor");
     Assert(CombatEngine.ShieldMultiplier(DamageType.HighExplosive)==0.5 && CombatEngine.ArmorMultiplier(DamageType.HighExplosive)==2.0,"HE 0.5 shield / 2.0 armor");

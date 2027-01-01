@@ -186,6 +186,7 @@ public partial class Atlas
     Rect2 _lastShieldFocusRect;
     Rect2 _lastSysBtnRect;
     Rect2 _lastAutofirePillRect;
+    Rect2 _lastAutopilotPillRect;
     Rect2 _lastQrfPillRect;
     Rect2 _lastCombatSpeedPillRect;
     Rect2 _lastScorecardPillRect; // Phase 68: clickable [B] STATS pill
@@ -247,6 +248,16 @@ public partial class Atlas
             string pillText = _combatAutofire ? "[AUTO]" : "MANUAL";
             float pw = font.GetStringSize(pillText, HorizontalAlignment.Left, -1, 9).X;
             canvas.DrawString(font, pill.Position + new Vector2((pill.Size.X - pw) / 2f, 12f), pillText, fontSize: 9, modulate: pillCol);
+
+            // Clickable [P] AI Pilot toggle pill to the right of QRF/Autofire
+            var apPill = new Rect2(new Vector2(x + 166f, top - 20f), new Vector2(76f, 16f));
+            _lastAutopilotPillRect = apPill;
+            Color apCol = _combatPlayerAutopilot ? cyan : new Color(0.55f, 0.65f, 0.78f);
+            canvas.DrawRect(apPill, new Color(apCol, _combatPlayerAutopilot ? 0.28f : 0.14f));
+            canvas.DrawRect(apPill, apCol, filled: false, width: 1f);
+            string apText = _combatPlayerAutopilot ? "[P] AI PILOT" : "[P] MANUAL";
+            float apw = font.GetStringSize(apText, HorizontalAlignment.Left, -1, 9).X;
+            canvas.DrawString(font, apPill.Position + new Vector2((apPill.Size.X - apw) / 2f, 12f), apText, fontSize: 9, modulate: apCol);
         }
         for (int i = 0; i < player.Turrets.Length; i++)
         {
@@ -1077,6 +1088,13 @@ public partial class Atlas
             _combatAutofire = !_combatAutofire;
             var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
             if (player != null) SpawnFloater(player.X, player.Y, _combatAutofire ? "AUTOFIRE ON" : "AUTOFIRE OFF", _combatAutofire ? emerald : amber);
+            QueueRedraw(); return true;
+        }
+        if (_lastAutopilotPillRect.HasPoint(screenPos))
+        {
+            _combatPlayerAutopilot = !_combatPlayerAutopilot;
+            var player = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+            if (player != null) SpawnFloater(player.X, player.Y, _combatPlayerAutopilot ? "AI AUTOPILOT ON" : "MANUAL HELM", _combatPlayerAutopilot ? cyan : amber);
             QueueRedraw(); return true;
         }
         foreach (var (rect, shipId) in _lastRosterCardRects)

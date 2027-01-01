@@ -273,6 +273,27 @@ public static class CombatScenarios
         return world;
     }
 
+    /// <summary>Deterministic per-ship temperament, rotated by team so the
+    /// two sides approach differently (e.g. team 0 leads Balanced, team 1
+    /// leads Aggressive). Player-controlled ships keep Balanced.</summary>
+    static AiDoctrine DoctrineFor(int team, int index)
+    {
+        var cycle = new[] { AiDoctrine.Balanced, AiDoctrine.Aggressive, AiDoctrine.Cautious, AiDoctrine.Flanker, AiDoctrine.Sniper };
+        return cycle[(index + team * 2) % cycle.Length];
+    }
+
+    /// <summary>Battle-line depth: capitals anchor the rear, fighters the
+    /// front, so fleets spawn in echelon rather than a flat grid.</summary>
+    static int DepthTier(string hullId) => hullId switch
+    {
+        "carrier_bastion" => 0,
+        "cruiser_heavy" => 1,
+        "destroyer_lancer" => 2,
+        "patrol_frigate" or "raider_corvette" => 3,
+        "kestrel_freighter" => 1,
+        _ => 4, // interceptor / fighter screen
+    };
+
     // Scalable fleet engagement supporting GDD Section 10's 45, 120, and 350-ship load tests.
     public static CombatWorld FleetSkirmish(int seed = 42, int totalShips = 45, CombatMode mode = CombatMode.Continuous)
     {
@@ -293,23 +314,91 @@ public static class CombatScenarios
         {
             double baseX = team == 0 ? -420 : 420;
             double heading = team == 0 ? 0.0 : Math.PI;
-            int rows = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(count * 1.5)));
+            // Echelon by depth tier: heavy hulls rear, fighters forward.
+            var byTier = new List<string>[5];
+            for (int t = 0; t < 5; t++) byTier[t] = new List<string>();
             for (int i = 0; i < count; i++)
             {
-                int row = i % rows;
-                int col = i / rows;
-                double x = baseX + (team == 0 ? -col * 75 : col * 75) + (world.NextRand() - 0.5) * 20;
-                double y = (row - (rows - 1) * 0.5) * 65 + (world.NextRand() - 0.5) * 18;
-                string hull = (i % 5 == 0)
-                    ? (team == 0 ? "patrol_frigate" : "raider_corvette")
-                    : "interceptor";
-                CombatEngine.SpawnShip(world, $"T{team}-{(hull == "interceptor" ? "Ftr" : "Cap")}-{i + 1}",
-                    team, hull, x, y, heading, FleetOrder.Attack, isPlayer: team == 0 && i == 0);
+                string hull = (i % 5 == 0) ? (team == 0 ? "patrol_frigate" : "raider_corvette") : "interceptor";
+                byTier[DepthTier(hull)].Add(hull);
+            }
+            int spawned = 0;
+            for (int tier = 0; tier < 5; tier++)
+            {
+                var hulls = byTier[tier];
+                for (int k = 0; k < hulls.Count; k++, spawned++)
+                {
+                    double x = baseX + (team == 0 ? tier * 95 : -tier * 95) + (world.NextRand() - 0.5) * 20;
+                    double y = (k - (hulls.Count - 1) * 0.5) * 70 + (world.NextRand() - 0.5) * 18;
+                    var ship = CombatEngine.SpawnShip(world, $"T{team}-{(hulls[k] == "interceptor" ? "Ftr" : "Cap")}-{spawned + 1}",
+                        team, hulls[k], x, y, heading, FleetOrder.Attack, isPlayer: team == 0 && spawned == 0);
+                    if (!ship.IsPlayerControlled) ship.Doctrine = DoctrineFor(team, spawned);
+                }
             }
         }
 
         SpawnSide(0, team0Count);
         SpawnSide(1, team1Count);
+        return world;
+    }
+
+    /// <summary>Custom user-configured skirmish with explicit per-hull ship counts for both sides.</summary>
+    public static CombatWorld CustomBattle(
+        int seed,
+        CombatMode mode,
+        string playerHullId,
+        Dictionary<string, int> friendlyCounts,
+        Dictionary<string, int> hostileCounts)
+    {
+        int totalFriendly = 1 + friendlyCounts.Values.Sum(v => Math.Max(0, v));
+        int totalHostile = Math.Max(1, hostileCounts.Values.Sum(v => Math.Max(0, v)));
+        int totalShips = totalFriendly + totalHostile;
+
+        var world = new CombatWorld
+        {
+            ScenarioName = $"custom-{totalFriendly}v{totalHostile}",
+            Mode = mode,
+            Seed = seed,
+            BoundaryRadius = mode == CombatMode.Arena
+                ? Math.Max(1100, 900 + totalShips * 8)
+                : Math.Max(2200, 1400 + totalShips * 12),
+            RngState = (ulong)(uint)seed ^ ((ulong)totalShips << 32) ^ 0x43555354UL
+        };
+
+        // Player flagship at front-center of friendly line
+        CombatEngine.SpawnShip(world, "Flagship (Player)", 0, playerHullId, -380, 0, 0.0, FleetOrder.Attack, isPlayer: true);
+
+        void SpawnCustomSide(int team, Dictionary<string, int> counts)
+        {
+            var list = new List<string>();
+            foreach (var (hullId, count) in counts)
+            {
+                int clamped = Math.Clamp(count, 0, 60);
+                for (int i = 0; i < clamped; i++) list.Add(hullId);
+            }
+            if (team == 1 && list.Count == 0) list.Add("raider_corvette");
+
+            double baseX = team == 0 ? -480 : 480;
+            double heading = team == 0 ? 0.0 : Math.PI;
+            // Echelon by depth tier (capitals rear, fighters forward).
+            list.Sort((a, b) => DepthTier(a).CompareTo(DepthTier(b)));
+            int spawned = 0;
+            for (int tier = 0; tier <= 4; tier++)
+            {
+                var tierHulls = list.Where(h => DepthTier(h) == tier).ToList();
+                for (int k = 0; k < tierHulls.Count; k++, spawned++)
+                {
+                    double x = baseX + (team == 0 ? tier * 95 : -tier * 95) + (world.NextRand() - 0.5) * 20;
+                    double y = (k - (tierHulls.Count - 1) * 0.5) * 85 + (world.NextRand() - 0.5) * 20;
+                    string prefix = team == 0 ? "VNS" : "Corsair";
+                    var ship = CombatEngine.SpawnShip(world, $"{prefix}-{spawned + 1}", team, tierHulls[k], x, y, heading, FleetOrder.Attack, isPlayer: false);
+                    ship.Doctrine = DoctrineFor(team, spawned);
+                }
+            }
+        }
+
+        SpawnCustomSide(0, friendlyCounts);
+        SpawnCustomSide(1, hostileCounts);
         return world;
     }
 }

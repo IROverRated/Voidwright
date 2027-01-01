@@ -6,6 +6,130 @@ public partial class Atlas
     // ---- Client-side combat VFX (Visual Slice 5) ----
     // Purely presentational: never reads/writes simulation state except
     // observing it during _Draw. Capped, ring-reused, reset per combat.
+    ExplosionShaderPool? explosionShaderPool;
+    CombatGlowLayer? combatGlowLayer;
+
+    /// <summary>Pooled GPU shader quads for turbulent volumetric fBM explosions,
+    /// missile blasts, plasma splashes, and flak clouds. Zero per-frame allocations.</summary>
+    sealed partial class ExplosionShaderPool : Node2D
+    {
+        const int PoolSize = 28;
+        readonly List<(ColorRect Rect, ShaderMaterial Mat)> _pool = new(PoolSize);
+
+        public override void _Ready()
+        {
+            ZIndex = 0;
+            var shader = GD.Load<Shader>("res://shaders/explosion.gdshader");
+            if (shader == null) return;
+            for (int i = 0; i < PoolSize; i++)
+            {
+                var mat = new ShaderMaterial { Shader = shader };
+                var rect = new ColorRect
+                {
+                    MouseFilter = Control.MouseFilterEnum.Ignore,
+                    Material = mat,
+                    Visible = false,
+                };
+                AddChild(rect);
+                _pool.Add((rect, mat));
+            }
+        }
+
+        public void HideAll()
+        {
+            for (int i = 0; i < _pool.Count; i++)
+                _pool[i].Rect.Visible = false;
+        }
+
+        public void SetSlot(int idx, Vector2 center, float radiusPx, float progress, float seed, Vector3 hot, Vector3 mid, Vector3 cool, float intensity = 1f)
+        {
+            if (idx < 0 || idx >= _pool.Count) return;
+            var (rect, mat) = _pool[idx];
+            float size = Math.Max(8f, radiusPx * 2f);
+            rect.Position = center - new Vector2(size * 0.5f, size * 0.5f);
+            rect.Size = new Vector2(size, size);
+            rect.Visible = true;
+            mat.SetShaderParameter("progress", Math.Clamp(progress, 0f, 1f));
+            mat.SetShaderParameter("seed", seed);
+            mat.SetShaderParameter("intensity", intensity);
+            mat.SetShaderParameter("hot_color", hot);
+            mat.SetShaderParameter("mid_color", mid);
+            mat.SetShaderParameter("cool_color", cool);
+        }
+
+        public void HideFrom(int startIdx)
+        {
+            for (int i = startIdx; i < _pool.Count; i++)
+                _pool[i].Rect.Visible = false;
+        }
+    }
+
+    void SyncExplosionShaders()
+    {
+        if (explosionShaderPool == null) return;
+        if (!InCombat || combatWorld == null)
+        {
+            explosionShaderPool.HideAll();
+            return;
+        }
+        int slot = 0;
+        var fireHot = new Vector3(1.0f, 0.96f, 0.84f);
+        var fireMid = new Vector3(1.0f, 0.48f, 0.12f);
+        var fireCool = new Vector3(0.55f, 0.10f, 0.03f);
+        var plasmaHot = new Vector3(1.0f, 0.94f, 1.0f);
+        var plasmaMid = new Vector3(0.78f, 0.34f, 1.0f);
+        var plasmaCool = new Vector3(0.32f, 0.08f, 0.65f);
+        var flakHot = new Vector3(1.0f, 0.94f, 0.78f);
+        var flakMid = new Vector3(0.95f, 0.58f, 0.18f);
+        var flakCool = new Vector3(0.28f, 0.14f, 0.08f);
+
+        foreach (var e in fxExplosions)
+        {
+            float t = Math.Clamp((float)(e.Age / e.Life), 0f, 1f);
+            var ep = CombatToScreen(e.X, e.Y);
+            float rad = (float)e.Radius * 3.8f * combatZoom;
+            float seed = (float)(Math.Abs((e.X * 0.13 + e.Y * 0.29 + e.Radius * 0.71) % 97.0) + 1.0);
+            explosionShaderPool.SetSlot(slot++, ep, rad, t, seed, fireHot, fireMid, fireCool, 1.15f);
+        }
+        foreach (var imp in combatWorld.Impacts)
+        {
+            if (imp.Kind is not ("missile_blast" or "plasma_splash" or "flak_burst" or "asteroid_shatter")) continue;
+            float fade = imp.MaxTicks > 0 ? Math.Clamp((float)imp.RemainingTicks / imp.MaxTicks, 0f, 1f) : 1f;
+            float prog = 1f - fade;
+            var ip = CombatToScreen(imp.X, imp.Y);
+            float rad = Math.Max(14f, (float)imp.Radius * 1.95f * combatZoom);
+            float seed = (float)(Math.Abs((imp.X * 0.17 + imp.Y * 0.31) % 97.0) + 1.0);
+            if (imp.Kind == "plasma_splash")
+                explosionShaderPool.SetSlot(slot++, ip, rad, prog, seed, plasmaHot, plasmaMid, plasmaCool, 1.1f);
+            else if (imp.Kind == "flak_burst")
+                explosionShaderPool.SetSlot(slot++, ip, rad * 0.85f, prog, seed, flakHot, flakMid, flakCool, 0.85f);
+            else if (imp.Kind == "asteroid_shatter")
+                explosionShaderPool.SetSlot(slot++, ip, rad * 1.1f, prog, seed, new Vector3(1.0f, 0.86f, 0.58f), new Vector3(0.62f, 0.44f, 0.26f), new Vector3(0.24f, 0.20f, 0.17f), 0.72f);
+            else
+                explosionShaderPool.SetSlot(slot++, ip, rad, prog, seed, fireHot, fireMid, fireCool, 1.05f);
+        }
+        explosionShaderPool.HideFrom(slot);
+    }
+
+    /// <summary>Additive-blended child layer for incandescent weapon cores, optical bloom,
+    /// beams, muzzle flashes, explosion fireballs, and hot sparks. Sits at ZIndex=0 right
+    /// after CelestialRenderer so it draws over Atlas._Draw() (smoke/hulls) and under UI Controls.</summary>
+    sealed partial class CombatGlowLayer : Node2D
+    {
+        readonly Atlas _atlas;
+        public CombatGlowLayer(Atlas atlas)
+        {
+            _atlas = atlas;
+            ZIndex = 0;
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        }
+        public override void _Draw()
+        {
+            if (_atlas.InCombat && _atlas.combatWorld != null)
+                _atlas.DrawCombatAdditiveGlow(this);
+        }
+    }
+
     const int MaxExplosions = 32;
     const int MaxSparks = 200;
     const int MaxMuzzleFlashes = 64;
@@ -1312,100 +1436,395 @@ public partial class Atlas
     Vector2 CombatToScreen(double wx, double wy) =>
         Center + shakeOffset + (new Vector2((float)wx, (float)wy) - combatCamPos) * combatZoom;
 
+    /// <summary>Additive-blended light/emission pass drawn on CombatGlowLayer over smoke & hulls.</summary>
+    void DrawCombatAdditiveGlow(CanvasItem ci)
+    {
+        var w = combatWorld;
+        if (w == null) return;
+        double nowSec = Time.GetTicksMsec() / 1000.0;
+        float z = Math.Clamp(combatZoom, 0.45f, 3.5f);
+
+        void AddBloom(Vector2 c, float r, Color col, float a)
+        {
+            if (r <= 0.5f || a <= 0.005f) return;
+            ci.DrawCircle(c, r, new Color(col, a * 0.14f));
+            ci.DrawCircle(c, r * 0.55f, new Color(col, a * 0.28f));
+            ci.DrawCircle(c, r * 0.25f, new Color(col, a * 0.55f));
+        }
+        void AddStreak(Vector2 head, Vector2 tail, Vector2 perp, float hw, Color col)
+        {
+            var sh = head.Lerp(tail, 0.15f);
+            ci.DrawColoredPolygon([head, sh + perp * hw, tail, sh - perp * hw], col);
+        }
+
+        // 1. Additive weapon projectile glow & incandescent cores
+        foreach (var pr in w.Projectiles)
+        {
+            var p = CombatToScreen(pr.X, pr.Y);
+            if (p.X < ActiveLeftWidth || p.X > Size.X - ActiveRightWidth) continue;
+            double spd = Math.Sqrt(pr.Vx * pr.Vx + pr.Vy * pr.Vy);
+            if (spd < 1e-6) continue;
+            var dir = new Vector2((float)(pr.Vx / spd), (float)(pr.Vy / spd));
+            var perp = new Vector2(-dir.Y, dir.X);
+            float flick = (float)(0.88 + 0.12 * Math.Sin(nowSec * 46.0 + pr.Id * 1.7));
+
+            switch (pr.Archetype)
+            {
+                case WeaponArchetype.Railgun:
+                {
+                    float hs = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.2);
+                    AddBloom(p, 11f * hs, new Color(0.45f, 0.88f, 1f), 0.72f * flick);
+                    AddStreak(p + dir * 2.5f * hs, p - dir * (36f * hs * z), perp, 2.6f * hs, new Color(0.42f, 0.86f, 1f, 0.35f));
+                    AddStreak(p + dir * 2.5f * hs, p - dir * (16f * hs * z), perp, 1.0f * hs, new Color(1f, 0.98f, 0.90f, 0.75f));
+                    break;
+                }
+                case WeaponArchetype.Autocannon:
+                case WeaponArchetype.FlakCannon:
+                {
+                    float len = 18f * z;
+                    AddBloom(p, 7.5f, new Color(1f, 0.62f, 0.20f), 0.58f * flick);
+                    AddStreak(p + dir * 1.5f, p - dir * len, perp, 1.4f, new Color(1f, 0.74f, 0.30f, 0.45f * flick));
+                    break;
+                }
+                case WeaponArchetype.PulseLaser:
+                {
+                    float len = 24f * z;
+                    Color col = new(0.25f, 0.88f, 1f);
+                    AddBloom(p, 10f, col, 0.68f * flick);
+                    AddStreak(p + dir * 2f, p - dir * len, perp, 2.2f, new Color(col, 0.38f * flick));
+                    break;
+                }
+                case WeaponArchetype.PlasmaCannon:
+                {
+                    Color col = new(0.75f, 0.38f, 1f);
+                    AddBloom(p, 14f * flick, col, 0.78f);
+                    AddBloom(p, 6f * flick, new Color(1f, 0.75f, 0.95f), 0.65f);
+                    break;
+                }
+                case WeaponArchetype.MissileSalvo:
+                {
+                    bool heavy = pr.SplashRadius >= 40.0 || pr.Damage >= 55;
+                    float hs = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.0);
+                    float scale = heavy ? Math.Max(1.35f, hs) : hs;
+                    var eng = p - dir * (4.5f * scale);
+                    AddBloom(eng, (heavy ? 12f : 8f) * scale, new Color(1f, 0.58f, 0.16f), 0.72f * flick);
+                    break;
+                }
+                case WeaponArchetype.IonDisruptor:
+                {
+                    AddBloom(p, 14f * flick, new Color(0.42f, 0.60f, 1f), 0.75f);
+                    break;
+                }
+            }
+        }
+
+        // 2. Additive beam bloom & impact flares
+        foreach (var b in w.Beams)
+        {
+            float fade = b.MaxTicks > 0 ? Math.Clamp((float)b.RemainingTicks / b.MaxTicks, 0f, 1f) : 1f;
+            float flick = (float)(0.90 + 0.10 * Math.Sin(nowSec * 58.0 + b.SourceShipId * 2.3 + b.TurretIndex));
+            bool heavyLance = b.MaxTicks >= 12;
+            Color col = b.Archetype == WeaponArchetype.PointDefense
+                ? new Color(0.36f, 0.90f, 1f)
+                : heavyLance ? new Color(0.48f, 0.42f, 1f) : new Color(0.60f, 0.48f, 1f);
+            var a = CombatToScreen(b.StartX, b.StartY);
+            var e = CombatToScreen(b.EndX, b.EndY);
+            float bw = Math.Max(1f, (float)b.Width * combatZoom);
+            ci.DrawLine(a, e, new Color(col, 0.24f * fade * flick), bw * (heavyLance ? 7.5f : 4.0f), true);
+            ci.DrawLine(a, e, new Color(0.85f, 0.96f, 1f, 0.55f * fade * flick), bw * 1.1f, true);
+            AddBloom(a, Math.Max(6f, bw * (heavyLance ? 5.5f : 3.2f)), col, 0.75f * fade * flick);
+            if (b.HitTarget)
+                AddBloom(e, Math.Max(8f, bw * (heavyLance ? 7.0f : 4.0f)), col, 0.85f * fade * flick);
+        }
+
+        // 3. Additive muzzle flash blooms
+        foreach (var m in fxMuzzles)
+        {
+            float t = Math.Clamp((float)(m.Age / m.Life), 0f, 1f);
+            float inv = 1f - t;
+            var mp = CombatToScreen(m.X, m.Y);
+            float hs = m.HeavyScale > 0f ? m.HeavyScale : 1f;
+            Color col = m.Archetype switch
+            {
+                WeaponArchetype.Railgun or WeaponArchetype.BeamLance or WeaponArchetype.PulseLaser => new Color(0.45f, 0.90f, 1f),
+                WeaponArchetype.PlasmaCannon => new Color(0.78f, 0.42f, 1f),
+                _ => new Color(1f, 0.66f, 0.22f)
+            };
+            AddBloom(mp, (12f + t * 5f) * hs, col, inv * 0.82f);
+        }
+
+        // 4. Additive impact flashes (shield, flak, missile, plasma, hull)
+        foreach (var imp in w.Impacts)
+        {
+            float fade = imp.MaxTicks > 0 ? Math.Clamp((float)imp.RemainingTicks / imp.MaxTicks, 0f, 1f) : 1f;
+            var p = CombatToScreen(imp.X, imp.Y);
+            float rr = Math.Max(6f, (float)imp.Radius * combatZoom);
+            switch (imp.Kind)
+            {
+                case "shield":
+                    AddBloom(p, 14f * Math.Clamp(combatZoom, 0.6f, 2f), new Color(0.35f, 0.88f, 1f), 0.70f * fade);
+                    break;
+                case "missile_blast":
+                    AddBloom(p, rr * 1.1f, new Color(1f, 0.58f, 0.16f), 0.88f * fade);
+                    break;
+                case "plasma_splash":
+                    AddBloom(p, rr * 1.1f, new Color(0.78f, 0.36f, 1f), 0.88f * fade);
+                    break;
+                case "flak_burst":
+                    AddBloom(p, rr * 0.85f, new Color(1f, 0.72f, 0.28f), 0.78f * fade);
+                    break;
+                case "emp_discharge":
+                case "ion_hit":
+                    AddBloom(p, rr * 0.95f, new Color(0.42f, 0.62f, 1f), 0.78f * fade);
+                    break;
+                case "armor":
+                case "hull":
+                    AddBloom(p, 11f * Math.Clamp(combatZoom, 0.6f, 2f), new Color(1f, 0.58f, 0.18f), 0.72f * fade);
+                    break;
+            }
+        }
+
+        // 5. Subtle additive ambient glow around shader fireballs (doesn't wash out fBM detail)
+        foreach (var e in fxExplosions)
+        {
+            float t = Math.Clamp((float)(e.Age / e.Life), 0f, 1f);
+            float inv = 1f - t;
+            float easeOut = 1f - inv * inv;
+            var ep = CombatToScreen(e.X, e.Y);
+            float baseR = (float)e.Radius * combatZoom;
+            if (baseR < 0.5f) continue;
+
+            Color fireCol = t < 0.30f
+                ? new Color(1f, 0.85f, 0.52f).Lerp(new Color(1f, 0.52f, 0.14f), t / 0.30f)
+                : new Color(1f, 0.52f, 0.14f).Lerp(new Color(0.75f, 0.18f, 0.04f), (t - 0.30f) / 0.70f);
+            float fireA = MathF.Pow(inv, 1.8f) * 0.48f;
+            AddBloom(ep, baseR * (1.8f + 1.6f * easeOut), fireCol, fireA);
+        }
+
+        // 6. Additive incandescent spark cores
+        foreach (var p in fxSparks)
+        {
+            float t = Math.Clamp((float)(p.Age / p.Life), 0f, 1f);
+            float inv = 1f - t;
+            var sp = CombatToScreen(p.X, p.Y);
+            var vel = new Vector2((float)p.Vx, (float)p.Vy);
+            float spd = vel.Length();
+            if (spd > 6f)
+            {
+                var dir = vel / spd;
+                var perp = new Vector2(-dir.Y, dir.X);
+                float streakLen = Math.Clamp(spd * 0.04f * combatZoom * (0.45f + 0.55f * inv), 2.5f, 15.0f);
+                AddStreak(sp + dir * 1f, sp - dir * streakLen, perp, 0.9f * inv + 0.35f, new Color(p.Color, inv * 0.72f));
+            }
+        }
+        // 7. Additive shield-hit refraction flares & hot thruster nozzle blooms
+        foreach (var s in w.Ships)
+        {
+            if (!s.Alive || s.Retreated) continue;
+            var sp = CombatToScreen(s.X, s.Y);
+            if (sp.X < ActiveLeftWidth - 30 || sp.X > Size.X - ActiveRightWidth + 30) continue;
+            float r = (float)s.Hull.Radius * combatZoom;
+            if (r < 5f) continue;
+
+            if (fxShips.TryGetValue(s.Id, out var fxSt))
+            {
+                if (fxSt.FrontFlash > 0f)
+                {
+                    float fa = Math.Clamp(fxSt.FrontFlash / 0.2f, 0f, 1f);
+                    ci.DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 20, new Color(0.45f, 0.90f, 1f, fa * 0.55f), 5.5f, true);
+                    ci.DrawArc(sp, r + 4f, (float)s.Angle - 1.25f, (float)s.Angle + 1.25f, 18, new Color(0.88f, 0.98f, 1f, fa * 0.85f), 2.0f, true);
+                }
+                if (fxSt.RearFlash > 0f)
+                {
+                    float ra = Math.Clamp(fxSt.RearFlash / 0.2f, 0f, 1f);
+                    ci.DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 20, new Color(0.68f, 0.52f, 1f, ra * 0.55f), 5.5f, true);
+                    ci.DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.25f, (float)s.Angle + MathF.PI + 1.25f, 18, new Color(0.92f, 0.90f, 1f, ra * 0.85f), 2.0f, true);
+                }
+            }
+
+            if (s.Thrusting)
+            {
+                var fwd = new Vector2((float)Math.Cos(s.Angle), (float)Math.Sin(s.Angle));
+                var nozzle = sp - fwd * (r * 0.95f);
+                Color engCol = s.Team == 0 ? new Color(0.32f, 0.78f, 1f) : new Color(1f, 0.48f, 0.16f);
+                float flick = (float)(0.85 + 0.15 * Math.Sin(nowSec * 38.0 + s.Id * 2.1));
+                AddBloom(nozzle, Math.Max(5f, r * 0.72f), engCol, 0.48f * flick);
+            }
+        }
+
+        // 8. Additive hull-fire embers on damaged/crippled ships
+        foreach (var p in fxSmoke)
+        {
+            if (!p.Ember) continue;
+            float t = Math.Clamp((float)(p.Age / p.Life), 0f, 1f);
+            var pp = CombatToScreen(p.X, p.Y);
+            AddBloom(pp, (float)p.Radius * 3.2f, new Color(1f, 0.52f, 0.14f), (1f - t) * 0.78f);
+        }
+    }
+
+    /// <summary>Draws a tapered streak (widest near head, tapering to a fine point at tail) for realistic tracers and energy bolts.</summary>
+    void DrawTaperedStreak(Vector2 head, Vector2 tail, Vector2 perp, float headHalfWidth, Color col)
+    {
+        var shoulder = head.Lerp(tail, 0.14f);
+        DrawColoredPolygon([head, shoulder + perp * headHalfWidth, tail, shoulder - perp * headHalfWidth], col);
+    }
+
+    /// <summary>Draws a soft multi-ring radial bloom without hard cartoon edges.</summary>
+    void DrawSoftBloom(Vector2 center, float radius, Color col, float alpha)
+    {
+        if (radius <= 0.5f || alpha <= 0.005f) return;
+        DrawCircle(center, radius, new Color(col, alpha * 0.14f));
+        DrawCircle(center, radius * 0.58f, new Color(col, alpha * 0.30f));
+        DrawCircle(center, radius * 0.28f, new Color(col, alpha * 0.65f));
+    }
+
     void DrawProjectile(Projectile pr)
     {
         var p = CombatToScreen(pr.X, pr.Y);
-        if (p.X < LeftWidth || p.X > Size.X - ActiveRightWidth) return;
+        if (p.X < ActiveLeftWidth || p.X > Size.X - ActiveRightWidth) return;
         double spd = Math.Sqrt(pr.Vx * pr.Vx + pr.Vy * pr.Vy);
         if (spd < 1e-6) return;
         var dir = new Vector2((float)(pr.Vx / spd), (float)(pr.Vy / spd));
         var perp = new Vector2(-dir.Y, dir.X);
-        double flick = 0.85 + 0.15 * Math.Sin(Time.GetTicksMsec() / 1000.0 * 40.0 + pr.Id * 1.7);
+        double nowSec = Time.GetTicksMsec() / 1000.0;
+        float flick = (float)(0.88 + 0.12 * Math.Sin(nowSec * 46.0 + pr.Id * 1.7));
+        float z = Math.Clamp(combatZoom, 0.45f, 3.5f);
+
         switch (pr.Archetype)
         {
             case WeaponArchetype.Railgun:
             {
-                float heavyScale = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.2);
-                var tail = p - dir * 26f * heavyScale * combatZoom;
-                DrawLine(tail, p, new Color(1f, 0.8f, 0.3f, 0.22f), 5f * heavyScale, true);
-                DrawLine(tail, p, new Color(0.4f, 0.9f, 1f, 0.55f), 2.6f * heavyScale, true);
-                DrawLine(tail, p, new Color(1f, 0.98f, 0.85f, 0.95f), 1.4f * heavyScale, true);
-                foreach (float sgn in new[] { -1f, 1f }) // Mach shock chevrons
+                float hs = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.2);
+                float wakeLen = 42f * hs * z;
+                float coreLen = 24f * hs * z;
+                var wakeTail = p - dir * wakeLen;
+                var coreTail = p - dir * coreLen;
+                // Elongated ionized plasma wake + hot sabot core
+                DrawTaperedStreak(p + dir * 2f * hs, wakeTail, perp, 4.2f * hs, new Color(0.28f, 0.72f, 1f, 0.16f));
+                DrawTaperedStreak(p + dir * 2f * hs, p - dir * (coreLen * 1.35f), perp, 2.4f * hs, new Color(0.55f, 0.90f, 1f, 0.42f));
+                DrawTaperedStreak(p + dir * 2.5f * hs, coreTail, perp, 1.35f * hs, new Color(1f, 0.92f, 0.72f, 0.92f));
+                DrawTaperedStreak(p + dir * 2.5f * hs, p - dir * (coreLen * 0.55f), perp, 0.7f * hs, new Color(1f, 1f, 1f, 0.98f));
+                // Swept-back translucent Mach shock cones
+                int cones = hs >= 1.35f ? 2 : 1;
+                for (int ci = 0; ci < cones; ci++)
                 {
-                    var basePt = p - dir * 10f * heavyScale + perp * sgn * 4f * heavyScale;
-                    DrawLine(basePt, basePt - dir * 6f * heavyScale + perp * sgn * 5f * heavyScale, new Color(0.7f, 0.95f, 1f, 0.6f), 1.2f * heavyScale, true);
+                    float offset = (8f + ci * 9f) * hs * z;
+                    float spread = (4.5f + ci * 1.8f) * hs;
+                    float alpha = (0.42f - ci * 0.14f) * flick;
+                    foreach (float sgn in new[] { -1f, 1f })
+                    {
+                        var apex = p - dir * offset;
+                        var wing = apex - dir * (7.5f * hs * z) + perp * (sgn * spread);
+                        DrawLine(apex, wing, new Color(0.75f, 0.95f, 1f, alpha), 1.1f * hs, true);
+                    }
                 }
-                DrawCircle(p, 2.2f * heavyScale, new Color(1f, 1f, 1f, 0.95f));
+                DrawSoftBloom(p, 6.5f * hs, new Color(0.65f, 0.92f, 1f), 0.75f * flick);
                 break;
             }
             case WeaponArchetype.Autocannon:
             {
-                var tail = p - dir * 18f * combatZoom;
-                DrawLine(tail, p, new Color(1f, 0.6f, 0.15f, 0.28f), 4f, true);
-                DrawLine(tail, p, new Color(1f, 0.75f, 0.3f, 0.85f), 1.8f, true);
-                DrawCircle(p, 2.4f, new Color(1f, 0.95f, 0.8f, 0.95f));
+                // Realistic tracer belt: every 3rd round is a bright incandescent tracer;
+                // intermediate rounds are tighter, slightly dimmer tungsten slugs.
+                bool tracer = (pr.Id % 3) == 0;
+                float len = (tracer ? 24f : 15f) * z;
+                var wakeTail = p - dir * (len * 1.60f);
+                var tracerTail = p - dir * len;
+                var coreTail = p - dir * (len * 0.45f);
+                DrawTaperedStreak(p, wakeTail, perp, tracer ? 2.2f : 1.5f, new Color(0.65f, 0.38f, 0.18f, tracer ? 0.12f : 0.08f));
+                DrawTaperedStreak(p + dir * 1.5f, tracerTail, perp, tracer ? 1.95f : 1.25f, new Color(1f, 0.52f, 0.14f, (tracer ? 0.38f : 0.24f) * flick));
+                DrawTaperedStreak(p + dir * 1.5f, p - dir * (len * 0.72f), perp, tracer ? 1.20f : 0.85f, new Color(1f, 0.80f, 0.36f, tracer ? 0.90f : 0.72f));
+                DrawTaperedStreak(p + dir * 2.0f, coreTail, perp, tracer ? 0.68f : 0.48f, new Color(1f, 0.98f, 0.88f, tracer ? 0.96f : 0.85f));
+                DrawSoftBloom(p, tracer ? 4.8f : 2.8f, new Color(1f, 0.72f, 0.30f), (tracer ? 0.60f : 0.35f) * flick);
                 break;
             }
             case WeaponArchetype.PulseLaser:
+            {
+                // Crisp, optical-bloom energy bolt
+                float len = 24f * z;
+                var wakeTail = p - dir * (len * 1.6f);
+                var boltTail = p - dir * len;
+                Color col = new(0.28f, 0.88f, 1f);
+                DrawTaperedStreak(p + dir * 2f, wakeTail, perp, 3.6f, new Color(col, 0.10f));
+                DrawTaperedStreak(p + dir * 2f, boltTail, perp, 2.4f, new Color(col, 0.36f * flick));
+                DrawTaperedStreak(p + dir * 2f, p - dir * (len * 0.75f), perp, 1.25f, new Color(0.72f, 0.96f, 1f, 0.88f));
+                DrawTaperedStreak(p + dir * 2f, p - dir * (len * 0.45f), perp, 0.65f, new Color(1f, 1f, 1f, 0.98f));
+                DrawSoftBloom(p, 5.5f, col, 0.65f * flick);
+                break;
+            }
             case WeaponArchetype.PlasmaCannon:
             {
-                Color core = pr.Archetype == WeaponArchetype.PlasmaCannon ? new Color(0.75f, 0.45f, 1f) : new Color(0.3f, 0.9f, 1f);
-                var tail = p - dir * 20f * combatZoom;
-                var wake = p - dir * 34f * combatZoom;
-                DrawLine(wake, tail, new Color(core, 0.12f), 5f, true);
-                DrawLine(tail, p, new Color(core, 0.35f), 4.5f, true);
-                DrawLine(tail, p, new Color(core, 0.85f), 2.2f, true);
-                DrawLine(tail, p, new Color(1f, 1f, 1f, 0.95f), 1.2f, true);
-                DrawCircle(p, 2.2f, new Color(1f, 1f, 1f, 0.95f));
+                // Superheated unstable plasma bolt with violet-amber thermal gradient
+                float len = 20f * z;
+                Color outer = new(0.68f, 0.36f, 1f);
+                Color mid = new(0.95f, 0.55f, 0.85f);
+                DrawTaperedStreak(p + dir * 2f, p - dir * (len * 1.7f), perp, 4.8f, new Color(outer, 0.14f));
+                DrawTaperedStreak(p + dir * 2f, p - dir * len, perp, 3.0f, new Color(outer, 0.42f * flick));
+                DrawTaperedStreak(p + dir * 2f, p - dir * (len * 0.6f), perp, 1.8f, new Color(mid, 0.85f * flick));
+                DrawSoftBloom(p, 8.0f * flick, outer, 0.75f);
+                DrawCircle(p, 2.1f * flick, new Color(1f, 0.96f, 1f, 0.96f));
                 break;
             }
             case WeaponArchetype.MissileSalvo:
             {
-                bool heavy = pr.SplashRadius >= 40.0 || pr.Damage >= 55; // e.g. Hammerhead Torpedo Pod / Siege Torpedo
-                float heavyScale = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.2);
-                float scale = heavy ? Math.Max(1.45f, heavyScale) : heavyScale;
-                var tail = p - dir * 22f * scale * combatZoom;
-                DrawLine(tail, p, new Color(0.55f, 0.55f, 0.58f, 0.18f), 6f * scale, true); // smoke
-                DrawLine(p - dir * 12f * scale * combatZoom, p, heavy ? new Color(1f, 0.85f, 0.35f, 0.95f * (float)flick) : new Color(1f, 0.55f, 0.15f, 0.8f * (float)flick), 3f * scale, true); // flame
-                if (heavy) DrawLine(p - dir * 18f * scale * combatZoom, p, new Color(1f, 0.95f, 0.7f, 0.55f * (float)flick), 5f * scale, true); // fiery orange-white thruster glow
-                var nose = p + dir * 6f * scale; var back = p - dir * 5f * scale;
-                DrawColoredPolygon([nose, back + perp * 3.2f * scale, back - perp * 3.2f * scale], new Color(0.85f, 0.88f, 0.9f));
-                DrawPolyline([nose, back + perp * 3.2f * scale, back - perp * 3.2f * scale, nose], heavy ? new Color(1f, 0.85f, 0.45f) : new Color(1f, 0.7f, 0.3f), 1.2f * scale, true);
-                DrawCircle(p, 1.8f * scale, new Color(1f, 1f, 1f, 0.95f));
+                bool heavy = pr.SplashRadius >= 40.0 || pr.Damage >= 55;
+                float hs = (float)Math.Clamp(0.85 + pr.Damage / 55.0, 0.9, 2.0);
+                float scale = heavy ? Math.Max(1.35f, hs) : hs;
+                // Flickering Mach-diamond rocket exhaust plume
+                var enginePos = p - dir * (4.5f * scale);
+                float flameLen = (heavy ? 17f : 11f) * scale * z * flick;
+                DrawTaperedStreak(enginePos, enginePos - dir * (flameLen * 1.45f), perp, 3.4f * scale, new Color(1f, 0.45f, 0.12f, 0.25f * flick));
+                DrawTaperedStreak(enginePos, enginePos - dir * flameLen, perp, 2.1f * scale, new Color(1f, 0.72f, 0.26f, 0.82f * flick));
+                DrawTaperedStreak(enginePos, enginePos - dir * (flameLen * 0.48f), perp, 1.1f * scale, new Color(1f, 0.97f, 0.85f, 0.95f));
+                DrawSoftBloom(enginePos, 5.5f * scale, new Color(1f, 0.65f, 0.22f), 0.65f * flick);
+
+                // Tapered metallic fuselage + swept tail fins
+                var nose = p + dir * (6.2f * scale);
+                var shoulder = p + dir * (2.2f * scale);
+                var tail = p - dir * (4.5f * scale);
+                float bodyW = 1.65f * scale;
+                float finW = 3.2f * scale;
+                // Fins
+                DrawColoredPolygon([tail + dir * (2.0f * scale), tail - dir * (0.6f * scale) + perp * finW, tail - dir * (0.6f * scale) - perp * finW], new Color(0.32f, 0.36f, 0.42f));
+                // Main metallic body
+                DrawColoredPolygon([nose, shoulder + perp * bodyW, tail + perp * (bodyW * 0.85f), tail - perp * (bodyW * 0.85f), shoulder - perp * bodyW], new Color(0.76f, 0.80f, 0.84f));
+                // Warhead tip band
+                DrawLine(shoulder + perp * bodyW, shoulder - perp * bodyW, heavy ? new Color(0.95f, 0.38f, 0.18f) : new Color(0.95f, 0.68f, 0.22f), 1.3f * scale, true);
                 break;
             }
             case WeaponArchetype.FlakCannon:
             {
-                var tail = p - dir * 16f * combatZoom;
-                DrawLine(tail, p, new Color(1f, 0.5f, 0.15f, 0.4f), 3.4f, true);
-                DrawLine(tail, p, new Color(1f, 0.85f, 0.5f, 0.9f), 1.6f, true);
-                DrawCircle(p, 2.4f, new Color(1f, 0.95f, 0.8f, 0.95f));
+                // Heavy proximity-fused tungsten/HE shell with smoky amber tracer
+                float len = 18f * z;
+                DrawTaperedStreak(p, p - dir * (len * 1.4f), perp, 2.8f, new Color(0.32f, 0.26f, 0.22f, 0.22f));
+                DrawTaperedStreak(p + dir * 1.5f, p - dir * len, perp, 2.0f, new Color(1f, 0.56f, 0.16f, 0.48f * flick));
+                DrawTaperedStreak(p + dir * 1.5f, p - dir * (len * 0.55f), perp, 1.1f, new Color(1f, 0.88f, 0.55f, 0.92f));
+                DrawSoftBloom(p, 4.5f, new Color(1f, 0.68f, 0.25f), 0.55f * flick);
                 break;
             }
             case WeaponArchetype.IonDisruptor:
             {
-                var ionCol = new Color(0.486f, 0.55f, 1f); // #7c8cff electric blue-violet
-                DrawCircle(p, 7f, new Color(ionCol, 0.18f * (float)flick));
-                DrawCircle(p, 4.5f, new Color(ionCol, 0.45f * (float)flick));
-                DrawCircle(p, 2.8f, new Color(0.85f, 0.9f, 1f, 0.95f));
-                DrawCircle(p, 1.4f, new Color(1f, 1f, 1f, 0.98f));
-                double orbit = Time.GetTicksMsec() / 1000.0 * 9.0 + pr.Id * 2.3;
-                for (int k = 0; k < 2; k++) // two tiny jagged lightning arcs orbiting the orb
+                var ionCol = new Color(0.42f, 0.58f, 1f);
+                DrawTaperedStreak(p, p - dir * (16f * z), perp, 3.2f, new Color(ionCol, 0.18f * flick));
+                DrawSoftBloom(p, 9.5f * flick, ionCol, 0.72f);
+                DrawCircle(p, 2.4f, new Color(0.88f, 0.94f, 1f, 0.95f));
+                DrawCircle(p, 1.2f, new Color(1f, 1f, 1f, 0.98f));
+                double orbit = nowSec * 11.0 + pr.Id * 2.3;
+                for (int k = 0; k < 2; k++)
                 {
                     double a0 = orbit + k * Math.PI;
-                    var start = p + new Vector2((float)Math.Cos(a0), (float)Math.Sin(a0)) * 6f;
-                    var mid = p + new Vector2((float)Math.Cos(a0 + 0.55), (float)Math.Sin(a0 + 0.55)) * 9.5f + perp * (k == 0 ? 2.5f : -2.5f);
-                    var end = p + new Vector2((float)Math.Cos(a0 + 1.1), (float)Math.Sin(a0 + 1.1)) * 6f;
-                    DrawLine(start, mid, new Color(ionCol, 0.9f * (float)flick), 1.3f, true);
-                    DrawLine(mid, end, new Color(1f, 1f, 1f, 0.9f * (float)flick), 1.3f, true);
+                    var start = p + new Vector2((float)Math.Cos(a0), (float)Math.Sin(a0)) * 4.5f;
+                    var mid = p + new Vector2((float)Math.Cos(a0 + 0.55), (float)Math.Sin(a0 + 0.55)) * 7.8f + perp * (k == 0 ? 1.8f : -1.8f);
+                    var end = p + new Vector2((float)Math.Cos(a0 + 1.1), (float)Math.Sin(a0 + 1.1)) * 4.5f;
+                    DrawLine(start, mid, new Color(ionCol, 0.75f * flick), 1.0f, true);
+                    DrawLine(mid, end, new Color(0.92f, 0.96f, 1f, 0.85f * flick), 0.9f, true);
                 }
                 break;
             }
             default:
             {
-                var tail = p - dir * 14f * combatZoom;
-                DrawLine(tail, p, new Color(1f, 0.95f, 0.75f, 0.8f), 1.6f, true);
-                DrawCircle(p, 2f, new Color(1f, 1f, 1f, 0.95f));
+                float len = 16f * z;
+                DrawTaperedStreak(p + dir * 1f, p - dir * len, perp, 1.4f, new Color(1f, 0.88f, 0.62f, 0.82f));
+                DrawSoftBloom(p, 3.5f, new Color(1f, 0.9f, 0.7f), 0.5f);
                 break;
             }
         }
@@ -1413,31 +1832,68 @@ public partial class Atlas
 
     void DrawBeams(CombatWorld w)
     {
+        double nowSec = Time.GetTicksMsec() / 1000.0;
         foreach (var b in w.Beams)
         {
             float fade = b.MaxTicks > 0 ? Math.Clamp((float)b.RemainingTicks / b.MaxTicks, 0f, 1f) : 1f;
-            double flick = 0.9 + 0.1 * Math.Sin(Time.GetTicksMsec() / 1000.0 * 55.0 + b.SourceShipId * 2.3 + b.TurretIndex);
+            float flick = (float)(0.90 + 0.10 * Math.Sin(nowSec * 58.0 + b.SourceShipId * 2.3 + b.TurretIndex));
             bool heavyLance = b.MaxTicks >= 12; // e.g. Tachyon Heavy Lance
-            Color col = b.Archetype == WeaponArchetype.PointDefense ? new Color(0.4f, 0.9f, 1f) : heavyLance ? new Color(0.55f, 0.35f, 1f) : new Color(0.65f, 0.45f, 1f);
+            Color col = b.Archetype == WeaponArchetype.PointDefense
+                ? new Color(0.36f, 0.90f, 1f)
+                : heavyLance ? new Color(0.52f, 0.38f, 1f) : new Color(0.62f, 0.48f, 1f);
             var a = CombatToScreen(b.StartX, b.StartY);
             var e = CombatToScreen(b.EndX, b.EndY);
-            float wOuter = Math.Max(1f, (float)b.Width * (heavyLance ? 6.5f : 3.5f) * combatZoom);
-            float wMid = Math.Max(1f, (float)b.Width * (heavyLance ? 2.8f : 1.6f) * combatZoom);
-            float wCore = Math.Max(1f, (float)b.Width * 0.65f * combatZoom);
-            if (heavyLance) DrawLine(a, e, new Color(0.35f, 0.85f, 1f, 0.30f * fade * (float)flick), wOuter * 1.6f, true); // cyan-violet outer bloom
-            DrawLine(a, e, new Color(col, 0.20f * fade * (float)flick), wOuter, true);
-            DrawLine(a, e, new Color(col, 0.65f * fade * (float)flick), wMid, true);
-            DrawLine(a, e, new Color(1f, 1f, 1f, 0.95f * fade * (float)flick), wCore, true);
-            DrawCircle(a, Math.Max(2f, (float)b.Width * combatZoom), new Color(col, 0.7f * fade));
+            var diff = e - a;
+            float len = diff.Length();
+            if (len < 1f) continue;
+            var dir = diff / len;
+            var perp = new Vector2(-dir.Y, dir.X);
+
+            float bw = Math.Max(1f, (float)b.Width * combatZoom);
+            float wBloom = bw * (heavyLance ? 8.0f : 4.2f);
+            float wOuter = bw * (heavyLance ? 4.2f : 2.4f);
+            float wMid = bw * (heavyLance ? 2.0f : 1.25f);
+            float wCore = Math.Max(0.9f, bw * 0.55f);
+
+            // Layered optical bloom + razor core
+            if (heavyLance)
+                DrawLine(a, e, new Color(0.30f, 0.82f, 1f, 0.12f * fade * flick), wBloom, true);
+            DrawLine(a, e, new Color(col, 0.18f * fade * flick), wOuter, true);
+            DrawLine(a, e, new Color(col, 0.58f * fade * flick), wMid, true);
+            DrawLine(a, e, new Color(1f, 1f, 1f, 0.95f * fade * flick), wCore, true);
+
+            // Traveling energy pulses along the beam shaft
+            int pulses = heavyLance ? 4 : 2;
+            for (int pi = 0; pi < pulses; pi++)
+            {
+                float pt = (float)((nowSec * (heavyLance ? 3.8 : 5.2) + pi / (double)pulses + b.TurretIndex * 0.27) % 1.0);
+                var pHead = a.Lerp(e, Math.Min(1f, pt + 0.06f));
+                var pTail = a.Lerp(e, Math.Max(0f, pt - 0.06f));
+                DrawTaperedStreak(pHead, pTail, perp, wMid * 0.75f, new Color(1f, 1f, 1f, 0.45f * fade * flick));
+            }
+
+            // Emitter flare + subtle perpendicular optical streak
+            DrawSoftBloom(a, Math.Max(4f, bw * (heavyLance ? 4.5f : 2.8f)), col, 0.85f * fade * flick);
+            if (heavyLance)
+                DrawTaperedStreak(a + perp * (10f * bw * 0.35f), a - perp * (10f * bw * 0.35f), dir, 1.2f, new Color(0.85f, 0.96f, 1f, 0.45f * fade));
+
             if (b.HitTarget)
             {
-                var dir = (e - a).Normalized(); var perp = new Vector2(-dir.Y, dir.X);
-                foreach (float sgn in new[] { -1f, 1f })
+                // Ablative molten/plasma contact point
+                DrawSoftBloom(e, Math.Max(6f, bw * (heavyLance ? 5.5f : 3.2f)), col, 0.92f * fade * flick);
+                DrawCircle(e, Math.Max(1.8f, bw * 0.9f), new Color(1f, 1f, 1f, 0.96f * fade));
+                uint h = unchecked((uint)(b.SourceShipId * 73856093 ^ b.TurretIndex * 19349663 ^ (int)(nowSec * 18.0) * 83492791));
+                int sprays = heavyLance ? 5 : 3;
+                for (int si = 0; si < sprays; si++)
                 {
-                    DrawLine(e, e + dir * 8f + perp * sgn * 6f, new Color(1f, 1f, 1f, 0.9f * fade), 1.6f, true);
-                    DrawLine(e, e - dir * 6f + perp * sgn * 8f, new Color(col, 0.8f * fade), 1.4f, true);
+                    h = h * 1664525u + 1013904223u;
+                    float spread = (((h >> 8) & 0xFF) / 255f - 0.5f) * 2.2f;
+                    h = h * 1664525u + 1013904223u;
+                    float slen = (6f + (((h >> 8) & 0xFF) / 255f) * (heavyLance ? 14f : 8f));
+                    var sDir = (-dir + perp * spread).Normalized();
+                    var sPerp = new Vector2(-sDir.Y, sDir.X);
+                    DrawTaperedStreak(e + sDir * slen, e, sPerp, 1.0f, new Color(si == 0 ? new Color(1f, 0.95f, 0.85f) : col, 0.78f * fade));
                 }
-                DrawCircle(e, 3f, new Color(1f, 1f, 1f, 0.95f * fade));
             }
         }
     }
@@ -1511,65 +1967,124 @@ public partial class Atlas
                     var target = imp.TargetShipId is int id ? w.Ships.FirstOrDefault(s => s.Id == id) : null;
                     float r = target != null ? (float)target.Hull.Radius * combatZoom + 4f : 14f * combatZoom;
                     float a0 = (float)imp.Angle;
-                    DrawArc(p, r, a0 - 0.7f, a0 + 0.7f, 12, new Color(0.5f, 0.9f, 1f, 0.55f * fade), 2.4f, true);
-                    DrawArc(p, r + 3f, a0 - 0.45f, a0 + 0.45f, 10, new Color(0.8f, 0.97f, 1f, 0.8f * fade), 1.4f, true);
-                    DrawCircle(p, 2.6f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    float prog = 1f - fade;
+                    float span = 0.45f + prog * 0.55f;
+                    // Soft cyan-white impact bloom + expanding shield refraction ripples
+                    DrawSoftBloom(p, (8f + prog * 6f) * Math.Clamp(combatZoom, 0.6f, 2f), new Color(0.38f, 0.88f, 1f), 0.75f * fade);
+                    DrawArc(p, r, a0 - span, a0 + span, 16, new Color(0.35f, 0.85f, 1f, 0.45f * fade), 2.8f, true);
+                    DrawArc(p, r + 2.5f + prog * 4f, a0 - span * 0.7f, a0 + span * 0.7f, 12, new Color(0.75f, 0.97f, 1f, 0.75f * fade), 1.3f, true);
+                    DrawCircle(p, 2.2f * fade + 0.8f, new Color(1f, 1f, 1f, 0.95f * fade));
                     break;
                 }
                 case "armor_ricochet":
                 {
-                    // Phase W7: crisp brief silver-white glancing glint ring/streak.
-                    DrawArc(p, 10f, (float)imp.Angle - 0.9f, (float)imp.Angle + 0.9f, 12, new Color(0.88f, 0.93f, 1.0f, 0.9f * fade), 1.8f, true);
+                    // Crisp glancing silver-white deflection streak + tight spark cone
+                    float prog = 1f - fade;
                     double ga = imp.Angle + Math.PI / 2.0;
-                    DrawLine(p, p + new Vector2((float)Math.Cos(ga), (float)Math.Sin(ga)) * 14f, new Color(0.88f, 0.93f, 1.0f, 0.95f * fade), 1.6f, true);
-                    DrawCircle(p, 2.6f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    var gDir = new Vector2((float)Math.Cos(ga), (float)Math.Sin(ga));
+                    var gPerp = new Vector2(-gDir.Y, gDir.X);
+                    DrawTaperedStreak(p + gDir * (12f + prog * 10f), p - gDir * 3f, gPerp, 1.5f * fade + 0.5f, new Color(0.92f, 0.96f, 1f, 0.92f * fade));
+                    DrawSoftBloom(p, 6f, new Color(0.88f, 0.93f, 1f), 0.65f * fade);
                     break;
                 }
                 case "armor":
                 case "hull":
                 {
-                    Color col = imp.Kind == "armor" ? new Color(1f, 0.75f, 0.3f) : new Color(1f, 0.4f, 0.15f);
-                    for (int k = 0; k < 6; k++)
+                    // Asymmetric directional spall/molten spray + smoke puff on hull breach
+                    bool isHull = imp.Kind == "hull";
+                    float prog = 1f - fade;
+                    Color hotCol = isHull ? new Color(1f, 0.45f, 0.14f) : new Color(1f, 0.76f, 0.30f);
+                    if (isHull)
+                        DrawCircle(p, (4f + prog * 9f) * Math.Clamp(combatZoom, 0.6f, 2f), new Color(0.10f, 0.09f, 0.09f, 0.36f * fade));
+                    DrawSoftBloom(p, (7f + prog * 5f) * Math.Clamp(combatZoom, 0.6f, 2f), hotCol, 0.85f * fade);
+                    uint h = unchecked((uint)((int)(imp.X * 13) * 73856093 ^ (int)(imp.Y * 17) * 19349663));
+                    int rays = isHull ? 7 : 5;
+                    for (int k = 0; k < rays; k++)
                     {
-                        double a = imp.Angle + k * Math.Tau / 6.0;
-                        DrawLine(p, p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * 9f, new Color(col, 0.9f * fade), 1.6f, true);
+                        h = h * 1664525u + 1013904223u;
+                        double jitter = (((h >> 8) & 0xFF) / 255.0 - 0.5) * 1.65;
+                        h = h * 1664525u + 1013904223u;
+                        float rayLen = (5f + (((h >> 8) & 0xFF) / 255f) * (isHull ? 12f : 8f)) * (0.4f + 0.6f * prog);
+                        double a = imp.Angle + jitter;
+                        var rDir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        var rPerp = new Vector2(-rDir.Y, rDir.X);
+                        DrawTaperedStreak(p + rDir * rayLen, p, rPerp, 1.1f * fade + 0.3f, new Color(k < 2 ? new Color(1f, 0.96f, 0.84f) : hotCol, 0.88f * fade));
                     }
-                    DrawCircle(p, 3.2f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    DrawCircle(p, 2.2f * fade + 0.6f, new Color(1f, 0.98f, 0.90f, 0.95f * fade));
                     break;
                 }
                 case "missile_blast":
                 {
-                    float rr = Math.Max(4f, (float)imp.Radius * combatZoom * (1.15f - 0.15f * fade));
-                    DrawArc(p, rr, 0, MathF.Tau, 28, new Color(1f, 0.6f, 0.2f, 0.85f * fade), 2.6f, true);
-                    DrawCircle(p, Math.Max(2f, rr * 0.35f), new Color(1f, 0.95f, 0.8f, 0.95f * fade));
-                    DrawCircle(p, rr * 0.7f, new Color(0.5f, 0.45f, 0.4f, 0.25f * fade));
+                    float prog = 1f - fade;
+                    float rr = Math.Max(6f, (float)imp.Radius * combatZoom * (0.35f + 0.85f * prog));
+                    // Expanding dark soot/smoke cloud
+                    DrawCircle(p, rr * 0.88f, new Color(0.11f, 0.10f, 0.10f, 0.38f * fade));
+                    // Clustered billowing fireball lobes (deterministic)
+                    uint h = unchecked((uint)((int)(imp.X * 11) * 73856093 ^ (int)(imp.Y * 19) * 19349663));
+                    for (int k = 0; k < 5; k++)
+                    {
+                        h = h * 1664525u + 1013904223u;
+                        double a = (((h >> 8) & 0xFF) / 255.0) * Math.Tau;
+                        h = h * 1664525u + 1013904223u;
+                        float d = rr * (0.15f + 0.32f * (((h >> 8) & 0xFF) / 255f));
+                        var lp = p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * d;
+                        DrawCircle(lp, rr * 0.36f, new Color(0.95f, 0.38f + 0.28f * fade, 0.10f, 0.48f * fade));
+                    }
+                    // Incandescent core flash + faint supersonic pressure wave
+                    DrawSoftBloom(p, rr * 0.72f, new Color(1f, 0.76f, 0.32f), 0.92f * fade);
+                    DrawCircle(p, Math.Max(2f, rr * 0.28f * fade), new Color(1f, 0.97f, 0.88f, 0.96f * fade));
+                    DrawArc(p, rr * 1.12f, 0, MathF.Tau, 32, new Color(1f, 0.75f, 0.42f, 0.36f * fade * fade), 1.4f * fade + 0.4f, true);
                     break;
                 }
                 case "plasma_splash":
                 {
-                    // Phase 18: PlasmaCannon hit (HighExplosive + SplashRadius > 0,
-                    // non-missile). Violet-orange ionized ring + bright core flash.
-                    float rr = Math.Max(4f, (float)imp.Radius * combatZoom * (1.15f - 0.15f * fade));
-                    DrawCircle(p, rr * 0.7f, new Color(0.55f, 0.3f, 1f, 0.30f * fade));
-                    DrawArc(p, rr, 0, MathF.Tau, 28, new Color(1f, 0.55f, 0.15f, 0.9f * fade), 2.6f, true);
-                    DrawArc(p, rr * 0.72f, 0, MathF.Tau, 24, new Color(0.65f, 0.4f, 1f, 0.85f * fade), 2.2f, true);
-                    DrawCircle(p, Math.Max(2f, rr * 0.35f), new Color(0.8f, 0.6f, 1f, 0.9f * fade));
-                    DrawCircle(p, Math.Max(1.5f, rr * 0.18f), new Color(1f, 1f, 1f, 0.95f * fade));
+                    float prog = 1f - fade;
+                    float rr = Math.Max(6f, (float)imp.Radius * combatZoom * (0.35f + 0.85f * prog));
+                    DrawCircle(p, rr * 0.82f, new Color(0.32f, 0.14f, 0.55f, 0.30f * fade));
+                    uint h = unchecked((uint)((int)(imp.X * 23) * 73856093 ^ (int)(imp.Y * 29) * 19349663));
+                    for (int k = 0; k < 4; k++)
+                    {
+                        h = h * 1664525u + 1013904223u;
+                        double a = (((h >> 8) & 0xFF) / 255.0) * Math.Tau;
+                        var lp = p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * (rr * 0.28f);
+                        DrawCircle(lp, rr * 0.34f, new Color(0.75f, 0.35f, 1f, 0.42f * fade));
+                    }
+                    DrawSoftBloom(p, rr * 0.6f, new Color(0.95f, 0.55f, 0.85f), 0.9f * fade);
+                    DrawArc(p, rr * 1.05f, 0, MathF.Tau, 32, new Color(1f, 0.58f, 0.22f, 0.72f * fade), 1.8f * fade + 0.5f, true);
+                    DrawArc(p, rr * 0.72f, 0, MathF.Tau, 24, new Color(0.68f, 0.45f, 1f, 0.75f * fade), 1.4f, true);
+                    DrawCircle(p, Math.Max(1.5f, rr * 0.22f * fade), new Color(1f, 1f, 1f, 0.96f * fade));
                     break;
                 }
                 case "flak_burst":
                 {
-                    float rr = Math.Max(4f, (float)imp.Radius * combatZoom * (1.15f - 0.15f * fade));
-                    DrawCircle(p, rr * 0.7f, new Color(0.12f, 0.12f, 0.14f, 0.35f * fade)); // dark smoky concussion puff
-                    DrawArc(p, rr, 0, MathF.Tau, 28, new Color(1f, 0.85f, 0.45f, 0.9f * fade), 2.6f, true); // amber-white fragmentation ring
-                    DrawArc(p, rr * 0.55f, 0, MathF.Tau, 20, new Color(1f, 0.95f, 0.8f, 0.85f * fade), 1.6f, true);
-                    for (int k = 0; k < 7; k++) // sharp radial shrapnel streaks
+                    // Battlestar-style gritty proximity-fuse flak: ragged dark charcoal smoke cloud,
+                    // jagged incandescent tungsten core, and asymmetric shrapnel streaks (no cartoon ring).
+                    float prog = 1f - fade;
+                    float rr = Math.Max(6f, (float)imp.Radius * combatZoom * (0.45f + 0.70f * prog));
+                    uint h = unchecked((uint)((int)(imp.X * 31) * 73856093 ^ (int)(imp.Y * 37) * 19349663));
+                    float NextF() { h = h * 1664525u + 1013904223u; return ((h >> 8) & 0xFFFF) / 65535f; }
+                    // Ragged multi-puff dark smoke cloud
+                    for (int k = 0; k < 6; k++)
                     {
-                        double a = imp.Angle + k * Math.Tau / 7.0 + 0.2;
-                        var dir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
-                        DrawLine(p + dir * rr * 0.3f, p + dir * rr * 1.35f, new Color(1f, 0.9f, 0.6f, 0.9f * fade), 1.4f, true);
+                        float a = NextF() * MathF.Tau;
+                        float d = rr * (0.12f + 0.42f * NextF());
+                        float pr = rr * (0.34f + 0.28f * NextF());
+                        var sp = p + new Vector2(MathF.Cos(a), MathF.Sin(a)) * d;
+                        DrawCircle(sp, pr, new Color(0.08f, 0.08f, 0.10f, 0.44f * fade));
                     }
-                    DrawCircle(p, 3f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    // Warm internal flash illuminating the smoke
+                    DrawSoftBloom(p, rr * 0.62f, new Color(1f, 0.70f, 0.28f), 0.85f * fade);
+                    // Asymmetric high-velocity tungsten shrapnel streaks
+                    for (int k = 0; k < 9; k++)
+                    {
+                        double a = imp.Angle + NextF() * Math.Tau;
+                        float sStart = rr * (0.12f + 0.22f * NextF());
+                        float sEnd = rr * (0.85f + 0.65f * NextF()) * (0.55f + 0.45f * prog);
+                        var sDir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        var sPerp = new Vector2(-sDir.Y, sDir.X);
+                        DrawTaperedStreak(p + sDir * sEnd, p + sDir * sStart, sPerp, 0.9f * fade + 0.25f, new Color(1f, 0.88f, 0.56f, 0.85f * fade));
+                    }
+                    DrawCircle(p, 2.6f * fade + 0.5f, new Color(1f, 0.98f, 0.90f, 0.95f * fade));
                     break;
                 }
                 case "flank_crit":
@@ -1822,13 +2337,28 @@ public partial class Atlas
         bool fleetSymbols = combatZoom < 0.28f;
         bool tacticalCues = combatZoom < 0.70f;
 
+        // Segmented, expanding, turbulent missile exhaust smoke ribbons
         foreach (var trail in fxMissileTrails.Values)
         {
-            if (trail.Count < 2) continue;
-            var pts = new Vector2[trail.Count];
-            for (int i = 0; i < trail.Count; i++) pts[i] = CombatToScreen(trail[i].X, trail[i].Y);
-            DrawPolyline(pts, new Color(0.55f, 0.55f, 0.58f, 0.18f), 6f, true); // smoky outer ribbon
-            DrawPolyline(pts, new Color(1f, 0.55f, 0.15f, 0.8f), 3f, true); // warm amber-orange exhaust
+            int n = trail.Count;
+            if (n < 2) continue;
+            float zc = Math.Clamp(combatZoom, 0.5f, 2.0f);
+            for (int i = 0; i < n - 1; i++)
+            {
+                float frac = (float)(i + 1) / (n - 1); // 0 = oldest tail, 1 = newest near thruster
+                var a = CombatToScreen(trail[i].X, trail[i].Y);
+                var b = CombatToScreen(trail[i + 1].X, trail[i + 1].Y);
+                float smokeW = (1.8f + (1f - frac) * 5.2f) * zc;
+                Color smokeCol = new Color(0.38f, 0.39f, 0.43f, frac * 0.22f);
+                DrawLine(a, b, smokeCol, smokeW, true);
+                // Soft expanding exhaust puff at each node so the trail feels volumetric
+                DrawCircle(a, smokeW * 0.62f, new Color(0.34f, 0.35f, 0.38f, frac * 0.14f));
+                if (frac > 0.58f)
+                {
+                    float heat = (frac - 0.58f) / 0.42f;
+                    DrawLine(a, b, new Color(1f, 0.55f + 0.30f * heat, 0.18f, heat * 0.52f), 1.6f + heat * 1.3f, true);
+                }
+            }
         }
         foreach (var pr in w.Projectiles) DrawProjectile(pr);
         DrawBeams(w);
@@ -1870,9 +2400,19 @@ public partial class Atlas
                 ? 0.45f + 0.55f * (0.5f + 0.5f * MathF.Sin((float)(flickT * 28.0 + s.Id * 2.399)))
                 : 1f;
             if (s.FrontShield > 1f)
-                DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 18, new Color(cyan, (0.15f + 0.65f * (frontCap > 0 ? (float)(s.FrontShield / frontCap) : 0f)) * FrontFlicker(s.FrontShield)), 2.0f + 1.0f * (frontCap > 0 ? (float)(s.FrontShield / frontCap) : 0f), true);
+            {
+                float fFrac = frontCap > 0 ? (float)(s.FrontShield / frontCap) : 0f;
+                float fa = (0.12f + 0.52f * fFrac) * FrontFlicker(s.FrontShield);
+                DrawArc(sp, r + 4.5f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 20, new Color(cyan, fa * 0.28f), 4.2f, true);
+                DrawArc(sp, r + 4f, (float)s.Angle - 1.35f, (float)s.Angle + 1.35f, 20, new Color(cyan, fa), 1.35f + 0.65f * fFrac, true);
+            }
             if (s.RearShield > 1f)
-                DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 18, new Color(violet, (0.15f + 0.55f * (rearCap > 0 ? (float)(s.RearShield / rearCap) : 0f)) * FrontFlicker(s.RearShield)), 1.6f + 0.8f * (rearCap > 0 ? (float)(s.RearShield / rearCap) : 0f), true);
+            {
+                float rFrac = rearCap > 0 ? (float)(s.RearShield / rearCap) : 0f;
+                float ra = (0.12f + 0.46f * rFrac) * FrontFlicker(s.RearShield);
+                DrawArc(sp, r + 4.5f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 20, new Color(violet, ra * 0.28f), 3.8f, true);
+                DrawArc(sp, r + 4f, (float)s.Angle + MathF.PI - 1.35f, (float)s.Angle + MathF.PI + 1.35f, 20, new Color(violet, ra), 1.2f + 0.55f * rFrac, true);
+            }
             if (s.ShieldsUp && !s.Venting && !s.IsOverloaded && (s.FrontShield + s.RearShield) < s.Hull.MaxShield * 0.99 && r >= 12f) // Phase 63: shield regen shimmer
             {
                 float sweep = (float)(Time.GetTicksMsec() * 0.005 + s.Id) % MathF.Tau;
@@ -1989,6 +2529,14 @@ public partial class Atlas
                         // Twin heavy barrels offset either side of the aim axis.
                         DrawLine(basePos + perp * 1.1f, tip + perp * 1.1f, pale, 2.4f, true);
                         DrawLine(basePos - perp * 1.1f, tip - perp * 1.1f, pale, 2.4f, true);
+                        if (recoilFrac > 0.25f)
+                        {
+                            Color heatCol = hp.Archetype is WeaponArchetype.BeamLance or WeaponArchetype.Railgun
+                                ? new Color(0.45f, 0.92f, 1f, recoilFrac * 0.85f)
+                                : new Color(1f, 0.55f, 0.15f, recoilFrac * 0.85f);
+                            DrawLine(basePos.Lerp(tip, 0.55f) + perp * 1.1f, tip + perp * 1.1f, heatCol, 2.8f, true);
+                            DrawLine(basePos.Lerp(tip, 0.55f) - perp * 1.1f, tip - perp * 1.1f, heatCol, 2.8f, true);
+                        }
                         DrawCircle(tip, 2f, cyan); // cyan energy tip accent
                     }
                     else if (pd)
@@ -2089,18 +2637,52 @@ public partial class Atlas
             }
         }
 
-        // Explosions: expanding shockwave ring + bright core flash, then sparks.
+        // Explosions: volumetric fBM fireball & smoke are rendered by ExplosionShaderPool;
+        // here we only draw directional hull-rupture jets so the shader's turbulent detail stays crisp.
         foreach (var e in fxExplosions)
         {
-            float t = (float)(e.Age / e.Life);
+            float t = Math.Clamp((float)(e.Age / e.Life), 0f, 1f);
+            float inv = 1f - t;
+            float easeOut = 1f - inv * inv;
             var ep = CombatToScreen(e.X, e.Y);
-            DrawArc(ep, (float)e.Radius * (0.5f + t * 4f) * combatZoom, 0, MathF.Tau, 32, new Color(1f, 0.6f, 0.25f, (1f - t) * 0.9f), 2.5f, true);
-            DrawCircle(ep, Math.Max(1f, (float)e.Radius * (1f - t * 0.5f) * combatZoom), new Color(1f, 0.95f, 0.8f, (1f - t) * 0.95f));
+            float baseR = (float)e.Radius * combatZoom;
+            if (baseR < 0.5f) continue;
+
+            uint h = unchecked((uint)((int)(e.X * 13) * 73856093 ^ (int)(e.Y * 29) * 19349663 ^ (int)(e.Radius * 7) * 83492791));
+            float NextR() { h = h * 1664525u + 1013904223u; return ((h >> 8) & 0xFFFF) / 65535f; }
+
+            int jets = e.Radius >= 24 ? 5 : 3;
+            for (int k = 0; k < jets; k++)
+            {
+                float a = NextR() * MathF.Tau;
+                float jetLen = baseR * (1.2f + 2.4f * easeOut) * (0.55f + 0.45f * NextR());
+                var jDir = new Vector2(MathF.Cos(a), MathF.Sin(a));
+                var jPerp = new Vector2(-jDir.Y, jDir.X);
+                DrawTaperedStreak(ep + jDir * jetLen, ep + jDir * (baseR * 0.35f), jPerp, baseR * 0.16f * inv, new Color(1f, 0.52f, 0.14f, inv * inv * 0.42f));
+            }
         }
+
+        // Velocity-stretched incandescent sparks (hot tip + cooling tail)
         foreach (var p in fxSparks)
         {
-            float t = (float)(p.Age / p.Life);
-            DrawCircle(CombatToScreen(p.X, p.Y), 2f, new Color(p.Color, (1f - t) * 0.95f));
+            float t = Math.Clamp((float)(p.Age / p.Life), 0f, 1f);
+            float inv = 1f - t;
+            var sp = CombatToScreen(p.X, p.Y);
+            var vel = new Vector2((float)p.Vx, (float)p.Vy);
+            float spd = vel.Length();
+            if (spd > 6f)
+            {
+                var dir = vel / spd;
+                var perp = new Vector2(-dir.Y, dir.X);
+                float streakLen = Math.Clamp(spd * 0.045f * combatZoom * (0.45f + 0.55f * inv), 3.0f, 18.0f);
+                DrawTaperedStreak(sp + dir * 1.2f, sp - dir * streakLen, perp, 1.15f * (0.45f + 0.55f * inv), new Color(p.Color, inv * 0.90f));
+                if (t < 0.45f)
+                    DrawCircle(sp, 1.1f, new Color(1f, 0.98f, 0.92f, (1f - t / 0.45f) * 0.92f));
+            }
+            else
+            {
+                DrawCircle(sp, 1.4f * inv + 0.5f, new Color(p.Color, inv * 0.90f));
+            }
         }
         // Phase 12: overload EMP shockwave rings (cyan-violet).
         foreach (var e in fxEmp)
@@ -2113,57 +2695,119 @@ public partial class Atlas
         }
         foreach (var m in fxMuzzles)
         {
-            float t = (float)(m.Age / m.Life);
+            float t = Math.Clamp((float)(m.Age / m.Life), 0f, 1f);
+            float inv = 1f - t;
             var mp = CombatToScreen(m.X, m.Y);
             var dir = new Vector2((float)Math.Cos(m.Angle), (float)Math.Sin(m.Angle));
             var perp = new Vector2(-dir.Y, dir.X);
-            Color col = m.Archetype switch
+            float hs = m.HeavyScale > 0f ? m.HeavyScale : 1f;
+
+            switch (m.Archetype)
             {
-                WeaponArchetype.Railgun or WeaponArchetype.BeamLance => new Color(0.7f, 0.95f, 1f),
-                WeaponArchetype.MissileSalvo => new Color(0.6f, 0.6f, 0.62f),
-                WeaponArchetype.PulseLaser or WeaponArchetype.PlasmaCannon => new Color(0.5f, 0.9f, 1f),
-                _ => new Color(1f, 0.75f, 0.35f)
-            };
-            float heavyScale = m.HeavyScale > 0f ? m.HeavyScale : 1f;
-            float len = (m.Archetype == WeaponArchetype.MissileSalvo ? 10f : 14f) * heavyScale;
-            DrawPolygon([mp + dir * len, mp + perp * 4f * heavyScale, mp - perp * 4f * heavyScale], [new Color(col, (1f - t) * 0.85f)]);
-            if (m.Archetype == WeaponArchetype.Railgun)
-            {
-                // Phase 18: twin angled electromagnetic rail-spark lines
-                // flanking the central cyan-white muzzle flash cone.
-                foreach (float sgn in new[] { -1f, 1f })
+                case WeaponArchetype.Railgun:
                 {
-                    DrawLine(mp + perp * sgn * 4f * heavyScale, mp + dir * 18f * heavyScale + perp * sgn * 10f * heavyScale, new Color(0.7f, 0.95f, 1f, (1f - t) * 0.9f), 1.4f * heavyScale, true);
-                    DrawLine(mp + perp * sgn * 4f * heavyScale, mp + dir * 10f * heavyScale + perp * sgn * 7f * heavyScale, new Color(1f, 1f, 1f, (1f - t) * 0.8f), 1f * heavyScale, true);
+                    Color col = new(0.55f, 0.92f, 1f);
+                    DrawSoftBloom(mp, (12f + t * 6f) * hs, col, inv * 0.85f);
+                    DrawTaperedStreak(mp + dir * (22f * hs * inv), mp, perp, 3.0f * hs * inv, new Color(col, inv * 0.65f));
+                    DrawTaperedStreak(mp + dir * (15f * hs * inv), mp, perp, 1.4f * hs * inv, new Color(1f, 1f, 1f, inv * 0.95f));
+                    foreach (float sgn in new[] { -1f, 1f })
+                    {
+                        var rStart = mp + perp * (sgn * 3.5f * hs);
+                        var rEnd = mp + dir * (18f * hs) + perp * (sgn * (8f + t * 4f) * hs);
+                        DrawLine(rStart, rEnd, new Color(col, inv * 0.80f), 1.3f * hs, true);
+                        DrawLine(rStart, rStart.Lerp(rEnd, 0.55f), new Color(1f, 1f, 1f, inv * 0.75f), 0.9f * hs, true);
+                    }
+                    break;
+                }
+                case WeaponArchetype.BeamLance:
+                case WeaponArchetype.PulseLaser:
+                case WeaponArchetype.PlasmaCannon:
+                {
+                    Color col = m.Archetype == WeaponArchetype.PlasmaCannon
+                        ? new Color(0.75f, 0.42f, 1f)
+                        : new Color(0.38f, 0.90f, 1f);
+                    DrawSoftBloom(mp, (10f + t * 4f) * hs, col, inv * 0.85f);
+                    // Crisp optical lens-flare cross
+                    DrawTaperedStreak(mp + perp * (11f * hs * inv), mp - perp * (11f * hs * inv), dir, 1.1f * hs, new Color(col, inv * 0.55f));
+                    DrawTaperedStreak(mp + dir * (14f * hs * inv), mp, perp, 2.0f * hs * inv, new Color(1f, 1f, 1f, inv * 0.9f));
+                    break;
+                }
+                case WeaponArchetype.MissileSalvo:
+                {
+                    // Propellant ignition puff + expanding smoke ring
+                    DrawCircle(mp + dir * (4f * t * hs), (5f + t * 9f) * hs, new Color(0.42f, 0.43f, 0.46f, inv * 0.32f));
+                    DrawSoftBloom(mp, (8f + t * 3f) * hs, new Color(1f, 0.65f, 0.25f), inv * 0.8f);
+                    DrawTaperedStreak(mp + dir * (10f * hs * inv), mp, perp, 2.4f * hs * inv, new Color(1f, 0.90f, 0.65f, inv * 0.85f));
+                    break;
+                }
+                default: // Autocannon / FlakCannon / Ballistic
+                {
+                    Color flashCol = new(1f, 0.68f, 0.24f);
+                    DrawSoftBloom(mp, (9f + t * 4f) * hs, flashCol, inv * 0.8f);
+                    // Forward supersonic gas jet
+                    DrawTaperedStreak(mp + dir * (16f * hs * inv), mp, perp, 2.6f * hs * inv, new Color(flashCol, inv * 0.72f));
+                    DrawTaperedStreak(mp + dir * (10f * hs * inv), mp, perp, 1.3f * hs * inv, new Color(1f, 0.97f, 0.86f, inv * 0.95f));
+                    // Twin angled muzzle-brake side vents
+                    foreach (float sgn in new[] { -1f, 1f })
+                    {
+                        var ventDir = (dir * 0.35f + perp * sgn * 0.94f).Normalized();
+                        var ventPerp = new Vector2(-ventDir.Y, ventDir.X);
+                        DrawTaperedStreak(mp + ventDir * (8.5f * hs * inv), mp, ventPerp, 1.4f * hs * inv, new Color(flashCol, inv * 0.55f));
+                    }
+                    break;
                 }
             }
-            DrawCircle(mp, 3.5f * heavyScale, new Color(1f, 1f, 1f, (1f - t) * 0.95f));
-            if (m.Archetype == WeaponArchetype.MissileSalvo) DrawCircle(mp, 6f * heavyScale, new Color(0.5f, 0.5f, 0.52f, (1f - t) * 0.4f));
         }
         foreach (var d in fxDebris)
         {
-            float t = (float)(d.Age / d.Life);
+            float t = Math.Clamp((float)(d.Age / d.Life), 0f, 1f);
+            float inv = 1f - t;
             var dp = CombatToScreen(d.X, d.Y);
             var fwd = new Vector2((float)Math.Cos(d.Angle), (float)Math.Sin(d.Angle));
             var perp = new Vector2(-fwd.Y, fwd.X);
             float sz = (float)d.Size * combatZoom;
-            DrawColoredPolygon([dp + fwd * sz, dp + perp * sz * 0.6f, dp - fwd * sz * 0.7f, dp - perp * sz * 0.6f], new Color(0.45f, 0.48f, 0.52f, (1f - t) * 0.9f));
-            DrawPolyline([dp + fwd * sz, dp + perp * sz * 0.6f, dp - fwd * sz * 0.7f, dp - perp * sz * 0.6f, dp + fwd * sz], new Color(0.7f, 0.72f, 0.75f, (1f - t) * 0.8f), 1f, true);
+            // Jagged asymmetric hull-plate shard with sunlit edge & fresh molten glow
+            Vector2 p0 = dp + fwd * sz * 1.1f;
+            Vector2 p1 = dp + fwd * sz * 0.25f + perp * sz * 0.65f;
+            Vector2 p2 = dp - fwd * sz * 0.85f + perp * sz * 0.40f;
+            Vector2 p3 = dp - fwd * sz * 0.65f - perp * sz * 0.55f;
+            Vector2 p4 = dp + fwd * sz * 0.15f - perp * sz * 0.45f;
+            DrawColoredPolygon([p0, p1, p2, p3, p4], new Color(0.24f, 0.27f, 0.31f, inv * 0.92f));
+            // Sunlit metallic bevel edge
+            DrawLine(p0, p1, new Color(0.68f, 0.74f, 0.82f, inv * 0.85f), 1.1f, true);
+            DrawLine(p4, p0, new Color(0.55f, 0.60f, 0.68f, inv * 0.75f), 1.0f, true);
+            // Glowing molten seared edge while fresh
+            if (t < 0.50f)
+            {
+                float heat = 1f - (t / 0.50f);
+                DrawLine(p2, p3, new Color(1f, 0.48f, 0.14f, heat * 0.92f), 1.6f, true);
+                DrawSoftBloom(dp - fwd * sz * 0.6f, sz * 0.9f, new Color(1f, 0.45f, 0.12f), heat * 0.45f);
+            }
         }
-        // Phase 85: crippled-ship charcoal/amber smoke (expanding, fading).
+        // Phase 85: crippled-ship charcoal/amber smoke (soft layered billowing puffs).
         foreach (var p in fxDamageSmoke)
         {
-            float t = (float)(p.Age / p.Life);
+            float t = Math.Clamp((float)(p.Age / p.Life), 0f, 1f);
+            float inv = 1f - t;
             var pp = CombatToScreen(p.X, p.Y);
-            DrawCircle(pp, (float)p.Radius * (1f + t * 2.2f) * combatZoom, p.Amber ? new Color(0.55f, 0.35f, 0.12f, (1f - t) * 0.4f) : new Color(0.08f, 0.08f, 0.09f, (1f - t) * 0.45f));
+            float rad = (float)p.Radius * (1f + t * 2.4f) * combatZoom;
+            Color c = p.Amber ? new Color(0.42f, 0.24f, 0.10f, inv * 0.30f) : new Color(0.06f, 0.06f, 0.07f, inv * 0.36f);
+            DrawCircle(pp, rad, c);
+            DrawCircle(pp, rad * 0.55f, new Color(c.R, c.G, c.B, c.A * 0.85f));
         }
-        // Visual Slice 18: hull-damage smoke (expanding, fading) and embers.
+        // Visual Slice 18: hull-damage smoke (soft layered puffs) and embers.
         foreach (var p in fxSmoke)
         {
-            float t = (float)(p.Age / p.Life);
+            float t = Math.Clamp((float)(p.Age / p.Life), 0f, 1f);
+            float inv = 1f - t;
             var pp = CombatToScreen(p.X, p.Y);
-            if (p.Ember) DrawCircle(pp, (float)p.Radius, new Color(1f, 0.55f, 0.15f, (1f - t) * 0.95f));
-            else DrawCircle(pp, (float)p.Radius * (1f + t * 2.2f) * combatZoom, new Color(0.12f, 0.12f, 0.14f, (1f - t) * 0.35f));
+            if (p.Ember) DrawCircle(pp, (float)p.Radius * (0.5f + 0.5f * inv), new Color(1f, 0.62f, 0.20f, inv * 0.95f));
+            else
+            {
+                float rad = (float)p.Radius * (1f + t * 2.3f) * combatZoom;
+                DrawCircle(pp, rad, new Color(0.09f, 0.09f, 0.11f, inv * 0.28f));
+                DrawCircle(pp, rad * 0.55f, new Color(0.06f, 0.06f, 0.07f, inv * 0.22f));
+            }
         }
 
         DrawTacticalRangeOverlay(w);

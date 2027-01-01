@@ -192,6 +192,7 @@ public partial class Atlas : Node2D
     int _lastSkirmishSeed;
     Dictionary<int, string>? _lastSkirmishFittedWeapons;
     bool _combatAutofire = true;
+    bool _combatPlayerAutopilot = false;
     bool _combatScorecardOpen; // Phase 68: live [B] battle scorecard overlay.
     bool _combatRangeOverlay; // Phase 78: toggleable [N] tactical range-ring overlay.
     float _combatSpeedScale = 1.0f; // Phase 30: 0.5x / 1.0x / 1.5x tactical speed.
@@ -201,14 +202,20 @@ public partial class Atlas : Node2D
     bool InSystemLayer => !InCombat && zoom >= SystemZoomThreshold;
     string CurrentLayerName => InCombat ? "COMBAT" : InSystemLayer ? "SYSTEM / PILOT" : "GALACTIC";
 
+    bool _showLeftDrawer = false;
+    bool _showRightInspector = false;
+    PanelContainer? floatingUtilityBar;
+    Button? floatPlayBtn, floatSpeedBtn, floatLayerBtn, floatDockBtn, floatInspectorBtn;
+
+    float ActiveLeftWidth => (leftPanel != null && leftPanel.Visible) ? LeftWidth : 0f;
     float ActiveRightWidth => (rightPanel != null && rightPanel.Visible) ? RightWidth : 0f;
     Vector2 Size => GetViewportRect().Size;
-    Vector2 Center => new((LeftWidth + (Size.X - ActiveRightWidth)) / 2f, Size.Y / 2f);
+    Vector2 Center => new((ActiveLeftWidth + (Size.X - ActiveRightWidth)) / 2f, Size.Y / 2f);
     float WorldRadius => (float)(campaign?.World.Economy.Map.Settings.Radius ?? 450.0);
-    float ScaleFactor => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 48f, Size.Y - 110f) / (2f * WorldRadius) * zoom);
+    float ScaleFactor => Math.Max(0.0001f, Math.Min(Size.X - ActiveLeftWidth - ActiveRightWidth - 48f, Size.Y - 110f) / (2f * WorldRadius) * zoom);
     // World units -> screen px for the local system layer: fit the
     // 15,000-unit diameter at the system threshold, zoom in beyond it.
-    float SysScale => Math.Max(0.0001f, Math.Min(Size.X - LeftWidth - ActiveRightWidth - 48f, Size.Y - 110f) / (2f * (SystemRadius + 500f)) * (float)Math.Clamp(zoom / SystemZoomThreshold, 1.0, 8.0));
+    float SysScale => Math.Max(0.0001f, Math.Min(Size.X - ActiveLeftWidth - ActiveRightWidth - 48f, Size.Y - 110f) / (2f * (SystemRadius + 500f)) * (float)Math.Clamp(zoom / SystemZoomThreshold, 1.0, 8.0));
     float FollowFactor() => (float)Math.Clamp((zoom - SystemZoomThreshold) / SystemZoomThreshold, 0.0, 1.0);
     // Locked: origin tracks the ship (ramping in past the threshold).
     // Decoupled: origin is a free pan offset, ship movement does not move it.
@@ -229,6 +236,14 @@ public partial class Atlas : Node2D
         celestials = new CelestialRenderer();
         AddChild(celestials);
 
+        // Volumetric shader-backed combat explosion pool (above ships/Atlas._Draw, below additive glow & UI)
+        explosionShaderPool = new ExplosionShaderPool();
+        AddChild(explosionShaderPool);
+
+        // Additive-blended combat light/bloom/plasma/explosion layer (above normal _Draw, below UI)
+        combatGlowLayer = new CombatGlowLayer(this);
+        AddChild(combatGlowLayer);
+
         poiMenu = new PopupMenu();
         poiMenu.IdPressed += OnPoiMenuPressed;
         AddChild(poiMenu);
@@ -248,7 +263,15 @@ public partial class Atlas : Node2D
         ui.AddThemeConstantOverride("separation", 5);
         leftScroll.AddChild(ui);
 
-        AddTitle(ui, "VOIDWRIGHT", 20, pale);
+        var titleRow = new HBoxContainer();
+        ui.AddChild(titleRow);
+        var titleLbl = new Label { Text = "VOIDWRIGHT", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        titleLbl.AddThemeFontSizeOverride("font_size", 20);
+        titleLbl.AddThemeColorOverride("font_color", pale);
+        titleRow.AddChild(titleLbl);
+        var closeLeftBtn = new Button { Text = "✕", CustomMinimumSize = new(26, 24), FocusMode = Control.FocusModeEnum.None };
+        closeLeftBtn.Pressed += () => { _showLeftDrawer = false; RefreshUi(); QueueRedraw(); };
+        titleRow.AddChild(closeLeftBtn);
         layerLabel.AddThemeFontSizeOverride("font_size", 11);
         layerLabel.AddThemeColorOverride("font_color", mint);
         ui.AddChild(layerLabel);
@@ -373,6 +396,49 @@ public partial class Atlas : Node2D
         var rui = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rui.AddThemeConstantOverride("separation", 6);
         rightScroll.AddChild(rui);
+
+        var rightHeaderRow = new HBoxContainer();
+        rui.AddChild(rightHeaderRow);
+        var rightTitleLbl = new Label { Text = "INSPECTOR", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        rightTitleLbl.AddThemeFontSizeOverride("font_size", 11);
+        rightTitleLbl.AddThemeColorOverride("font_color", mint);
+        rightHeaderRow.AddChild(rightTitleLbl);
+        var closeRightBtn = new Button { Text = "✕", CustomMinimumSize = new(26, 22), FocusMode = Control.FocusModeEnum.None };
+        closeRightBtn.Pressed += () => { _showRightInspector = false; RefreshUi(); QueueRedraw(); };
+        rightHeaderRow.AddChild(closeRightBtn);
+
+        // Compact floating top-left utility bar (replaces permanent left sidebar)
+        floatingUtilityBar = new PanelContainer { Position = new(12f, 52f), Visible = false };
+        floatingUtilityBar.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(new Color(0.043f, 0.075f, 0.133f, 0.88f), UiTheme.BorderSubtle, 1, 6, 6, 4));
+        var fRow = new HBoxContainer();
+        fRow.AddThemeConstantOverride("separation", 4);
+        floatingUtilityBar.AddChild(fRow);
+        var menuBtn = new Button { Text = "☰", TooltipText = "Toggle Drawer / Dev Tools", CustomMinimumSize = new(28, 24), FocusMode = Control.FocusModeEnum.None };
+        menuBtn.Pressed += () => { _showLeftDrawer = !_showLeftDrawer; RefreshUi(); QueueRedraw(); };
+        fRow.AddChild(menuBtn);
+        floatPlayBtn = new Button { Text = "Pause", CustomMinimumSize = new(46, 24), FocusMode = Control.FocusModeEnum.None };
+        floatPlayBtn.Pressed += TogglePause;
+        fRow.AddChild(floatPlayBtn);
+        floatSpeedBtn = new Button { Text = "1.5×", CustomMinimumSize = new(38, 24), FocusMode = Control.FocusModeEnum.None };
+        floatSpeedBtn.Pressed += () =>
+        {
+            int next = (speedOpt.Selected + 1) % 4;
+            speedOpt.Selected = next;
+            ticksPerSec = next switch { 0 => 0.5, 1 => 1.5, 2 => 4.0, _ => 12.0 };
+            RefreshUi();
+        };
+        fRow.AddChild(floatSpeedBtn);
+        floatLayerBtn = new Button { Text = "Ship (F)", CustomMinimumSize = new(56, 24), FocusMode = Control.FocusModeEnum.None };
+        floatLayerBtn.Pressed += () => { if (InSystemLayer) ZoomToGalaxy(); else ZoomToShip(); };
+        fRow.AddChild(floatLayerBtn);
+        floatDockBtn = new Button { Text = "Undock (E)", CustomMinimumSize = new(70, 24), FocusMode = Control.FocusModeEnum.None };
+        UiTheme.StyleAccentButton(floatDockBtn, mint);
+        floatDockBtn.Pressed += ToggleDock;
+        fRow.AddChild(floatDockBtn);
+        floatInspectorBtn = new Button { Text = "Inspector", CustomMinimumSize = new(64, 24), FocusMode = Control.FocusModeEnum.None };
+        floatInspectorBtn.Pressed += () => { _showRightInspector = !_showRightInspector; RefreshUi(); QueueRedraw(); };
+        fRow.AddChild(floatInspectorBtn);
+        AddChild(floatingUtilityBar);
 
         // Context A: Docked Station (Market, Contracts, Refit, Enterprise)
         dockedGroup = new VBoxContainer();
@@ -510,7 +576,7 @@ public partial class Atlas : Node2D
         AddChild(pauseMenu);
         titleScreen = new TitleScreen { Visible = !isSmokeMode };
         titleScreen.OnPlayCampaign = () => { _labMode = false; _observatoryMode = false; StartNewGame(42, systems: 150, shape: "spiral"); };
-        titleScreen.OnCombatSkirmish = () => { _labMode = false; _observatoryMode = false; if (campaign == null) StartNewGame(42, systems: 150, shape: "spiral"); OpenSkirmishMenu(); };
+        titleScreen.OnCombatSkirmish = () => { if (titleScreen != null) titleScreen.Visible = false; _labMode = false; _observatoryMode = false; if (campaign == null) StartNewGame(42, systems: 150, shape: "spiral"); ApplyTitleVisibility(); OpenSkirmishMenu(); };
         titleScreen.OnEconomyObservatory = () => { _labMode = false; _observatoryMode = true; StartNewGame(42, systems: 150, shape: "spiral"); _observatoryMode = true; ZoomToGalaxy(); RefreshUi(); };
         titleScreen.OnGalaxyLab = () => { _labMode = true; _observatoryMode = false; ZoomToGalaxy(); RefreshUi(); };
         AddChild(titleScreen);
@@ -526,7 +592,7 @@ public partial class Atlas : Node2D
             int capIdx = Array.IndexOf(userArgs, "--capture");
             captureOut = capIdx >= 0 && capIdx + 1 < userArgs.Length ? userArgs[capIdx + 1] : ArgStr(userArgs, "--out", "capture.png");
             captureModeName = ArgStr(userArgs, "--capture-mode", "campaign").ToLowerInvariant();
-            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "combat_siege" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "intel_codex" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_contracts" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "combat_scorecard" or "system" or "pause" or "galaxy_hover" or "new_universe")) captureModeName = "campaign";
+            if (captureModeName is not ("title" or "campaign" or "combat" or "combat_action" or "combat_capital" or "combat_aar" or "combat_siege" or "combat_explosion" or "intel" or "intel_factions" or "intel_market" or "intel_routes" or "intel_systems" or "intel_corps" or "intel_events" or "intel_codex" or "fleet" or "fleet_ships" or "fleet_composition" or "fleet_fittings" or "fleet_cargo" or "fleet_captain" or "fleet_standing" or "fleet_empire" or "fleet_populated" or "fleet_fittings_populated" or "fleet_cargo_populated" or "dock" or "dock_overview" or "dock_market" or "dock_contracts" or "dock_refit" or "dock_shipyard" or "dock_modules" or "dock_faction" or "dock_info" or "skirmish" or "combat_scorecard" or "system" or "pause" or "galaxy_hover" or "new_universe")) captureModeName = "campaign";
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
             if (captureModeName == "title")
             {
@@ -575,6 +641,29 @@ public partial class Atlas : Node2D
                             for (int i = 0; i < 90; i++) CombatEngine.Step(combatWorld, pl0 != null ? fireInp : null);
                             combatZoom = 0.55f; _targetCombatZoom = 0.55f; combatFollowPlayer = false;
                             combatCamPos = new Vector2((float)combatWorld.Ships.Average(s => s.X), (float)combatWorld.Ships.Average(s => s.Y));
+                        }
+                        break;
+                    case "combat_explosion":
+                        ToggleEncounter();
+                        if (campaign != null)
+                        {
+                            campaign.ActiveEncounter = CombatScenarios.BastionSiege(42);
+                            combatWorld = campaign.ActiveEncounter;
+                            var pl0 = combatWorld.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+                            var fireInp = new PlayerFlightInput(Thrust: false, Brake: false, TurnLeft: false, TurnRight: false, Fire: true, Autofire: true);
+                            for (int i = 0; i < 90; i++) CombatEngine.Step(combatWorld, pl0 != null ? fireInp : null);
+                            combatZoom = 0.65f; _targetCombatZoom = 0.65f; combatFollowPlayer = false;
+                            combatCamPos = new Vector2((float)combatWorld.Ships.Average(s => s.X), (float)combatWorld.Ships.Average(s => s.Y));
+                            // Stage 3 explosions at early/mid/late lifecycle for visual audit
+                            fxWorld = combatWorld;
+                            SpawnExplosion(combatCamPos.X - 240, combatCamPos.Y - 40, 32, isCapital: true);
+                            SpawnDebris(combatCamPos.X - 240, combatCamPos.Y - 40, isCapital: true);
+                            fxExplosions[^2] = new ExplosionFx { X = combatCamPos.X - 240, Y = combatCamPos.Y - 40, Age = 0.12, Life = 0.8, Radius = 32 };
+                            SpawnExplosion(combatCamPos.X + 10, combatCamPos.Y - 20, 38, isCapital: true);
+                            SpawnDebris(combatCamPos.X + 10, combatCamPos.Y - 20, isCapital: true);
+                            fxExplosions[^2] = new ExplosionFx { X = combatCamPos.X + 10, Y = combatCamPos.Y - 20, Age = 0.34, Life = 0.8, Radius = 38 };
+                            SpawnExplosion(combatCamPos.X + 260, combatCamPos.Y - 30, 34, isCapital: false);
+                            fxExplosions[^1] = new ExplosionFx { X = combatCamPos.X + 260, Y = combatCamPos.Y - 30, Age = 0.58, Life = 0.8, Radius = 34 };
                         }
                         break;
                     case "combat_aar":
@@ -785,7 +874,9 @@ public partial class Atlas : Node2D
         ApplyTitleVisibility();
         if (newUniverseCard != null) newUniverseCard.Position = (Size - newUniverseCard.Size) * 0.5f;
         SaveWindowState();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     static readonly int[] UniverseSizes = [15, 80, 150, 250, 400];
@@ -987,7 +1078,9 @@ public partial class Atlas : Node2D
         if (playBtn != null) playBtn.Text = "Pause";
         PlaceShipAtCurrentSystem();
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void PlaceShipAtCurrentSystem()
@@ -1061,7 +1154,9 @@ public partial class Atlas : Node2D
         if (wasSystemLayer) { pan = targetPan; _panGlideTarget = null; }
         else _panGlideTarget = targetPan; // glide from current pan in _Process
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
     /// <summary>Intel <c>[Autopilot]</c>: undock if needed, then plot autopilot
     /// to the first station in <paramref name="systemId"/> (else the gate
@@ -1108,7 +1203,9 @@ public partial class Atlas : Node2D
         sysPan = Vector2.Zero;
         cameraLocked = true;
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void TogglePause()
@@ -1124,7 +1221,9 @@ public partial class Atlas : Node2D
         if (!InCombat) return;
         _combatPaused = !_combatPaused;
         if (_combatPaused) combatAccum = 0f;
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void TriggerBlockade()
@@ -1138,7 +1237,9 @@ public partial class Atlas : Node2D
             campaign.LastStatus = $"Blockade active on lane {lane.A}-{lane.B}!";
         }
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     // Phase 60: end a sandbox skirmish without campaign cargo/succession
@@ -1154,7 +1255,9 @@ public partial class Atlas : Node2D
         _activeEncounterIsSkirmish = false;
         _combatScorecardOpen = false; _combatRangeOverlay = false;
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void ToggleEncounter()
@@ -1179,12 +1282,15 @@ public partial class Atlas : Node2D
         _combatScorecardOpen = false; _combatRangeOverlay = false;
         _combatSpeedScale = 1.0f;
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void OpenSkirmishMenu()
     {
         if (skirmishMenu == null) return;
+        if (titleScreen != null && titleScreen.Visible) { titleScreen.Visible = false; ApplyTitleVisibility(); }
         skirmishMenu.Layout(Size);
         skirmishMenu.Visible = true;
         UpdateMapLayerBarVisibility();
@@ -1207,7 +1313,9 @@ public partial class Atlas : Node2D
         _lastSkirmishFittedWeapons = fittedWeapons?.ToDictionary(kv => kv.Key, kv => kv.Value);
         if (skirmishMenu != null) skirmishMenu.Visible = false;
         if (titleScreen != null) titleScreen.Visible = false;
-        campaign.ActiveEncounter = CombatScenarios.CreateById(scenarioId, seed, mode, playerHullId);
+        campaign.ActiveEncounter = scenarioId == "custom_fleet" && skirmishMenu != null
+            ? CombatScenarios.CustomBattle(seed, mode, playerHullId, skirmishMenu.GetCustomFriendlyCounts(), skirmishMenu.GetCustomHostileCounts())
+            : CombatScenarios.CreateById(scenarioId, seed, mode, playerHullId);
         campaign.EncounterSystemId = campaign.World.Economy.Player?.CurrentSystemId;
         combatWorld = campaign.ActiveEncounter;
         if (fittedWeapons != null && fittedWeapons.Count > 0)
@@ -1226,7 +1334,9 @@ public partial class Atlas : Node2D
         campaign.LastStatus = $"Skirmish started: {scenarioId} ({mode}, flagship {playerHullId}, seed {seed}).";
         ApplyTitleVisibility();
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void StartCapitalFleetSkirmish()
@@ -1251,7 +1361,9 @@ public partial class Atlas : Node2D
         combatCamPos = new Vector2((float)campaign.ActiveEncounter.Ships.Average(s => s.X), (float)campaign.ActiveEncounter.Ships.Average(s => s.Y));
         campaign.LastStatus = "Capital Fleet Skirmish started.";
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     // Phase 54: diegetic save/reload confirmation reusing the milestone toast.
@@ -1262,7 +1374,9 @@ public partial class Atlas : Node2D
         _toastAccent = accent;
         _toastDuration = 2.6f;
         _toastTimer = 2.6f;
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void SaveCampaign()
@@ -1290,7 +1404,9 @@ public partial class Atlas : Node2D
         _lastMilestoneEventCount = campaign.World.Economy.Events.Count;
         ShowSaveToast("CAMPAIGN LOADED", $"Restored Year {campaign.World.CurrentYear} · Tick {campaign.World.Tick}", cyan);
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     // Phase 54: rebuild the left-sidebar bookmarks dropdown from
@@ -1508,7 +1624,9 @@ public partial class Atlas : Node2D
             dockMenu.Refresh(econ);
         }
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void TryJump(int targetSys)
@@ -1532,7 +1650,9 @@ public partial class Atlas : Node2D
         shipVel = Vector2.Zero;
         campaign.LastStatus = $"Jump charging... vulnerable for {JumpDurationSeconds:F1}s.";
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void CompleteJump()
@@ -1570,7 +1690,9 @@ public partial class Atlas : Node2D
             CampaignEngine.RefreshLocalIntel(campaign);
         }
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     bool TitleVisible => titleScreen?.Visible == true;
@@ -1581,11 +1703,26 @@ public partial class Atlas : Node2D
     /// soon as the title screen is hidden by a mode-selection callback.</summary>
     void ApplyTitleVisibility()
     {
-        if (leftPanel != null) leftPanel.Visible = !TitleVisible;
-        if (rightPanel != null) rightPanel.Visible = !TitleVisible;
+        bool showLeft = !TitleVisible && (_showLeftDrawer || _labMode);
+        bool showRight = !TitleVisible && !InCombat && (_showRightInspector || _labMode);
+        if (leftPanel != null) leftPanel.Visible = showLeft;
+        if (rightPanel != null) rightPanel.Visible = showRight;
+        if (floatingUtilityBar != null)
+        {
+            floatingUtilityBar.Visible = !TitleVisible && !InCombat;
+            floatingUtilityBar.Position = new(ActiveLeftWidth + 12f, 52f);
+        }
         if (hudOverlay != null) hudOverlay.Visible = !TitleVisible;
-        if (commandBar != null) commandBar.Visible = !TitleVisible && !InCombat;
-        if (mapLayerBar != null) mapLayerBar.Visible = !TitleVisible && campaign != null && !InCombat && !InSystemLayer;
+        if (commandBar != null)
+        {
+            commandBar.Visible = !TitleVisible && !InCombat;
+            LayoutCommandBar();
+        }
+        if (mapLayerBar != null)
+        {
+            LayoutMapLayerBar();
+            mapLayerBar.Visible = !TitleVisible && campaign != null && !InCombat && !InSystemLayer;
+        }
     }
 
     public override void _Process(double delta)
@@ -1601,7 +1738,9 @@ public partial class Atlas : Node2D
                 GD.Print($"PICK TEST after synthetic right-click: poiPick={(poiPick == null ? "NULL" : poiPick.Label)} poiMenuVisible={poiMenu?.Visible} status={campaign?.LastStatus ?? "?"}");
             // Frame the system, let shaders warm up, then screenshot + quit.
             SyncCelestials();
+            SyncExplosionShaders();
             QueueRedraw();
+            combatGlowLayer?.QueueRedraw();
             if (++captureFrames >= 6)
             {
                 var img = GetViewport().GetTexture().GetImage();
@@ -1681,7 +1820,7 @@ public partial class Atlas : Node2D
                 while (combatAccum >= CombatWorld.Dt && steps < 3)
                 {
                     combatAccum -= CombatWorld.Dt;
-                    CombatEngine.Step(battle, inp);
+                    CombatEngine.Step(battle, _combatPlayerAutopilot ? null : inp);
                     steps++;
                 }
                 if (CombatEngine.IsBattleOver(battle))
@@ -1690,7 +1829,7 @@ public partial class Atlas : Node2D
                     // the AAR [Rematch]/[Change Setup]/[Return] buttons can
                     // resolve it cleanly; campaign battles resolve as before.
                     _combatScorecardOpen = false; _combatRangeOverlay = false;
-                    if (_activeEncounterIsSkirmish) { QueueRedraw(); }
+                    if (_activeEncounterIsSkirmish) { SyncExplosionShaders(); QueueRedraw(); combatGlowLayer?.QueueRedraw(); }
                     else
                     {
                         _activeEncounterIsSkirmish = false;
@@ -1824,7 +1963,9 @@ public partial class Atlas : Node2D
         else ClearEngineTrail(); // docked / jumping / galactic layer: mode switch
         UpdateHaulerVisuals((float)delta);
         SyncCelestials();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void SyncCelestials()
@@ -1974,7 +2115,7 @@ public partial class Atlas : Node2D
     void LayoutCommandBar()
     {
         if (commandBar == null) return;
-        float left = LeftWidth;
+        float left = ActiveLeftWidth;
         float right = Size.X - ActiveRightWidth;
         float playableW = Math.Max(0f, right - left);
         float w = Math.Min(780f, Math.Max(0f, playableW - 28f));
@@ -2162,6 +2303,13 @@ public partial class Atlas : Node2D
                 if (pl != null) SpawnFloater(pl.X, pl.Y, _combatAutofire ? "AUTOFIRE ON" : "AUTOFIRE OFF", _combatAutofire ? emerald : amber);
                 QueueRedraw(); return;
             }
+            if (e is InputEventKey pk && pk.Pressed && !pk.Echo && pk.Keycode == Key.P)
+            {
+                _combatPlayerAutopilot = !_combatPlayerAutopilot;
+                var pl = combatWorld?.Ships.FirstOrDefault(s => s.IsPlayerControlled && s.Alive);
+                if (pl != null) SpawnFloater(pl.X, pl.Y, _combatPlayerAutopilot ? "AI AUTOPILOT ON" : "MANUAL HELM", _combatPlayerAutopilot ? cyan : amber);
+                QueueRedraw(); return;
+            }
             if (e is InputEventKey rk && rk.Pressed && !rk.Echo && rk.Keycode == Key.R) { TryCallPlayerQrfFromHud(); return; }
             if (e is InputEventKey bk && bk.Pressed && !bk.Echo && bk.Keycode == Key.B) { _combatScorecardOpen = !_combatScorecardOpen; QueueRedraw(); return; }
             if (e is InputEventKey nk && nk.Pressed && !nk.Echo && nk.Keycode == Key.N) { _combatRangeOverlay = !_combatRangeOverlay; QueueRedraw(); return; }
@@ -2245,7 +2393,7 @@ public partial class Atlas : Node2D
         {
             if (InSystemLayer)
             {
-                if (m.ButtonMask.HasFlag(MouseButtonMask.Right) && m.Position.X >= LeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
+                if (m.ButtonMask.HasFlag(MouseButtonMask.Right) && m.Position.X >= ActiveLeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
                 {
                     if (cameraLocked)
                     {
@@ -2265,7 +2413,7 @@ public partial class Atlas : Node2D
                     _panGlideTarget = null; // manual drag cancels glide
                     pan += m.Relative;
                 }
-                else if (m.Position.X >= LeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
+                else if (m.Position.X >= ActiveLeftWidth && m.Position.X <= Size.X - ActiveRightWidth)
                 {
                     var nearest = econ.Map.Systems.MinBy(t => Pos(t).DistanceSquaredTo(m.Position));
                     hoveredSystemId = nearest != null && Pos(nearest).DistanceTo(m.Position) < 22f ? nearest.Id : -1;
@@ -2277,7 +2425,7 @@ public partial class Atlas : Node2D
         else if (e is InputEventMouseButton b)
         {
             if ((intelMenu?.Visible ?? false) || (fleetMenu?.Visible ?? false) || (dockMenu?.Visible ?? false) || (pauseMenu?.Visible ?? false) || (titleScreen?.Visible ?? false) || (skirmishMenu?.Visible ?? false)) return;
-            if (b.Position.X < LeftWidth || b.Position.X > Size.X - ActiveRightWidth) return;
+            if (b.Position.X < ActiveLeftWidth || b.Position.X > Size.X - ActiveRightWidth) return;
             if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
                 _panGlideTarget = null; // manual zoom cancels glide
@@ -2349,15 +2497,23 @@ public partial class Atlas : Node2D
                     if (Pos(target).DistanceTo(b.Position) <= 18f)
                     {
                         inspectedSystemId = target.Id;
+                        _showRightInspector = true;
                         bool adjacent = econ.Map.Lanes.Any(l =>
                             (l.A == p.CurrentSystemId && l.B == target.Id) || (l.B == p.CurrentSystemId && l.A == target.Id));
                         if (adjacent && target.Id != p.CurrentSystemId) TryJump(target.Id);
                         else RefreshUi();
                     }
+                    else if (_showRightInspector)
+                    {
+                        _showRightInspector = false;
+                        RefreshUi();
+                    }
                 }
             }
         }
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void ClearChildren(Node? container)
@@ -2382,7 +2538,11 @@ public partial class Atlas : Node2D
             systemEconomyPanel?.Refresh(econ0, hudSys);
             bool anyModal = NewUniverseOpen || intelMenu?.Visible == true || fleetMenu?.Visible == true || dockMenu?.Visible == true || skirmishMenu?.Visible == true;
             int speedMultiplier = ticksPerSec >= 12.0 ? 12 : ticksPerSec >= 4.0 ? 4 : 1;
-            hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal, paused: !simRunning, speedMultiplier: speedMultiplier);
+            hudOverlay?.Refresh(econ0, hudSys, hudMode, anyModal, paused: !simRunning, speedMultiplier: speedMultiplier, leftInset: ActiveLeftWidth, rightInset: ActiveRightWidth);
+            if (floatPlayBtn != null) floatPlayBtn.Text = simRunning ? "Pause" : "Play";
+            if (floatSpeedBtn != null) floatSpeedBtn.Text = speedOpt.GetItemText(speedOpt.Selected);
+            if (floatLayerBtn != null) floatLayerBtn.Text = InSystemLayer ? "Galaxy (M)" : "Ship (F)";
+            if (floatDockBtn != null && econ0.Player != null) floatDockBtn.Text = econ0.Player.DockedStationId.HasValue ? "Undock (E)" : "Dock (E)";
         }
         UpdateMapLayerBarVisibility();
         if (campaign?.World.Economy.Player == null) return;
@@ -2665,7 +2825,7 @@ public partial class Atlas : Node2D
         const float cancelW = 28f;
         float w = textW + 24f + cancelW;
         const float h = 26f;
-        float cx = (LeftWidth + (Size.X - ActiveRightWidth)) * 0.5f;
+        float cx = (ActiveLeftWidth + (Size.X - ActiveRightWidth)) * 0.5f;
         float y = InSystemLayer ? 72f : 50f;
         var rect = new Rect2(cx - w * 0.5f, y, w, h);
         DrawRect(rect, new Color(mint, 0.14f));
@@ -2817,7 +2977,9 @@ public partial class Atlas : Node2D
         hoveredSystemId = target;
         RefreshHoverRouteCache(econ);
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     void DrawGalacticLayer()
@@ -2826,12 +2988,22 @@ public partial class Atlas : Node2D
         var econ = w.Economy;
         var m = econ.Map;
         var p = econ.Player!;
-        float minX = LeftWidth - 36f, maxX = Size.X - ActiveRightWidth + 36f, minY = -36f, maxY = Size.Y + 36f;
+        float minX = ActiveLeftWidth - 36f, maxX = Size.X - ActiveRightWidth + 36f, minY = -36f, maxY = Size.Y + 36f;
         bool smallMap = m.Systems.Length <= 30;
 
-        // Precompute station systems for clean label filtering
-        var stationSystems = new HashSet<int>();
-        foreach (var st in econ.Stations) stationSystems.Add(st.SystemId);
+        // Precompute station hierarchy for clean visual weight & label LOD
+        var stationCounts = new Dictionary<int, int>();
+        var majorHubSystems = new HashSet<int>();
+        var playerOwnedSystems = new HashSet<int>();
+        int playerFirmId = PlayerActions.GetPlayerFirm(econ).Id;
+        foreach (var st in econ.Stations)
+        {
+            stationCounts[st.SystemId] = stationCounts.GetValueOrDefault(st.SystemId) + 1;
+            if (st.Role == "shipyard" || st.Role == "hub" || stationCounts[st.SystemId] >= 3)
+                majorHubSystems.Add(st.SystemId);
+            if (st.OwnerFirmId == playerFirmId)
+                playerOwnedSystems.Add(st.SystemId);
+        }
 
         // Lane traffic aggregation: count haulers whose active contract
         // route traverses each lane (either direction). Presentation only.
@@ -2854,7 +3026,7 @@ public partial class Atlas : Node2D
             var key = (Math.Min(e.From, e.To), Math.Max(e.From, e.To));
             recentTransits[key] = recentTransits.GetValueOrDefault(key) + 1;
         }
-        // Lanes, flow pulses & blockades (frustum-culled)
+        // Lanes, flow pulses & blockades (frustum-culled, hierarchical opacity)
         double galTime = Time.GetTicksMsec() / 1000.0;
         for (int li = 0; li < m.Lanes.Length; li++)
         {
@@ -2865,11 +3037,19 @@ public partial class Atlas : Node2D
                 (pa.Y < minY && pb.Y < minY) || (pa.Y > maxY && pb.Y > maxY)) continue;
             bool disrupted = Pathfinding.IsLaneDisrupted(econ, l.A, l.B);
             bool fromPlayer = l.A == p.CurrentSystemId || l.B == p.CurrentSystemId;
+            bool fromHover = l.A == hoveredSystemId || l.B == hoveredSystemId;
             int traffic = laneTraffic.GetValueOrDefault((Math.Min(l.A, l.B), Math.Max(l.A, l.B)));
             float trafficBoost = Math.Min(1f, traffic * 0.25f); // 0..1, saturates at 4+ haulers
-            Color laneCol = disrupted ? coral : fromPlayer ? new Color(mint, 0.72f) : new Color("355a84", smallMap ? 0.85f : 0.48f);
-            DrawLine(pa, pb, laneCol, disrupted ? 2.5f : fromPlayer ? 1.8f : 1.1f + trafficBoost * 1.2f, true);
-            if (!disrupted)
+            Color laneCol = disrupted
+                ? coral
+                : fromPlayer
+                    ? new Color(mint, 0.78f)
+                    : fromHover
+                        ? new Color(cyan, 0.55f)
+                        : new Color("355a84", smallMap ? 0.55f : 0.18f + trafficBoost * 0.28f);
+            float laneW = disrupted ? 2.4f : fromPlayer ? 1.8f : fromHover ? 1.4f : 0.85f + trafficBoost * 1.1f;
+            DrawLine(pa, pb, laneCol, laneW, true);
+            if (!disrupted && (fromPlayer || traffic > 0 || zoom >= 1.4f))
             {
                 // Flow pulse scaled by real traffic: busier lanes pulse
                 // faster, wider and brighter (flows-only galactic layer).
@@ -2877,8 +3057,8 @@ public partial class Atlas : Node2D
                 float tFlow = (float)((galTime * speed + li * 0.37) % 1.0);
                 Vector2 fp = pa.Lerp(pb, tFlow);
                 Vector2 fpTail = pa.Lerp(pb, Math.Max(0f, tFlow - 0.08f - trafficBoost * 0.04f));
-                Color pulseCol = fromPlayer ? new Color(mint, 0.75f) : new Color(cyan, 0.32f + trafficBoost * 0.45f);
-                DrawLine(fpTail, fp, pulseCol, (fromPlayer ? 2.4f : 1.4f) * (1f + trafficBoost * 0.6f), true);
+                Color pulseCol = fromPlayer ? new Color(mint, 0.75f) : new Color(cyan, 0.22f + trafficBoost * 0.48f);
+                DrawLine(fpTail, fp, pulseCol, (fromPlayer ? 2.2f : 1.2f) * (1f + trafficBoost * 0.6f), true);
             }
             if (disrupted)
             {
@@ -2907,8 +3087,8 @@ public partial class Atlas : Node2D
 
         if (_showMapTerritory)
         {
-            // Territory glow: soft low-alpha radial halo behind each
-            // sovereign system, drawn before the stars so it sits behind them.
+            // Territory glow: soft low-alpha radial wash behind each
+            // sovereign system so faction regions read at a glance.
             foreach (var sys in m.Systems)
             {
                 int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
@@ -2916,8 +3096,8 @@ public partial class Atlas : Node2D
                 var sp = Pos(sys);
                 if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
                 Color fc = FactionColor(econ, fid);
-                DrawCircle(sp, 24f, new Color(fc, 0.08f));
-                DrawCircle(sp, 15f, new Color(fc, 0.11f));
+                DrawCircle(sp, 30f, new Color(fc, 0.055f));
+                DrawCircle(sp, 16f, new Color(fc, 0.085f));
             }
         }
 
@@ -2937,51 +3117,97 @@ public partial class Atlas : Node2D
             }
         }
 
-        // Stars & Zoom-Filtered Fog-of-War Intel
-        float starR = Math.Clamp(2.4f + zoom * 1.1f, 2.2f, 5.2f);
+        // Stars & Zoom-Filtered Fog-of-War Intel with screen-space label de-collision
+        float starR = Math.Clamp(2.2f + zoom * 1.0f, 2.0f, 4.8f);
+        var placedLabelRects = new List<Rect2>(48);
+        var labelFont = ThemeDB.FallbackFont;
         foreach (var s in m.Systems)
         {
             Vector2 sp = Pos(s);
             if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
+            bool isPlayer = s.Id == p.CurrentSystemId;
+            bool isFocus = s.Id == hoveredSystemId || s.Id == inspectedSystemId;
+            bool isBookmarked = p.BookmarkedSystems.Contains(s.Id);
+            bool isOwned = playerOwnedSystems.Contains(s.Id);
+            bool isMajorHub = majorHubSystems.Contains(s.Id);
+            bool hasStation = stationCounts.ContainsKey(s.Id);
+            bool isPriority = isPlayer || isFocus || isBookmarked || isOwned;
+            bool isKey = isPriority || isMajorHub;
+
             Color sc = StarColor(s.Stars[0].Type);
-            bool isKey = s.Id == p.CurrentSystemId || s.Id == hoveredSystemId || s.Id == inspectedSystemId || stationSystems.Contains(s.Id);
-            float r = isKey ? Math.Max(4.2f, starR) : starR;
-            // Soft multi-layer star corona glow
-            DrawCircle(sp, r * 3.1f, new Color(sc, isKey ? 0.14f : 0.09f));
-            DrawCircle(sp, r * 1.8f, new Color(sc, isKey ? 0.28f : 0.18f));
+            int ownerFid = Simulator.GetSystemOwnerFactionId(econ, s.Id);
+            if (_showMapTerritory && ownerFid > 0 && !isKey)
+                sc = sc.Lerp(FactionColor(econ, ownerFid), 0.45f);
+
+            float r = isKey ? Math.Max(4.2f, starR * 1.25f) : hasStation ? starR : starR * 0.72f;
+            // Soft multi-layer star corona glow (restrained on minor systems so hubs pop)
+            if (isKey || hasStation)
+                DrawCircle(sp, r * (isKey ? 2.8f : 2.1f), new Color(sc, isKey ? 0.14f : 0.06f));
+            DrawCircle(sp, r * 1.6f, new Color(sc, isKey ? 0.28f : 0.13f));
             DrawCircle(sp, r, sc);
-            DrawCircle(sp, r * 0.48f, new Color(1f, 1f, 1f, 0.85f));
+            DrawCircle(sp, r * 0.48f, new Color(1f, 1f, 1f, isKey ? 0.90f : 0.65f));
+
+            if (isOwned)
+            {
+                float or = r + 5.5f;
+                DrawPolyline([sp + new Vector2(0, -or), sp + new Vector2(or, 0), sp + new Vector2(0, or), sp + new Vector2(-or, 0), sp + new Vector2(0, -or)], emerald, 1.8f, true);
+            }
             if (s.Id == hoveredSystemId)
                 DrawArc(sp, 11f, 0, MathF.Tau, 20, pale, 1.5f, true);
+            if (s.Id == inspectedSystemId && s.Id != hoveredSystemId)
+                DrawArc(sp, 11f, 0, MathF.Tau, 20, cyan, 1.6f, true);
             if (p.ActiveBounty is { } bounty && s.Id == bounty.TargetSystemId)
             {
                 float pulse = 0.5f + 0.5f * MathF.Sin((float)galTime * 4f);
                 var bountyCol = new Color(1f, 0.65f, 0.35f);
                 DrawArc(sp, r + 7f + 2f * pulse, 0, MathF.Tau, 32, new Color(bountyCol, 0.9f), 2.2f, true);
-                var bountyFont = ThemeDB.FallbackFont;
-                float tagW = bountyFont.GetStringSize("BOUNTY", HorizontalAlignment.Left, -1, 11).X;
-                DrawString(bountyFont, sp + new Vector2(-tagW * 0.5f, -r - 16f), "BOUNTY", fontSize: 11, modulate: amber);
+                float tagW = labelFont.GetStringSize("BOUNTY", HorizontalAlignment.Left, -1, 11).X;
+                DrawString(labelFont, sp + new Vector2(-tagW * 0.5f, -r - 16f), "BOUNTY", fontSize: 11, modulate: amber);
             }
-            if (p.BookmarkedSystems.Contains(s.Id))
+            if (isBookmarked)
             {
                 var gold = new Color("ffd75e");
                 float ringR = r + 5f;
                 DrawArc(sp, ringR, 0, MathF.Tau, 28, gold, 1.8f, true);
-                DrawPolyline([sp + new Vector2(0, -ringR), sp + new Vector2(ringR, 0), sp + new Vector2(0, ringR), sp + new Vector2(-ringR, 0), sp + new Vector2(0, -ringR)], gold, 1.5f, true);
-                DrawString(ThemeDB.FallbackFont, sp + new Vector2(ringR - 2f, -ringR + 4f), "★", fontSize: 11, modulate: gold);
+                DrawString(labelFont, sp + new Vector2(ringR - 2f, -ringR + 4f), "★", fontSize: 11, modulate: gold);
             }
 
-            bool showLabel = smallMap || isKey || zoom >= 2.0f;
+            // Label LOD: at wide galaxy zoom only priority systems & major hubs
+            // are labeled; standard stations appear at 1.55x; frontier at 2.2x.
+            bool showLabel = smallMap || isPriority || isMajorHub
+                || (hasStation && zoom >= 1.55f)
+                || zoom >= 2.2f;
             if (!showLabel) continue;
 
             string label = string.IsNullOrEmpty(s.Name) ? $"VW-{s.Id:D5}" : s.Name;
-            DrawString(ThemeDB.FallbackFont, sp + new Vector2(8, 12), label, fontSize: 10, modulate: isKey ? pale : dim);
-            int age = CampaignEngine.IntelAge(campaign, s.Id);
-            bool showIntel = smallMap || age >= 0 || s.Id == hoveredSystemId || s.Id == inspectedSystemId;
+            int fontSize = isKey ? 11 : 10;
+            Vector2 textSize = labelFont.GetStringSize(label, HorizontalAlignment.Left, -1, fontSize);
+            Vector2 labelPos = sp + new Vector2(r + 5f, 4f);
+            var labelRect = new Rect2(labelPos.X - 2f, labelPos.Y - fontSize, textSize.X + 4f, fontSize + 4f);
+
+            // Prevent label collisions (priority systems always draw)
+            if (!isPriority)
+            {
+                bool collides = false;
+                for (int ri = 0; ri < placedLabelRects.Count; ri++)
+                {
+                    if (placedLabelRects[ri].Intersects(labelRect)) { collides = true; break; }
+                }
+                if (collides) continue;
+            }
+            placedLabelRects.Add(labelRect);
+
+            if (isKey)
+                DrawRect(labelRect, new Color(0.03f, 0.06f, 0.11f, 0.68f));
+            DrawString(labelFont, labelPos, label, fontSize: fontSize, modulate: isPriority ? pale : isMajorHub ? new Color(pale, 0.9f) : dim);
+
+            // Only show intel freshness tag on hovered/inspected or deep zoom
+            bool showIntel = isFocus || zoom >= 2.2f;
             if (showIntel)
             {
+                int age = CampaignEngine.IntelAge(campaign, s.Id);
                 string tag = age < 0 ? "UNEXPLORED" : age == 0 ? "LIVE" : $"STALE {age}t";
-                DrawString(ThemeDB.FallbackFont, sp + new Vector2(8, -4), tag, fontSize: 9, modulate: age < 0 ? dim : age == 0 ? emerald : amber);
+                DrawString(labelFont, sp + new Vector2(r + 5f, -8f), tag, fontSize: 9, modulate: age < 0 ? dim : age == 0 ? emerald : amber);
             }
         }
 
@@ -3004,36 +3230,42 @@ public partial class Atlas : Node2D
             if (esp.X < minX || esp.X > maxX || esp.Y < minY || esp.Y > maxY) continue;
             float badgePulse = 17f + 3f * MathF.Sin((float)galTime * 4f + ev.Id);
             DrawArc(esp, badgePulse, 0, MathF.Tau, 32, badgeColor, 2f, true);
-            DrawString(ThemeDB.FallbackFont, esp + new Vector2(-16, -20), badgeTag, fontSize: 9, modulate: badgeColor);
+            DrawString(labelFont, esp + new Vector2(-16, -20), badgeTag, fontSize: 9, modulate: badgeColor);
         }
         }
 
-        // Stations & pulsing shortage alerts
+        // Stations & pulsing shortage alerts (only draw hexes for hubs/focus or when zoomed in)
         foreach (var st in econ.Stations)
         {
+            bool showHex = smallMap || zoom >= 1.35f || majorHubSystems.Contains(st.SystemId)
+                || st.SystemId == p.CurrentSystemId || st.SystemId == hoveredSystemId || st.SystemId == inspectedSystemId;
+            if (!showHex) continue;
             var sp = Pos(m.Systems[st.SystemId]);
+            if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
             bool shortage = st.Production.Any(r => r.Status.StartsWith("Missing", StringComparison.Ordinal))
                 || st.Demands.Any(d => d.Status.StartsWith("Shortage", StringComparison.Ordinal));
             Color col = st.Role switch { "mine" => amber, "fuel_depot" => cyan, "refinery" => violet, "factory" => new Color("f082ff"), _ => emerald };
-            DrawArc(sp, 9.5f, 0, MathF.Tau, 6, col, 2f, true);
+            DrawArc(sp, 8.5f, 0, MathF.Tau, 6, new Color(col, 0.85f), 1.7f, true);
             if (shortage)
             {
-                float pulse = 13f + 3f * MathF.Sin((float)Time.GetTicksMsec() * 0.008f);
-                DrawArc(sp, pulse, 0, MathF.Tau, 24, coral, 1.8f, true);
+                float pulse = 12f + 2.5f * MathF.Sin((float)Time.GetTicksMsec() * 0.008f);
+                DrawArc(sp, pulse, 0, MathF.Tau, 24, new Color(coral, 0.85f), 1.6f, true);
             }
         }
 
         if (_showMapTerritory)
         {
-            // Faction territory rings: one ring per system, colored by the
-            // sovereign faction (Slice 18 sovereignty scoring).
+            // Faction sovereignty rings: drawn on major hubs, focus, or zoomed in
+            // so wide zoom stays clean and readable.
             foreach (var sys in m.Systems)
             {
                 int fid = Simulator.GetSystemOwnerFactionId(econ, sys.Id);
                 if (fid <= 0) continue;
+                if (!smallMap && zoom < 1.35f && !majorHubSystems.Contains(sys.Id) && sys.Id != hoveredSystemId && sys.Id != inspectedSystemId)
+                    continue;
                 var sp = Pos(sys);
                 if (sp.X < minX || sp.X > maxX || sp.Y < minY || sp.Y > maxY) continue;
-                DrawArc(sp, 13f, 0, MathF.Tau, 28, new Color(FactionColor(econ, fid), 0.55f), 1.5f, true);
+                DrawArc(sp, 12.5f, 0, MathF.Tau, 28, new Color(FactionColor(econ, fid), 0.55f), 1.4f, true);
             }
         }
 
@@ -3067,7 +3299,7 @@ public partial class Atlas : Node2D
         // HudOverlay owns the top telemetry bar in Obs/Voyage/Campaign;
         // only Lab (HudOverlay hidden) draws this legacy header.
         if (_labMode && !TitleVisible)
-            DrawHudPill(new(LeftWidth + 14, 12),
+            DrawHudPill(new(ActiveLeftWidth + 14, 12),
                 $"{CurrentLayerName}  /  {m.Systems.Length} SYSTEMS ({m.Settings.Shape.ToUpperInvariant()})  /  YEAR {w.CurrentYear}  /  ZOOM {zoom:F2}×",
                 mint, UiTheme.BorderSubtle, 11);
         DrawStatusTicker();
@@ -3134,7 +3366,7 @@ public partial class Atlas : Node2D
         }
         cardW = Math.Min(cardW, 236f);
         float cardH = pad * 2f + headerH + 4f + econ.Factions.Count * rowH;
-        var origin = new Vector2(LeftWidth + 14f, Math.Max(12f, Size.Y - cardH - 86f));
+        var origin = new Vector2(ActiveLeftWidth + 14f, Math.Max(12f, Size.Y - cardH - 86f));
         var rect = new Rect2(origin, new Vector2(cardW, cardH));
         DrawRect(rect, new Color(0.039f, 0.067f, 0.122f, 0.88f));
         DrawRect(rect, UiTheme.BorderSubtle, filled: false, width: 1f);
@@ -3186,7 +3418,7 @@ public partial class Atlas : Node2D
         else { line4 = "Route: no safe route"; line4Color = coral; }
         const float cardW = 220f, cardH = 84f, pad = 10f;
         Vector2 origin = Pos(sys) + new Vector2(18f, -16f);
-        origin.X = Math.Clamp(origin.X, LeftWidth + 12f, Math.Max(LeftWidth + 12f, Size.X - ActiveRightWidth - 12f - cardW));
+        origin.X = Math.Clamp(origin.X, ActiveLeftWidth + 12f, Math.Max(ActiveLeftWidth + 12f, Size.X - ActiveRightWidth - 12f - cardW));
         origin.Y = Math.Clamp(origin.Y, 56f, Math.Max(56f, Size.Y - 96f - cardH));
         var rect = new Rect2(origin, new Vector2(cardW, cardH));
         DrawRect(rect, UiTheme.PanelBg);
@@ -3274,7 +3506,7 @@ public partial class Atlas : Node2D
     void DrawStatusTicker()
     {
         if (TitleVisible || campaign == null || string.IsNullOrWhiteSpace(campaign.LastStatus)) return;
-        float left = LeftWidth + 14f;
+        float left = ActiveLeftWidth + 14f;
         float maxW = Math.Max(0f, Size.X - ActiveRightWidth - left - 14f);
         if (maxW <= 0f) return;
         string text = campaign.LastStatus;
@@ -3333,7 +3565,7 @@ public partial class Atlas : Node2D
     // Clamp an off-screen target to the viewport edge and draw a chevron + label.
     void DrawEdgeWaypoint(Vector2 targetScreen, Color col, string label)
     {
-        Vector2 rectMin = new(LeftWidth, 0f);
+        Vector2 rectMin = new(ActiveLeftWidth, 0f);
         Vector2 rectMax = new(Size.X - ActiveRightWidth, Size.Y);
         const float margin = 36f;
         if (targetScreen.X > rectMin.X + margin && targetScreen.X < rectMax.X - margin
@@ -3779,7 +4011,7 @@ public partial class Atlas : Node2D
             ? $"SYSTEM / PILOT  /  {sysLabel.ToUpperInvariant()}  /  SPEED {shipVel.Length():F0} u/s  (RIGHT-DRAG PAN · F CENTER)"
             : $"REMOTE SYSTEM  /  {sysLabel.ToUpperInvariant()}  (PRESS F TO RETURN TO YOUR SHIP · SCROLL OUT FOR GALAXY)";
         if (!TitleVisible)
-            DrawHudPill(new(LeftWidth + 14, 50), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
+            DrawHudPill(new(ActiveLeftWidth + 14, 50), headerText, playerIsHere ? mint : amber, playerIsHere ? UiTheme.BorderSubtle : new Color(amber, 0.45f), 11);
         DrawSystemStationStrip(econ, viewSysId);
         DrawStatusTicker();
         DrawSystemRadar(econ, viewSysId, playerIsHere, sys);
@@ -3871,7 +4103,9 @@ public partial class Atlas : Node2D
             dockMenu.Refresh(econ);
         }
         RefreshUi();
+        SyncExplosionShaders();
         QueueRedraw();
+        combatGlowLayer?.QueueRedraw();
     }
 
     // Visual Slice 33: bottom-left flight instrument strip for Local Flight.
@@ -3886,7 +4120,7 @@ public partial class Atlas : Node2D
         if (p == null) return;
         const float panelW = 224f, panelH = 110f;
         // Bottom-aligned with System Radar (Size.Y - 228f - 150f = Size.Y - 78f bottom edge).
-        var origin = new Vector2(LeftWidth + 12f, Size.Y - 188f);
+        var origin = new Vector2(ActiveLeftWidth + 12f, Size.Y - 188f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         DrawRect(rect, UiTheme.PanelBg);
         DrawRect(rect, UiTheme.BorderSubtle, filled: false, width: 1f);

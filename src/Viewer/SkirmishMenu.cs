@@ -25,6 +25,17 @@ public sealed partial class SkirmishMenu : PanelContainer
         ("frigate_duel", "Frigate Duel", "Close-quarters tactical duel in a bounded arena", "2v2"),
         ("bastion_siege", "Bastion Siege", "Lead a Lancer strike force against a fortified Raider Carrier group", "5v4+Wings"),
         ("asteroid_ambush", "Asteroid Ambush", "4v4 close-quarters clash through a dense 12-asteroid belt", "4v4 · Cover"),
+        ("custom_fleet", "Custom Fleet Battle", "Set exact ship counts per hull on both sides (stress-test limits)", "Custom"),
+    ];
+
+    static readonly (string HullId, string ShortName, int DefFriendly, int DefHostile)[] CustomHulls =
+    [
+        ("interceptor", "Interceptor", 4, 4),
+        ("patrol_frigate", "Frigate", 2, 2),
+        ("raider_corvette", "Corvette", 1, 2),
+        ("destroyer_lancer", "Destroyer", 1, 1),
+        ("cruiser_heavy", "Cruiser", 1, 1),
+        ("carrier_bastion", "Carrier", 0, 1),
     ];
 
     static readonly string[] HullIds =
@@ -49,6 +60,13 @@ public sealed partial class SkirmishMenu : PanelContainer
     readonly OptionButton _hullOption = new();
     readonly OptionButton _loadoutOption = new();
     readonly VBoxContainer _preview = new();
+    readonly PanelContainer _customFleetCard = new();
+    readonly Dictionary<string, SpinBox> _friendlySpins = new();
+    readonly Dictionary<string, SpinBox> _hostileSpins = new();
+    readonly Label _customTotalLbl = new();
+
+    public Dictionary<string, int> GetCustomFriendlyCounts() => _friendlySpins.ToDictionary(kv => kv.Key, kv => (int)kv.Value.Value);
+    public Dictionary<string, int> GetCustomHostileCounts() => _hostileSpins.ToDictionary(kv => kv.Key, kv => (int)kv.Value.Value);
 
     string _scenarioId = "convoy_ambush";
     CombatMode _mode = CombatMode.Continuous;
@@ -172,6 +190,50 @@ public sealed partial class SkirmishMenu : PanelContainer
         previewCard.AddChild(_preview);
         right.AddChild(previewCard);
 
+        // Custom Fleet Composer card (shown when Custom Fleet Battle is selected)
+        _customFleetCard.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.CardBg, Gold, 1, 6, 10, 8));
+        _customFleetCard.Visible = false;
+        var cfBox = new VBoxContainer();
+        cfBox.AddThemeConstantOverride("separation", 4);
+        _customFleetCard.AddChild(cfBox);
+        var cfHdr = new HBoxContainer();
+        cfHdr.AddChild(MakeLabel("CUSTOM FLEET COUNTS", Gold, 11));
+        var cfSp = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        cfHdr.AddChild(cfSp);
+        _customTotalLbl.AddThemeFontSizeOverride("font_size", 10);
+        _customTotalLbl.AddThemeColorOverride("font_color", Cyan);
+        cfHdr.AddChild(_customTotalLbl);
+        cfBox.AddChild(cfHdr);
+
+        var colHdr = new HBoxContainer();
+        colHdr.AddChild(new Label { Text = "Hull", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        colHdr.AddChild(new Label { Text = "Friendly", CustomMinimumSize = new(74, 0), HorizontalAlignment = HorizontalAlignment.Center });
+        colHdr.AddChild(new Label { Text = "Hostile", CustomMinimumSize = new(74, 0), HorizontalAlignment = HorizontalAlignment.Center });
+        cfBox.AddChild(colHdr);
+
+        foreach (var ch in CustomHulls)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            var nm = MakeLabel(ch.ShortName, Primary, 11);
+            nm.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            row.AddChild(nm);
+
+            var fSpin = new SpinBox { MinValue = 0, MaxValue = 60, Step = 1, Value = ch.DefFriendly, CustomMinimumSize = new(74, 24) };
+            fSpin.ValueChanged += _ => RefreshCustomTotals();
+            _friendlySpins[ch.HullId] = fSpin;
+            row.AddChild(fSpin);
+
+            var hSpin = new SpinBox { MinValue = 0, MaxValue = 60, Step = 1, Value = ch.DefHostile, CustomMinimumSize = new(74, 24) };
+            hSpin.ValueChanged += _ => RefreshCustomTotals();
+            _hostileSpins[ch.HullId] = hSpin;
+            row.AddChild(hSpin);
+
+            cfBox.AddChild(row);
+        }
+        right.AddChild(_customFleetCard);
+        RefreshCustomTotals();
+
         // Footer.
         var footer = new HBoxContainer();
         footer.AddThemeConstantOverride("separation", 8);
@@ -192,15 +254,23 @@ public sealed partial class SkirmishMenu : PanelContainer
 
     public void Layout(Vector2 viewportSize)
     {
-        float w = Math.Min(780f, Math.Max(360f, viewportSize.X - 40f));
-        float h = Math.Min(560f, Math.Max(300f, viewportSize.Y - 40f));
+        float w = Math.Min(820f, Math.Max(360f, viewportSize.X - 40f));
+        float h = Math.Min(650f, Math.Max(340f, viewportSize.Y - 32f));
         Size = new Vector2(w, h);
         Position = new Vector2((viewportSize.X - w) / 2f, Math.Max(8f, (viewportSize.Y - h) / 2f));
+    }
+
+    void RefreshCustomTotals()
+    {
+        int f = 1 + _friendlySpins.Values.Sum(s => (int)s.Value);
+        int h = _hostileSpins.Values.Sum(s => (int)s.Value);
+        _customTotalLbl.Text = $"Total: {f} vs {h} (incl. flagship)";
     }
 
     void SelectScenario(int index)
     {
         _scenarioId = Scenarios[index].Id;
+        _customFleetCard.Visible = _scenarioId == "custom_fleet";
         if (_scenarioId == "frigate_duel") _mode = CombatMode.Arena;
         for (int i = 0; i < _scenarioButtons.Length; i++)
         {

@@ -53,6 +53,19 @@ public enum FleetOrder
     Intercept
 }
 
+/// <summary>Per-ship AI temperament. Modulates standoff range, target
+/// preference and willingness to break off / retreat. Assigned
+/// deterministically by scenario builders; Balanced preserves the
+/// historical role-only doctrine.</summary>
+public enum AiDoctrine
+{
+    Balanced,
+    Aggressive, // closes to ~75% of normal standoff, prefers nearest, rarely breaks off
+    Cautious,   // holds ~125% standoff, breaks off early, prefers damaged targets
+    Flanker,    // orbits tangentially to hit rear arcs, prefers isolated targets
+    Sniper      // holds at max weapon range, prefers capital hulls
+}
+
 public enum ShipSystemKind
 {
     None,
@@ -113,6 +126,10 @@ public sealed class CombatShip
     public double BattleDamageDealt { get; set; }
     public bool Retreated { get; set; }
     public FleetOrder Order { get; set; } = FleetOrder.Attack;
+    public AiDoctrine Doctrine { get; set; } = AiDoctrine.Balanced;
+    /// <summary>Hysteresis for break-offs: while Tick &lt; this, a ship that
+    /// broke off keeps disengaging instead of re-engaging on a flicker.</summary>
+    public int BreakOffUntilTick { get; set; }
     public int FormationSlotIndex { get; set; } = -1;
     public int? EscortTargetId { get; set; }
     public OfficerSkills Skills { get; init; } = new();
