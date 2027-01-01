@@ -1173,6 +1173,35 @@ Test("AI doctrines: Sniper PickTarget prefers capital over nearer fighter",()=>{
     Assert(CombatEngine.PickTarget(w,sniper)==capital,"Sniper should prefer capital hull");
 });
 
+Test("Slice 2 doctrine differentiation: Aggressive cruiser closes closer than Cautious over 150 ticks",()=>{
+    CombatWorld Make(AiDoctrine d){ var w=new CombatWorld{ScenarioName="slice2-doctrine",Mode=CombatMode.Continuous,Seed=42,RngState=42}; var a=CombatEngine.SpawnShip(w,"Attacker",0,"cruiser_heavy",0,0,0,FleetOrder.Attack); a.Doctrine=d; CombatEngine.SpawnShip(w,"Target",1,"cruiser_heavy",800,0,Math.PI,FleetOrder.Hold); return w; }
+    var agg=Make(AiDoctrine.Aggressive); var caut=Make(AiDoctrine.Cautious);
+    for(int i=0;i<150;i++){ CombatEngine.Step(agg); CombatEngine.Step(caut); }
+    double dAgg=Math.Sqrt(Math.Pow(agg.Ships[1].X-agg.Ships[0].X,2)+Math.Pow(agg.Ships[1].Y-agg.Ships[0].Y,2));
+    double dCaut=Math.Sqrt(Math.Pow(caut.Ships[1].X-caut.Ships[0].X,2)+Math.Pow(caut.Ships[1].Y-caut.Ships[0].Y,2));
+    Assert(dAgg < dCaut - 20, $"Aggressive should end closer than Cautious (agg={dAgg:0.0}, caut={dCaut:0.0})");
+    Assert(agg.Ships.All(s=>double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Angle)),"no NaN state in doctrine runs");
+});
+Test("Slice 2 target stickiness: current target retained, critical closer threat switches",()=>{
+    var w=new CombatWorld{ScenarioName="slice2-sticky",Mode=CombatMode.Arena,Seed=1,RngState=1};
+    var hunter=CombatEngine.SpawnShip(w,"Hunter",0,"destroyer_lancer",0,0,0,FleetOrder.Attack);
+    var current=CombatEngine.SpawnShip(w,"Current",1,"patrol_frigate",400,0,Math.PI,FleetOrder.Hold);
+    var nearer=CombatEngine.SpawnShip(w,"Nearer",1,"interceptor",350,0,Math.PI,FleetOrder.Hold);
+    hunter.AiTargetId=current.Id;
+    Assert(CombatEngine.PickTarget(w,hunter)==current,"sticky target retained over slightly nearer fighter");
+    nearer.X=120; // much closer critical threat: distance advantage > stickiness bonus
+    Assert(CombatEngine.PickTarget(w,hunter)==nearer,"closer critical threat overrides stickiness");
+    Assert(w.Ships.All(s=>double.IsFinite(s.X)&&double.IsFinite(s.Y)),"no NaN state after stickiness picks");
+});
+Test("Slice 2 echelon: carrier/cruiser stay behind forward screen in CapitalFleetBattle",()=>{
+    var w=CombatScenarios.CapitalFleetBattle(42);
+    for(int i=0;i<45;i++) CombatEngine.Step(w);
+    var carrier=w.Ships.First(s=>s.Team==0 && s.Hull.Role=="carrier");
+    var screen=w.Ships.Where(s=>s.Team==0 && s.Alive && !s.Retreated && s.Hull.Role is "fighter" or "frigate").ToArray();
+    Assert(screen.Length>0,"forward screen present at tick 45");
+    Assert(carrier.X < screen.Average(s=>s.X) - 40, $"carrier behind screen at tick 45 (carrier x={carrier.X:0.0}, screen avg x={screen.Average(s=>s.X):0.0})");
+    Assert(w.Ships.All(s=>double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Angle)),"no NaN state at tick 45");
+});
 Test("Slice 14 damage-type multipliers match Starsector shield/armor triangle",()=>{
     Assert(CombatEngine.ShieldMultiplier(DamageType.Kinetic)==2.0 && CombatEngine.ArmorMultiplier(DamageType.Kinetic)==0.5,"Kinetic 2.0 shield / 0.5 armor");
     Assert(CombatEngine.ShieldMultiplier(DamageType.HighExplosive)==0.5 && CombatEngine.ArmorMultiplier(DamageType.HighExplosive)==2.0,"HE 0.5 shield / 2.0 armor");
@@ -3923,18 +3952,18 @@ Test("Phase 35 ComputeFormationOffset distinct symmetric port/starboard for Wedg
     var w0=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,0,0);
     var w1=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,1,0);
     var w2=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,2,0);
-    Assert(w0==(-65,-75) && w1==(-65,75) && w2==(-130,-150), $"wedge offsets: {w0} {w1} {w2}");
+    Assert(w0==(-85,-100) && w1==(-85,100) && w2==(-170,-200), $"wedge offsets: {w0} {w1} {w2}");
     var l0=CombatEngine.ComputeFormationOffset(FleetFormation.Line,0,0);
     var l1=CombatEngine.ComputeFormationOffset(FleetFormation.Line,1,0);
-    Assert(l0==(0,-80) && l1==(0,80), $"line offsets: {l0} {l1}");
+    Assert(l0==(0,-110) && l1==(0,110), $"line offsets: {l0} {l1}");
     var s0=CombatEngine.ComputeFormationOffset(FleetFormation.Screen,0,0);
     var s1=CombatEngine.ComputeFormationOffset(FleetFormation.Screen,1,0);
     var s2=CombatEngine.ComputeFormationOffset(FleetFormation.Screen,2,0);
-    Assert(s0==(55,-70) && s1==(55,70) && s2==(35,-140), $"screen offsets: {s0} {s1} {s2}");
+    Assert(s0==(65,-95) && s1==(65,95) && s2==(45,-190), $"screen offsets: {s0} {s1} {s2}");
     Assert(w0!=l0 && l0!=s0 && w0!=s0, "formations distinct for slot 0");
     Assert(Math.Abs(w0.OffsetY+w1.OffsetY)<1e-9 && Math.Abs(l0.OffsetY+l1.OffsetY)<1e-9 && Math.Abs(s0.OffsetY+s1.OffsetY)<1e-9, "port/starboard symmetric");
     var rot=CombatEngine.ComputeFormationOffset(FleetFormation.Wedge,0,Math.PI/2);
-    Assert(Math.Abs(rot.OffsetX-75)<1e-9 && Math.Abs(rot.OffsetY+65)<1e-9, $"rotated wedge: {rot}");
+    Assert(Math.Abs(rot.OffsetX-100)<1e-9 && Math.Abs(rot.OffsetY+85)<1e-9, $"rotated wedge: {rot}");
 });
 Test("Phase 35 SpawnPlayerEscorts assigns slots/formation and Escort AI steers to slots",()=>{
     var w=Scenarios.MinimalCycle(42); var p=PlayerActions.EnablePlayer(w,"Capt. Formation",startingCredits:4000);

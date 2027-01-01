@@ -130,15 +130,15 @@ public static class CombatEngine
         {
             case FleetFormation.Line:
                 localX = 0;
-                localY = side * 80 * rank;
+                localY = side * 110 * rank;
                 break;
             case FleetFormation.Screen:
-                localX = 75 - 20 * rank;
-                localY = side * 70 * rank;
+                localX = 85 - 20 * rank;
+                localY = side * 95 * rank;
                 break;
             default: // Wedge
-                localX = -65 * rank;
-                localY = side * 75 * rank;
+                localX = -85 * rank;
+                localY = side * 100 * rank;
                 break;
         }
         double cos = Math.Cos(wardHeading), sin = Math.Sin(wardHeading);
@@ -1036,8 +1036,10 @@ public static class CombatEngine
                 bool hurt = s.Doctrine == AiDoctrine.Cautious
                     ? hullFrac < 0.85 || shieldFrac < 0.55 || s.HardFlux > s.Hull.MaxFlux * 0.55
                     : hullFrac < 0.70 || shieldFrac < 0.40 || s.HardFlux > s.Hull.MaxFlux * 0.70;
-                if ((hurt && threat != null && nearestThreatDist < 420) || (outnumbered && hurt))
+                if (((hurt && threat != null && nearestThreatDist < 420) || (outnumbered && hurt))
+                    && hullFrac < s.LastBreakOffHullFrac - 0.10)
                 {
+                    s.LastBreakOffHullFrac = hullFrac;
                     s.BreakOffUntilTick = world.Tick + (s.Doctrine == AiDoctrine.Cautious ? 150 : 90);
                     breakingOff = true;
                     world.Events.Add(new CombatEvent(world.Tick, "break_off", $"{s.Name} ({s.Doctrine}) breaking off to recover."));
@@ -1053,7 +1055,15 @@ public static class CombatEngine
             }
             if (breakingOff && threat != null)
             {
-                SteerTowardsAngle(world, s, Math.Atan2(s.Y - threat.Y, s.X - threat.X), thrust: true);
+                // Near the arena rim, fleeing radially outward would clamp
+                // and stall; break off tangentially instead so the ship
+                // recovers inside the arena. SteerTowardsAngle still
+                // biases around asteroids on the chosen heading.
+                double rimDist = Math.Sqrt(s.X * s.X + s.Y * s.Y);
+                if (world.Mode == CombatMode.Arena && rimDist > world.BoundaryRadius * 0.80)
+                    SteerTowardsAngle(world, s, Math.Atan2(s.Y, s.X) + Math.PI * 0.5 * side, thrust: true);
+                else
+                    SteerTowardsAngle(world, s, Math.Atan2(s.Y - threat.Y, s.X - threat.X), thrust: true);
                 FireTurrets(world, s, enemy, manualPrimaryFire: null);
                 return;
             }
@@ -1093,35 +1103,45 @@ public static class CombatEngine
             switch (s.Hull.Role)
             {
                 case "carrier":
-                    // Backline flagship anchor: standoff 500u..700u. Kite
+                    // Backline flagship anchor: broadside band 500u..680u
+                    // (exit >760u, hysteresis via InStandoffBand). Kite
                     // slowly away from any threat inside 400u, advance
-                    // deliberately beyond 680u, otherwise hold station and
-                    // drift stately, trained on the primary target.
+                    // deliberately beyond the band, otherwise hold the
+                    // line at a broadside angle with gentle coasting drag.
                     if (threat != null && nearestThreatDist < 400)
-                        SteerTowardsAngle(world, s, Math.Atan2(s.Y - threat.Y, s.X - threat.X), thrust: true);
-                    else if (d > 680)
-                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
-                    else
                     {
-                        SteerTowardsAngle(world, s, toEnemy, thrust: false);
+                        s.InStandoffBand = false;
+                        SteerTowardsAngle(world, s, Math.Atan2(s.Y - threat.Y, s.X - threat.X), thrust: true);
+                    }
+                    else if (!s.InStandoffBand && d <= 680) s.InStandoffBand = true;
+                    else if (s.InStandoffBand && d > 760) s.InStandoffBand = false;
+                    if (s.InStandoffBand)
+                    {
+                        SteerTowardsAngle(world, s, toEnemy + 0.85 * side, thrust: false);
                         s.Vx *= CoastDrag(s);
                         s.Vy *= CoastDrag(s);
                     }
+                    else
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
                     break;
                 case "cruiser":
-                    // Heavy artillery line-of-battle: standoff 420u..580u.
-                    // Advance beyond 580u, angled withdrawal inside 360u,
-                    // otherwise hold the line with gentle coasting drag.
-                    if (d > 580)
-                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
-                    else if (d < 360)
-                        SteerTowardsAngle(world, s, toEnemy + Math.PI * 0.72 * side, thrust: true);
-                    else
+                    // Heavy artillery line-of-battle: broadside band
+                    // 360u..580u (exit <320u or >620u, hysteresis via
+                    // InStandoffBand). Advance beyond the band, angled
+                    // withdrawal inside it, otherwise hold the line at a
+                    // broadside angle with gentle coasting drag.
+                    if (!s.InStandoffBand && d >= 360 && d <= 580) s.InStandoffBand = true;
+                    else if (s.InStandoffBand && (d < 320 || d > 620)) s.InStandoffBand = false;
+                    if (s.InStandoffBand)
                     {
-                        SteerTowardsAngle(world, s, toEnemy, thrust: false);
+                        SteerTowardsAngle(world, s, toEnemy + 0.72 * side, thrust: false);
                         s.Vx *= CoastDrag(s);
                         s.Vy *= CoastDrag(s);
                     }
+                    else if (d < 320)
+                        SteerTowardsAngle(world, s, toEnemy + Math.PI * 0.72 * side, thrust: true);
+                    else
+                        SteerTowardsAngle(world, s, toEnemy, thrust: true);
                     break;
                 case "destroyer":
                     // Aggressive mid-range striker: standoff 280u..420u.
@@ -1758,8 +1778,19 @@ public static class CombatEngine
         if (self.Team == 0 && !self.IsPlayerControlled && world.Team0FocusTargetId is int fid)
         {
             var focus = world.Ships.FirstOrDefault(x => x.Id == fid && x.Alive && !x.Retreated && x.Team != self.Team);
-            if (focus != null) return focus;
+            if (focus != null) { self.AiTargetId = focus.Id; return focus; }
             world.Team0FocusTargetId = null;
+        }
+        // Slice 2 stickiness: retain the current target while it is alive,
+        // uncloaked and within 125% of weapon range. The -90 bonus below
+        // only delays a switch; a role-priority or much closer threat
+        // (score better by >90) still wins immediately.
+        int? stickyId = null;
+        if (self.AiTargetId is int aid)
+        {
+            var cur = world.Ships.FirstOrDefault(x => x.Id == aid && x.Alive && !x.Retreated && x.Team != self.Team
+                && !(x.IsSystemActive && x.Hull.ShipSystem == ShipSystemKind.PhaseCloak));
+            if (cur != null && Dist(self.X, self.Y, cur.X, cur.Y) <= EffectiveWeaponRange(self) * 1.25) stickyId = aid;
         }
         if (self.Order == FleetOrder.Intercept)
         {
@@ -1774,6 +1805,7 @@ public static class CombatEngine
                     || (other.Hull.MaxHull == best.Hull.MaxHull && Math.Abs(Dist(self.X, self.Y, other.X, other.Y) - Dist(self.X, self.Y, best.X, best.Y)) <= 1e-9 && other.Id < best.Id))
                     best = other;
             }
+            self.AiTargetId = best?.Id;
             return best;
         }
 
@@ -1808,14 +1840,20 @@ public static class CombatEngine
                     if (alliesNear <= 1) score -= 90;
                     break;
             }
+            // Hunters (destroyers/frigates/corvettes/fighters) prefer
+            // damaged hulls; capitals keep their capital-first priority.
+            if (self.Hull.Role is "destroyer" or "frigate" or "corvette" or "fighter"
+                && other.Hull.MaxHull > 0 && other.HullHp < other.Hull.MaxHull * 0.60) score *= 0.85;
             // Phase W3 role-based target priority: effectiveScore =
             // distance - roleBonus, where roleBonus = -RoleScoreDelta.
             // Negative deltas prefer the target, positive deltas deprioritize it.
             score += RoleScoreDelta(self.Hull.Role, other.Hull.Role);
+            if (stickyId == other.Id) score -= 90;
             if (bestTarget == null || score < bestScore - 1e-9
                 || (Math.Abs(score - bestScore) <= 1e-9 && other.Id < bestTarget.Id))
             { bestScore = score; bestTarget = other; }
         }
+        self.AiTargetId = bestTarget?.Id;
         return bestTarget;
     }
 
@@ -1834,6 +1872,7 @@ public static class CombatEngine
         ("destroyer", "fighter") or ("frigate", "fighter") => -60,
         ("corvette", "carrier") or ("corvette", "cruiser") or ("corvette", "freighter") => -140,
         ("fighter", "fighter") => -120,
+        ("fighter", "corvette") => -100,
         ("fighter", "carrier") or ("fighter", "freighter") => -80,
         _ => 0,
     };
@@ -1894,6 +1933,19 @@ public static class CombatEngine
 
     static void SteerTowardsAngle(CombatWorld world, CombatShip s, double targetAngle, bool thrust)
     {
+        // Arena rim: non-retreating ships heading outward near the rim
+        // steer tangentially instead of clamping/stalling at the boundary.
+        // Retreat is exempt: it must reach the 0.88 extraction radius.
+        if (world.Mode == CombatMode.Arena && s.Order != FleetOrder.Retreat)
+        {
+            double rimDist = Math.Sqrt(s.X * s.X + s.Y * s.Y);
+            if (rimDist > world.BoundaryRadius * 0.85 && rimDist > 1e-9)
+            {
+                double radial = Math.Atan2(s.Y, s.X);
+                if (Math.Cos(targetAngle - radial) > 0.3)
+                    targetAngle = radial + Math.PI * 0.5 * (Math.Sin(targetAngle - radial) >= 0 ? 1.0 : -1.0);
+            }
+        }
         // Gentle asteroid avoidance: bias around the nearest obstacle that
         // lies directly ahead of the desired heading, on the closer side.
         CombatObstacle? threat = null;

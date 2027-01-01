@@ -130,6 +130,18 @@ public sealed class CombatShip
     /// <summary>Hysteresis for break-offs: while Tick &lt; this, a ship that
     /// broke off keeps disengaging instead of re-engaging on a flicker.</summary>
     public int BreakOffUntilTick { get; set; }
+    /// <summary>Current AI target (Slice 2 stickiness): retained across
+    /// ticks so PickTarget can prefer it unless a clearly better threat
+    /// appears. Cleared implicitly when the target dies/leaves range.</summary>
+    public int? AiTargetId { get; set; }
+    /// <summary>Hysteresis latch for heavy-hull standoff bands: once a
+    /// carrier/cruiser enters its broadside band it holds until the
+    /// target leaves the wider exit band, preventing thrust oscillation.</summary>
+    public bool InStandoffBand { get; set; }
+    /// <summary>Hull fraction at last break-off; a new break-off only
+    /// re-triggers if hull dropped a further 10% since then, so a hurt
+    /// ship cannot enter a stable break-off/chase loop with a pursuer.</summary>
+    public double LastBreakOffHullFrac { get; set; } = 1.0;
     public int FormationSlotIndex { get; set; } = -1;
     public int? EscortTargetId { get; set; }
     public OfficerSkills Skills { get; init; } = new();
