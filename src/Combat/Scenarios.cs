@@ -265,6 +265,10 @@ public static class CombatScenarios
                 player.Hull = hull;
                 player.FrontShield = hull.MaxShield * 0.5;
                 player.RearShield = hull.MaxShield * 0.5;
+                player.ForeArmorMax = hull.MaxArmor * 0.32; player.PortArmorMax = hull.MaxArmor * 0.26;
+                player.StarboardArmorMax = hull.MaxArmor * 0.26; player.AftArmorMax = hull.MaxArmor * 0.16;
+                player.ForeArmor = player.ForeArmorMax; player.PortArmor = player.PortArmorMax;
+                player.StarboardArmor = player.StarboardArmorMax; player.AftArmor = player.AftArmorMax;
                 player.Armor = hull.MaxArmor;
                 player.HullHp = hull.MaxHull;
                 player.EngineMaxHp = CombatEngine.EngineMaxHpFor(hull);

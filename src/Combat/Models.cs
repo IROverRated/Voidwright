@@ -114,6 +114,16 @@ public sealed class CombatShip
     public double RearShield { get; set; }
     public ShieldFocus ShieldFocus { get; set; } = ShieldFocus.Balanced;
     public double Armor { get; set; }
+    // Slice 10: 4-quadrant directional armor. Armor is kept synced as
+    // Fore+Port+Starboard+Aft for backwards compatibility.
+    public double ForeArmor { get; set; }
+    public double PortArmor { get; set; }
+    public double StarboardArmor { get; set; }
+    public double AftArmor { get; set; }
+    public double ForeArmorMax { get; set; }
+    public double PortArmorMax { get; set; }
+    public double StarboardArmorMax { get; set; }
+    public double AftArmorMax { get; set; }
     public double HullHp { get; set; }
     public double EngineMaxHp { get; set; }
     public double EngineHp { get; set; }

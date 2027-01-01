@@ -20,9 +20,30 @@ public partial class Atlas
         DrawString(font, new Vector2(barX + barW + 6f, pos.Y), readout, fontSize: fontSize, modulate: pale);
     }
 
+    // Slice 10: compact 4-quadrant armor readout (F/P/S/A mini-bars).
+    void DrawArmorQuadrants(CanvasItem canvas, Vector2 pos, float width, CombatShip ship)
+    {
+        var font = ThemeDB.FallbackFont;
+        string[] labels = ["F", "P", "S", "A"];
+        double[] vals = [ship.ForeArmor, ship.PortArmor, ship.StarboardArmor, ship.AftArmor];
+        double[] maxs = [ship.ForeArmorMax, ship.PortArmorMax, ship.StarboardArmorMax, ship.AftArmorMax];
+        Color[] cols = [new Color(1f, 0.82f, 0.3f), new Color(0.36f, 0.78f, 1f), new Color(0.78f, 0.55f, 1f), new Color(1f, 0.45f, 0.4f)];
+        float segW = (width - 12f) / 4f;
+        for (int i = 0; i < 4; i++)
+        {
+            float x = pos.X + i * segW;
+            canvas.DrawString(font, new Vector2(x, pos.Y + 8f), labels[i], fontSize: 9, modulate: dim);
+            var bar = new Rect2(new Vector2(x + 12f, pos.Y + 1f), new Vector2(segW - 16f, 6f));
+            canvas.DrawRect(bar, new Color(0.09f, 0.14f, 0.22f, 0.95f));
+            float frac = maxs[i] > 0 ? (float)Math.Clamp(vals[i] / maxs[i], 0.0, 1.0) : 0f;
+            if (bar.Size.X > 0 && frac > 0) canvas.DrawRect(new Rect2(bar.Position, new Vector2(bar.Size.X * frac, 6f)), cols[i]);
+            canvas.DrawRect(bar, HudBorder, filled: false, width: 1f);
+        }
+    }
+
     void DrawShipStatusConsole(CombatShip player)
     {
-        const float panelW = 300f, panelH = 154f;
+        const float panelW = 300f, panelH = 172f;
         var origin = new Vector2(LeftWidth + 16f, Size.Y - panelH - 32f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         DrawRect(rect, HudPanelBg);
@@ -64,6 +85,8 @@ public partial class Atlas
         y += 18f;
         double armorFrac = player.Hull.MaxArmor > 0 ? Math.Clamp(player.Armor / player.Hull.MaxArmor, 0.0, 1.0) : 0.0;
         DrawHudBar(new Vector2(origin.X + 10f, y), panelW - 20f, (float)armorFrac, new Color(1f, 0.78f, 0.25f), "ARMOR", $"{player.Armor:0}/{player.Hull.MaxArmor:0}");
+        y += 18f;
+        DrawArmorQuadrants(this, new Vector2(origin.X + 10f, y - 8f), panelW - 20f, player);
         y += 18f;
         double hullFrac = player.Hull.MaxHull > 0 ? Math.Clamp(player.HullHp / player.Hull.MaxHull, 0.0, 1.0) : 0.0;
         Color hullCol = hullFrac > 0.60 ? emerald : hullFrac >= 0.30 ? amber : coral;
@@ -476,7 +499,7 @@ public partial class Atlas
             }
         }
         if (target == null) return;
-        const float panelW = 240f, panelH = 156f; // +14px for the Phase 83 role/DPS telemetry row
+        const float panelW = 240f, panelH = 170f; // +14px for the Phase 83 role/DPS telemetry row
         var origin = new Vector2(viewSize.X - ActiveRightWidth - panelW - 16f, 72f);
         var rect = new Rect2(origin, new Vector2(panelW, panelH));
         canvas.DrawRect(rect, HudPanelBg);
@@ -516,6 +539,8 @@ public partial class Atlas
         y += 14f;
         double armorFrac = target.Hull.MaxArmor > 0 ? Math.Clamp(target.Armor / target.Hull.MaxArmor, 0.0, 1.0) : 0.0;
         DrawTargetBar(canvas, new Vector2(origin.X + 10f, y), panelW - 20f, (float)armorFrac, new Color(1f, 0.78f, 0.25f), "ARMOR", $"{target.Armor:0}/{target.Hull.MaxArmor:0}");
+        y += 14f;
+        DrawArmorQuadrants(canvas, new Vector2(origin.X + 10f, y - 8f), panelW - 20f, target);
         y += 14f;
         double hullFrac = target.Hull.MaxHull > 0 ? Math.Clamp(target.HullHp / target.Hull.MaxHull, 0.0, 1.0) : 0.0;
         Color hullCol = hullFrac > 0.60 ? emerald : hullFrac >= 0.30 ? amber : coral;

@@ -43,6 +43,14 @@ public static class CombatEngine
             Angle = angle,
             FrontShield = hull.MaxShield * 0.5,
             RearShield = hull.MaxShield * 0.5,
+            ForeArmorMax = hull.MaxArmor * 0.32,
+            PortArmorMax = hull.MaxArmor * 0.26,
+            StarboardArmorMax = hull.MaxArmor * 0.26,
+            AftArmorMax = hull.MaxArmor * 0.16,
+            ForeArmor = hull.MaxArmor * 0.32,
+            PortArmor = hull.MaxArmor * 0.26,
+            StarboardArmor = hull.MaxArmor * 0.26,
+            AftArmor = hull.MaxArmor * 0.16,
             Armor = hull.MaxArmor,
             HullHp = hull.MaxHull,
             EngineMaxHp = EngineMaxHpFor(hull),
@@ -106,6 +114,38 @@ public static class CombatEngine
         return Math.Cos(bearing - target.Angle) < -0.35;
     }
 
+    /// <summary>Slice 10: armor quadrant struck by a hit arriving at
+    /// <paramref name="hitWorldAngle"/> (world bearing of the hit point
+    /// relative to the target). 0=Fore (|rel|&lt;=45°), 1=Starboard
+    /// (45°&lt;rel&lt;=135°), 2=Port (-135°&lt;=rel&lt;-45°), 3=Aft (|rel|&gt;135°).</summary>
+    public static int GetArmorQuadrant(CombatShip target, double hitWorldAngle)
+    {
+        double rel = WrapAngle(hitWorldAngle - target.Angle);
+        double q = Math.PI / 4.0;
+        if (rel >= -q && rel <= q) return 0;
+        if (rel > q && rel <= 3.0 * q) return 1;
+        if (rel >= -3.0 * q && rel < -q) return 2;
+        return 3;
+    }
+
+    public static void SyncArmorTotal(CombatShip s) => s.Armor = s.ForeArmor + s.PortArmor + s.StarboardArmor + s.AftArmor;
+
+    static void ReconcileQuadrantsFromTotal(CombatShip s)
+    {
+        double sum = s.ForeArmor + s.PortArmor + s.StarboardArmor + s.AftArmor;
+        if (Math.Abs(sum - s.Armor) <= 1e-9) return;
+        if (sum > 1e-9)
+        {
+            double scale = s.Armor / sum;
+            s.ForeArmor *= scale; s.PortArmor *= scale; s.StarboardArmor *= scale; s.AftArmor *= scale;
+        }
+        else
+        {
+            s.ForeArmor = s.Armor * 0.32; s.PortArmor = s.Armor * 0.26;
+            s.StarboardArmor = s.Armor * 0.26; s.AftArmor = s.Armor * 0.16;
+        }
+    }
+
     public static double FrontShieldCap(CombatShip s) => s.ShieldFocus switch
     {
         ShieldFocus.Front => s.Hull.MaxShield * 0.70,
@@ -150,7 +190,12 @@ public static class CombatEngine
     {
         ship.InstalledHullMods.Clear();
         ship.InstalledHullMods.AddRange(mods);
-        if (ship.InstalledHullMods.Contains("heavy_armor")) ship.Armor *= 1.35;
+        if (ship.InstalledHullMods.Contains("heavy_armor"))
+        {
+            ship.Armor *= 1.35;
+            ship.ForeArmor *= 1.35; ship.PortArmor *= 1.35; ship.StarboardArmor *= 1.35; ship.AftArmor *= 1.35;
+            ship.ForeArmorMax *= 1.35; ship.PortArmorMax *= 1.35; ship.StarboardArmorMax *= 1.35; ship.AftArmorMax *= 1.35;
+        }
     }
 
     static bool HasHullMod(CombatShip s, string id) => s.InstalledHullMods.Contains(id);
@@ -1830,14 +1875,24 @@ public static class CombatEngine
         bool armorRicochet = false;
         if (dmg > 0 && ship.Armor > 0)
         {
+            ReconcileQuadrantsFromTotal(ship);
+            int quadrant = GetArmorQuadrant(ship, Math.Atan2(hitY - ship.Y, hitX - ship.X));
+            double quadrantArmor = quadrant switch { 0 => ship.ForeArmor, 1 => ship.StarboardArmor, 2 => ship.PortArmor, _ => ship.AftArmor };
             double typedDamage = dmg * ArmorMultiplier(damageType);
             double penRatio = typedDamage / (typedDamage + Math.Max(1.0, ship.Armor * 0.15));
             double effective = typedDamage * penRatio;
-            double armorLoss = Math.Min(ship.Armor, effective);
+            double armorLoss = Math.Min(quadrantArmor, effective);
             if (armorLoss > 0) armorAbsorbed = true;
             if (armorLoss > 0 && penRatio < 0.35) armorRicochet = true; // light weapons bouncing off heavy armor
-            ship.Armor = Math.Max(0, ship.Armor - armorLoss);
-            dmg = effective - armorLoss;
+            switch (quadrant)
+            {
+                case 0: ship.ForeArmor = Math.Max(0, ship.ForeArmor - armorLoss); break;
+                case 1: ship.StarboardArmor = Math.Max(0, ship.StarboardArmor - armorLoss); break;
+                case 2: ship.PortArmor = Math.Max(0, ship.PortArmor - armorLoss); break;
+                default: ship.AftArmor = Math.Max(0, ship.AftArmor - armorLoss); break;
+            }
+            SyncArmorTotal(ship);
+            dmg = effective - armorLoss; // overflow past depleted quadrant penetrates to hull/sub-systems
         }
 
         bool hullBelow75Before = ship.Hull.MaxHull > 0 && ship.HullHp < ship.Hull.MaxHull * 0.75;

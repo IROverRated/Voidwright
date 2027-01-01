@@ -4400,6 +4400,42 @@ Test("Phase W7 CombatPacing_AllSixScenariosActiveAndFinite300Ticks",()=>{
         Assert(w.Ships.Sum(s=>s.BattleDamageDealt)>0,$"{id} positive total BattleDamageDealt");
     }
 });
+Test("Slice 10 stern hits deplete AftArmor and penetrate to HullHp while ForeArmor intact",()=>{
+    var w=new CombatWorld{ ScenarioName="s10-stern", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    s.ShieldsUp=false; s.FrontShield=0; s.RearShield=0; s.HardFlux=s.Hull.MaxFlux*0.5;
+    s.ForeArmor=100; s.PortArmor=100; s.StarboardArmor=100; s.AftArmor=10; s.Armor=310; s.HullHp=200;
+    Assert(CombatEngine.GetArmorQuadrant(s,Math.PI)==3 && CombatEngine.GetArmorQuadrant(s,0)==0,"quadrant mapping fore/aft");
+    double r=s.Hull.Radius;
+    w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=-(r+5), Y=0, Vx=200, Vy=0, Damage=100, DamageType=DamageType.HighExplosive, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    CombatEngine.Step(w);
+    Assert(s.AftArmor==0,$"AftArmor depleted, got {s.AftArmor}");
+    Assert(s.ForeArmor==100 && s.PortArmor==100 && s.StarboardArmor==100,"other quadrants intact");
+    Assert(s.HullHp<200,$"overflow penetrated to hull, HullHp={s.HullHp}");
+    Assert(Math.Abs(s.Armor-(s.ForeArmor+s.PortArmor+s.StarboardArmor+s.AftArmor))<1e-9,"Armor synced to quadrant sum");
+});
+Test("Slice 10 broadside port hits deplete PortArmor while StarboardArmor intact",()=>{
+    var w=new CombatWorld{ ScenarioName="s10-port", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var s=CombatEngine.SpawnShip(w,"Target",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
+    s.ShieldsUp=false; s.FrontShield=0; s.RearShield=0; s.HardFlux=s.Hull.MaxFlux*0.5;
+    s.ForeArmor=100; s.PortArmor=10; s.StarboardArmor=100; s.AftArmor=100; s.Armor=310; s.HullHp=200;
+    Assert(CombatEngine.GetArmorQuadrant(s,-Math.PI/2)==2 && CombatEngine.GetArmorQuadrant(s,Math.PI/2)==1,"quadrant mapping port/starboard");
+    double r=s.Hull.Radius;
+    w.Projectiles.Add(new Projectile{ Id=1, Team=1, SourceShipId=99, Kind="ballistic", X=0, Y=-(r+5), Vx=0, Vy=200, Damage=100, DamageType=DamageType.HighExplosive, Radius=3, RemainingTicks=30, Archetype=WeaponArchetype.Autocannon });
+    CombatEngine.Step(w);
+    Assert(s.PortArmor==0,$"PortArmor depleted, got {s.PortArmor}");
+    Assert(s.StarboardArmor==100 && s.ForeArmor==100 && s.AftArmor==100,"other quadrants intact");
+    Assert(s.HullHp<200,$"overflow penetrated to hull, HullHp={s.HullHp}");
+});
+Test("Slice 10 all six skirmish scenarios deterministic and zero-NaN over 300 ticks with quadrant armor",()=>{
+    string[] ids=["convoy_ambush","capital_fleet","destroyer_wolfpack","frigate_duel","bastion_siege","asteroid_ambush"];
+    foreach(var id in ids){
+        string Hash(){ var w=CombatScenarios.CreateById(id,42,CombatMode.Continuous); for(int i=0;i<300;i++) CombatEngine.Step(w); return CombatEngine.BuildOutcome(w).OutcomeHash; }
+        Assert(Hash()==Hash(),$"{id} deterministic over 300 ticks");
+        var w2=CombatScenarios.CreateById(id,42,CombatMode.Continuous); for(int i=0;i<300;i++) CombatEngine.Step(w2);
+        foreach(var s in w2.Ships) Assert(double.IsFinite(s.ForeArmor)&&double.IsFinite(s.PortArmor)&&double.IsFinite(s.StarboardArmor)&&double.IsFinite(s.AftArmor)&&Math.Abs(s.Armor-(s.ForeArmor+s.PortArmor+s.StarboardArmor+s.AftArmor))<1e-6,$"quadrant armor finite/synced in {id}: {s.Name}");
+    }
+});
 Test("Phase W10 BastionSiege_CarrierProjectsWingsFromBackline",()=>{
     var w=CombatScenarios.BastionSiege(42);
     double backSum=0,screenSum=0; int backN=0,screenN=0;
