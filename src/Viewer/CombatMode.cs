@@ -80,9 +80,10 @@ public partial class Atlas
         var plasmaHot = new Vector3(1.0f, 0.94f, 1.0f);
         var plasmaMid = new Vector3(0.78f, 0.34f, 1.0f);
         var plasmaCool = new Vector3(0.32f, 0.08f, 0.65f);
-        var flakHot = new Vector3(1.0f, 0.94f, 0.78f);
-        var flakMid = new Vector3(0.95f, 0.58f, 0.18f);
-        var flakCool = new Vector3(0.28f, 0.14f, 0.08f);
+        // Slice 8: gritty 40k flak — burnt-amber core into charcoal/ash, never bright white.
+        var flakHot = new Vector3(1.0f, 0.62f, 0.18f);
+        var flakMid = new Vector3(0.55f, 0.28f, 0.08f);
+        var flakCool = new Vector3(0.12f, 0.10f, 0.09f);
 
         foreach (var e in fxExplosions)
         {
@@ -94,7 +95,7 @@ public partial class Atlas
         }
         foreach (var imp in combatWorld.Impacts)
         {
-            if (imp.Kind is not ("missile_blast" or "plasma_splash" or "flak_burst" or "asteroid_shatter")) continue;
+            if (imp.Kind is not ("missile_blast" or "plasma_splash" or "flak_burst" or "pd_intercept" or "asteroid_shatter")) continue;
             float fade = imp.MaxTicks > 0 ? Math.Clamp((float)imp.RemainingTicks / imp.MaxTicks, 0f, 1f) : 1f;
             float prog = 1f - fade;
             var ip = CombatToScreen(imp.X, imp.Y);
@@ -102,7 +103,7 @@ public partial class Atlas
             float seed = (float)(Math.Abs((imp.X * 0.17 + imp.Y * 0.31) % 97.0) + 1.0);
             if (imp.Kind == "plasma_splash")
                 explosionShaderPool.SetSlot(slot++, ip, rad, prog, seed, plasmaHot, plasmaMid, plasmaCool, 1.1f);
-            else if (imp.Kind == "flak_burst")
+            else if (imp.Kind is "flak_burst" or "pd_intercept")
                 explosionShaderPool.SetSlot(slot++, ip, rad * 0.85f, prog, seed, flakHot, flakMid, flakCool, 0.85f);
             else if (imp.Kind == "asteroid_shatter")
                 explosionShaderPool.SetSlot(slot++, ip, rad * 1.1f, prog, seed, new Vector3(1.0f, 0.86f, 0.58f), new Vector3(0.62f, 0.44f, 0.26f), new Vector3(0.24f, 0.20f, 0.17f), 0.72f);
@@ -140,6 +141,8 @@ public partial class Atlas
     const int MaxDebris = 48; // Phase 2: capped drifting wreckage debris pool
     const int MaxEmpFx = 16; // Phase 12: capped overload EMP shockwave pool
     const int MaxWrecks = 16; // Phase 48: capped drifting charred wreck pool
+    const int MaxFlak = 32; // Slice 8: capped gritty PD flak-cloud pool
+    const int MaxCookOff = 8; // Slice 8: capped capital cook-off sequences
     const int MaxKillFeed = 5; // Phase 23: capped top-left combat event feed
     const float KillFeedLifetime = 5.5f; // Phase 23: seconds per event-feed entry
     float shakeIntensity;
@@ -162,6 +165,8 @@ public partial class Atlas
     readonly List<DebrisFx> fxDebris = new(MaxDebris);
     readonly List<EmpFx> fxEmp = new(MaxEmpFx);
     readonly List<WreckFx> fxWrecks = new(MaxWrecks);
+    readonly List<FlakFx> fxFlak = new(MaxFlak);
+    readonly List<CookOffFx> fxCookOff = new(MaxCookOff);
     readonly List<KillFeedEntry> fxKillFeed = new(MaxKillFeed);
     struct KillFeedEntry { public string Name; public int Team; public float Age; public string Kind; } // Kind: KILL/LOST/OVL/WING
     bool fxInitialized; // Phase 49: false until first UpdateCombatFx pass completes; gates new-ship warp-in announcements
@@ -177,6 +182,8 @@ public partial class Atlas
     struct DebrisFx { public double X, Y, Vx, Vy, Angle, Spin, Age, Life, Size; public bool Slag; }
     struct EmpFx { public double X, Y, Age, Life, Radius; }
     struct WreckFx { public string HullId; public double X, Y, Vx, Vy, Angle, Spin, Radius, Age, Life; public float SmokeTimer; public int Team; }
+    struct FlakFx { public double X, Y, Age, Life, Seed; }
+    struct CookOffFx { public double X, Y, Vx, Vy, Age, Life, NextAt, Radius, Angle, Mass; public int Done, Total; }
     struct FloaterFx { public double X, Y, Age, Life; public string Text; public Color Color; }
     sealed class ShipFxState
     {
@@ -208,7 +215,7 @@ public partial class Atlas
 
     void ResetCombatFx()
     {
-        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxDamageSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear();
+        fxExplosions.Clear(); fxSparks.Clear(); fxMuzzles.Clear(); fxShips.Clear(); fxFloaters.Clear(); fxSmoke.Clear(); fxDamageSmoke.Clear(); fxKillFeed.Clear(); fxDebris.Clear(); fxMissileTrails.Clear(); fxEmp.Clear(); fxSeenImpactFx.Clear(); fxWrecks.Clear(); fxFlak.Clear(); fxCookOff.Clear();
         shakeIntensity = 0f; hullHitFlash = 0f; shakeOffset = Vector2.Zero;
         fxHitMarkerTimer = 0f; fxHitMarkerColor = new Color(1f, 1f, 1f);
         _lastLockedTargetId = -1; _lockPulseTimer = 0f;
@@ -517,6 +524,72 @@ public partial class Atlas
         });
     }
 
+    // Slice 8: gritty 40k PD flak cloud — expanding charcoal/ash puffs,
+    // a brief burnt-amber shrapnel flash, and tiny metallic flecks.
+    void SpawnFlakCloud(double x, double y)
+    {
+        if (fxFlak.Count >= MaxFlak) fxFlak.RemoveAt(0);
+        fxFlak.Add(new FlakFx { X = x, Y = y, Age = 0, Life = 0.9, Seed = FxRand() * 97.0 });
+        for (int i = 0; i < 4; i++)
+        {
+            double a = FxRand() * Math.Tau;
+            double speed = 10.0 + FxRand() * 22.0;
+            SpawnSmoke(x, y, Math.Cos(a) * speed, Math.Sin(a) * speed, false);
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            double a = FxRand() * Math.Tau;
+            double speed = 140.0 + FxRand() * 220.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.18 + FxRand() * 0.18,
+                Color = FxRand() < 0.5 ? new Color(0.82f, 0.84f, 0.86f) : new Color(1f, 0.72f, 0.30f) });
+        }
+        for (int i = 0; i < 2; i++)
+        {
+            double a = FxRand() * Math.Tau;
+            double speed = 60.0 + FxRand() * 90.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.25 + FxRand() * 0.15, Color = new Color(1f, 0.62f, 0.18f) });
+        }
+    }
+
+    // Slice 8: capital cook-off on a fresh wreck (tonnage >= 150t).
+    // 3-4 staggered secondary detonations over 0.9-1.3s, then the hulk
+    // settles into its long drifting charred state.
+    void SpawnCookOff(CombatShip s)
+    {
+        if (s.Hull.Mass < 150.0) return;
+        if (fxCookOff.Count >= MaxCookOff) fxCookOff.RemoveAt(0);
+        fxCookOff.Add(new CookOffFx
+        {
+            X = s.X, Y = s.Y, Vx = s.Vx * 0.45, Vy = s.Vy * 0.45,
+            Age = 0, Life = 0.9 + FxRand() * 0.4, NextAt = 0.12,
+            Radius = s.Hull.Radius, Angle = s.Angle, Mass = s.Hull.Mass,
+            Done = 0, Total = 3 + (FxRand() < 0.5 ? 1 : 0)
+        });
+    }
+
+    void DetonateCookOff(CookOffFx c)
+    {
+        double a = FxRand() * Math.Tau;
+        double off = c.Radius * (0.35 + FxRand() * 0.55);
+        double px = c.X + Math.Cos(a) * off, py = c.Y + Math.Sin(a) * off;
+        SpawnExplosion(px, py, c.Radius * 0.45);
+        SpawnSmoke(px, py, Math.Cos(a) * 14.0, Math.Sin(a) * 14.0, false);
+        SpawnDamageSmoke(px, py, (FxRand() - 0.5) * 12.0, (FxRand() - 0.5) * 12.0, true);
+        for (int i = 0; i < 5; i++)
+        {
+            double sa = FxRand() * Math.Tau;
+            double speed = 120.0 + FxRand() * 260.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx { X = px, Y = py, Vx = Math.Cos(sa) * speed, Vy = Math.Sin(sa) * speed, Age = 0, Life = 0.3 + FxRand() * 0.3,
+                Color = FxRand() < 0.5 ? new Color(1f, 0.45f, 0.12f) : new Color(0.85f, 0.15f, 0.10f) });
+        }
+        if (fxDebris.Count >= MaxDebris) fxDebris.RemoveAt(0);
+        fxDebris.Add(new DebrisFx { X = px, Y = py, Vx = Math.Cos(a) * 160.0, Vy = Math.Sin(a) * 160.0, Angle = a, Spin = (FxRand() - 0.5) * 6.0, Age = 0, Life = 0.5 + FxRand() * 0.4, Size = 1.5 + FxRand() * 2.0, Slag = true });
+        AddMassWeightedShake(c.Mass, 2.5);
+    }
+
     // Detect transitions (death / shield drop / turret fire) and age all
     // effects. Called once per _Draw from DrawCombat.
     void UpdateCombatFx(CombatWorld w, float dt)
@@ -621,6 +694,7 @@ public partial class Atlas
                     SpawnExplosion(s.X, s.Y, s.Hull.Radius, isCapital);
                     SpawnDebris(s.X, s.Y, isCapital);
                     SpawnWreck(s);
+                    SpawnCookOff(s);
                     AddMassWeightedShake(s.Hull.Mass, isCapital ? 9.0 : 5.0);
                 }
                 if (!st.PrevOverloaded && s.IsOverloaded)
@@ -824,10 +898,11 @@ public partial class Atlas
         }
         foreach (var imp in w.Impacts)
         {
-            if (imp.Kind != "flank_crit" && imp.Kind != "flare_burst" && imp.Kind != "armor_ricochet") continue;
+            if (imp.Kind != "flank_crit" && imp.Kind != "flare_burst" && imp.Kind != "armor_ricochet" && imp.Kind != "pd_intercept" && imp.Kind != "flak_burst") continue;
             if (imp.RemainingTicks != imp.MaxTicks) continue;
             if (!fxSeenImpactFx.Add($"{w.Tick}|{imp.Kind}|{imp.X}|{imp.Y}")) continue;
-            if (imp.Kind == "flank_crit") SpawnFlankCritFx(imp.X, imp.Y);
+            if (imp.Kind is "pd_intercept" or "flak_burst") SpawnFlakCloud(imp.X, imp.Y);
+            else if (imp.Kind == "flank_crit") SpawnFlankCritFx(imp.X, imp.Y);
             else if (imp.Kind == "armor_ricochet")
             {
                 // Phase W7: 3-4 fast glancing silver-white sparks deflected
@@ -907,6 +982,19 @@ public partial class Atlas
                 }
             }
             fxWrecks[i] = wk;
+        }
+        for (int i = fxFlak.Count - 1; i >= 0; i--) { var f = fxFlak[i]; f.Age += dt; if (f.Age >= f.Life) fxFlak.RemoveAt(i); else fxFlak[i] = f; }
+        for (int i = fxCookOff.Count - 1; i >= 0; i--)
+        {
+            var c = fxCookOff[i]; c.Age += dt;
+            c.X += c.Vx * dt; c.Y += c.Vy * dt; c.Vx *= 0.995; c.Vy *= 0.995;
+            if (c.Done < c.Total && c.Age >= c.NextAt)
+            {
+                DetonateCookOff(c);
+                c.Done++;
+                c.NextAt = c.Age + (c.Life / c.Total) * 0.9;
+            }
+            if (c.Age >= c.Life) fxCookOff.RemoveAt(i); else fxCookOff[i] = c;
         }
         fxInitialized = true; // Phase 49: first pass done; later new ships may announce warp-in
     }
@@ -2284,13 +2372,28 @@ public partial class Atlas
                 }
                 case "pd_intercept":
                 {
+                    // Slice 8: gritty 40k PD flak — expanding charcoal/ash
+                    // rings, burnt-amber shrapnel flash, metallic flecks.
+                    float prog = 1f - fade;
+                    float rr = Math.Max(5f, (float)imp.Radius * combatZoom * (0.5f + 0.8f * prog));
+                    uint h = unchecked((uint)((int)(imp.X * 41) * 73856093 ^ (int)(imp.Y * 43) * 19349663));
+                    float NextF() { h = h * 1664525u + 1013904223u; return ((h >> 8) & 0xFFFF) / 65535f; }
                     for (int k = 0; k < 4; k++)
                     {
-                        double a = imp.Angle + k * Math.PI / 2.0;
-                        DrawLine(p, p + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * 8f, new Color(0.6f, 0.95f, 1f, 0.9f * fade), 1.6f, true);
+                        float a = NextF() * MathF.Tau;
+                        float d = rr * (0.1f + 0.45f * NextF());
+                        DrawCircle(p + new Vector2(MathF.Cos(a), MathF.Sin(a)) * d, rr * (0.32f + 0.26f * NextF()), new Color(0.08f, 0.08f, 0.10f, 0.44f * fade));
                     }
-                    DrawArc(p, 7f, 0, MathF.Tau, 16, new Color(1f, 0.85f, 0.4f, 0.8f * fade), 1.6f, true);
-                    DrawCircle(p, 2.6f, new Color(1f, 1f, 1f, 0.95f * fade));
+                    DrawArc(p, rr * 1.05f, 0, MathF.Tau, 24, new Color(0.16f, 0.15f, 0.14f, 0.5f * fade), 1.6f, true);
+                    DrawSoftBloom(p, rr * 0.6f, new Color(1f, 0.62f, 0.18f), 0.85f * fade);
+                    for (int k = 0; k < 6; k++)
+                    {
+                        double a = imp.Angle + NextF() * Math.Tau;
+                        var sDir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        var sPerp = new Vector2(-sDir.Y, sDir.X);
+                        DrawTaperedStreak(p + sDir * rr * (0.85f + 0.6f * NextF()) * (0.55f + 0.45f * prog), p + sDir * rr * 0.12f, sPerp, 0.9f * fade + 0.25f, new Color(0.82f, 0.84f, 0.86f, 0.85f * fade));
+                    }
+                    DrawCircle(p, 2.2f * fade + 0.5f, new Color(1f, 0.85f, 0.55f, 0.95f * fade));
                     break;
                 }
             }
@@ -2435,6 +2538,33 @@ public partial class Atlas
             }
         }
 
+        // Slice 8: persistent gritty flak clouds (charcoal/ash rings +
+        // burnt-amber core) and capital cook-off crimson fissures.
+        foreach (var f in fxFlak)
+        {
+            float t = Math.Clamp((float)(f.Age / f.Life), 0f, 1f);
+            float inv = 1f - t;
+            var fp = CombatToScreen(f.X, f.Y);
+            float rr = (6f + t * 26f) * combatZoom;
+            uint h = unchecked((uint)(f.Seed * 2654435761u));
+            float NextF() { h = h * 1664525u + 1013904223u; return ((h >> 8) & 0xFFFF) / 65535f; }
+            for (int k = 0; k < 4; k++)
+            {
+                float a = NextF() * MathF.Tau;
+                float d = rr * (0.1f + 0.45f * NextF());
+                DrawCircle(fp + new Vector2(MathF.Cos(a), MathF.Sin(a)) * d, rr * (0.32f + 0.26f * NextF()), new Color(0.08f, 0.08f, 0.10f, 0.44f * inv));
+            }
+            DrawArc(fp, rr * 1.05f, 0, MathF.Tau, 24, new Color(0.16f, 0.15f, 0.14f, 0.5f * inv), 1.6f, true);
+            DrawSoftBloom(fp, rr * 0.6f, new Color(1f, 0.62f, 0.18f), 0.85f * inv);
+        }
+        foreach (var c in fxCookOff)
+        {
+            float t = Math.Clamp((float)(c.Age / c.Life), 0f, 1f);
+            var cp = CombatToScreen(c.X, c.Y);
+            float pulse = 0.6f + 0.4f * MathF.Sin((float)c.Age * 22f);
+            DrawArc(cp, (float)c.Radius * combatZoom * (0.85f + 0.15f * t), 0, MathF.Tau, 32, new Color(0.85f, 0.15f, 0.10f, (1f - t) * 0.7f * pulse), 2.2f, true);
+            DrawSoftBloom(cp, (float)c.Radius * combatZoom * 0.7f, new Color(1f, 0.45f, 0.12f), (1f - t) * 0.5f * pulse);
+        }
         DrawFleetOrderVectors(w);
         DrawPlayerWeaponRangeRings(w);
         DrawPlayerForwardBoresight(w);

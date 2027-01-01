@@ -1679,7 +1679,8 @@ Test("Phase 9 HoldFire suppresses autofire for held turret only; manual Fire ove
         CombatEngine.SpawnShip(w,"Player",0,"patrol_frigate",0,0,0,FleetOrder.Hold,isPlayer:true);
         CombatEngine.SpawnShip(w,"Enemy",1,"interceptor",200,0,Math.PI,FleetOrder.Hold); return w; }
     var held=Mk(); held.Ships[0].Turrets[0].HoldFire=true;
-    CombatEngine.Step(held,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Autofire:true));
+    // Slice 8: turret 1 starts staggered by 3 ticks, so step past it.
+    for(int i=0;i<4;i++) CombatEngine.Step(held,new PlayerFlightInput(Thrust:false,Brake:false,TurnLeft:false,TurnRight:false,Fire:false,Autofire:true));
     Assert(held.Ships[0].Turrets[0].Cooldown==0,"Held turret does not fire on autofire");
     Assert(held.Ships[0].Turrets[1].Cooldown>0,"Non-held turret still fires on autofire");
     Assert(held.Projectiles.Any(p=>p.SourceShipId==held.Ships[0].Id),"Non-held turret produced projectiles");
@@ -3837,6 +3838,39 @@ Test("Phase 27 All 13 catalog weapons fire for 90 ticks against an in-range targ
         Assert(w.Beams.All(b=>double.IsFinite(b.StartX)&&double.IsFinite(b.StartY)&&double.IsFinite(b.EndX)&&double.IsFinite(b.EndY)),$"{weapon.Id} beam state finite");
     }
 });
+Test("Slice 8 SpawnShip staggers non-PD turret cooldowns 0,3,6,9 capped, PD at 0",()=>{
+    foreach(var hullId in new[]{"cruiser_heavy","destroyer_lancer","carrier_bastion","interceptor"}){
+        var w=new CombatWorld{ ScenarioName="slice8-stagger", Mode=CombatMode.Arena, Seed=8, RngState=8 };
+        var s=CombatEngine.SpawnShip(w,"Heavy",0,hullId,0,0,0,FleetOrder.Hold);
+        int nonPd=0;
+        foreach(var t in s.Turrets){
+            if(t.Def.WeaponKind=="pd") Assert(t.Cooldown==0,$"{hullId} PD turret should start at 0, got {t.Cooldown}");
+            else { Assert(t.Cooldown==Math.Min(9,nonPd*3),$"{hullId} non-PD #{nonPd} should stagger to {Math.Min(9,nonPd*3)}, got {t.Cooldown}"); nonPd++; }
+        }
+        Assert(nonPd>=2,$"{hullId} should have >=2 non-PD turrets, got {nonPd}");
+        var firsts=s.Turrets.Where(t=>t.Def.WeaponKind!="pd").Select(t=>t.Cooldown).Take(4).ToArray();
+        Assert(firsts.Distinct().Count()==firsts.Length,$"{hullId} first non-PD fire ticks should be distinct, got {string.Join(',',firsts)}");
+    }
+});
+Test("Slice 8 all 6 scenarios deterministic, zero-NaN over 300 ticks",()=>{
+    var builders=new (string Name, Func<CombatWorld> Build)[]{
+        ("ConvoyAmbush",()=>CombatScenarios.ConvoyAmbush(42)),
+        ("CapitalFleetBattle",()=>CombatScenarios.CapitalFleetBattle(42)),
+        ("DestroyerWolfpack",()=>CombatScenarios.DestroyerWolfpack(42)),
+        ("FrigateDuel",()=>CombatScenarios.FrigateDuel(42)),
+        ("BastionSiege",()=>CombatScenarios.BastionSiege(42)),
+        ("AsteroidAmbush",()=>CombatScenarios.AsteroidAmbush(42)),
+    };
+    foreach(var (name,build) in builders){
+        var o1=CombatEngine.Run(build(),300);
+        var o2=CombatEngine.Run(build(),300);
+        Assert(o1.OutcomeHash==o2.OutcomeHash,$"{name} replay mismatch {o1.OutcomeHash} vs {o2.OutcomeHash}");
+        var w=build(); for(int i=0;i<300;i++) CombatEngine.Step(w);
+        Assert(w.Ships.All(s=>double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.Angle)&&double.IsFinite(s.HullHp)&&double.IsFinite(s.Vx)&&double.IsFinite(s.Vy)),$"{name} ship state finite");
+        Assert(w.Projectiles.All(p=>double.IsFinite(p.X)&&double.IsFinite(p.Y)&&double.IsFinite(p.Vx)&&double.IsFinite(p.Vy)),$"{name} projectile state finite");
+        Assert(w.Beams.All(b=>double.IsFinite(b.StartX)&&double.IsFinite(b.StartY)&&double.IsFinite(b.EndX)&&double.IsFinite(b.EndY)),$"{name} beam state finite");
+    }
+});
 Test("Phase 69 IonDisruptor hit applies +32 bonus flux and +6 turret cooldown ticks",()=>{
     var w=new CombatWorld{ ScenarioName="ion", Mode=CombatMode.Arena, Seed=69, RngState=69 };
     var target=CombatEngine.SpawnShip(w,"Target",1,"patrol_frigate",0,0,0,FleetOrder.Hold);
@@ -4002,10 +4036,10 @@ Test("Phase 36 missile_racks adds +1 missile per salvo",()=>{
     var mr=HullModCatalog.TryGet("missile_racks"); Assert(mr!=null && mr.Name=="Expanded Missile Racks" && mr.MetalCost==3 && mr.HullPartsCost==2 && mr.ElectronicsCost==2 && mr.CreditCost==380 && mr.Summary=="+1 extra missile per salvo on Missile hardpoints","missile_racks catalog entry");
     var salvo=HullCatalog.RaiderCorvette.Hardpoints.First(h=>h.WeaponKind=="missile"); Assert(salvo.Archetype==WeaponArchetype.MissileSalvo && salvo.BurstCount==2,"raider salvo hardpoint is MissileSalvo BurstCount 2");
     CombatWorld Make(string? mod){ var w=new CombatWorld{ScenarioName="missile-racks",Mode=CombatMode.Arena,Seed=7,RngState=7}; var s=CombatEngine.SpawnShip(w,"Shooter",0,"raider_corvette",0,0,0,FleetOrder.Hold); if(mod!=null) CombatEngine.ApplyHullModsToShip(s,new[]{mod}); CombatEngine.SpawnShip(w,"Target",1,"interceptor",200,0,Math.PI,FleetOrder.Hold); return w; }
-    var plain=Make(null); CombatEngine.Step(plain);
+    var plain=Make(null); for(int i=0;i<4;i++) CombatEngine.Step(plain); // Slice 8: missile turret staggered 3 ticks
     var plainTurret=plain.Ships[0].Turrets.First(t=>t.Def.WeaponKind=="missile");
     Assert(plain.Projectiles.Count(p=>p.Kind=="missile")==1 && plainTurret.BurstRemaining==1,$"without missile_racks, salvo fires 1 missile with 1 burst remaining, got {plain.Projectiles.Count(p=>p.Kind=="missile")} missiles / BurstRemaining {plainTurret.BurstRemaining}");
-    var boosted=Make("missile_racks"); CombatEngine.Step(boosted);
+    var boosted=Make("missile_racks"); for(int i=0;i<4;i++) CombatEngine.Step(boosted);
     var boostedTurret=boosted.Ships[0].Turrets.First(t=>t.Def.WeaponKind=="missile");
     Assert(boosted.Projectiles.Count(p=>p.Kind=="missile")==1 && boostedTurret.BurstRemaining==2,$"with missile_racks, salvo fires 1 missile with 2 burst remaining (+1), got {boosted.Projectiles.Count(p=>p.Kind=="missile")} missiles / BurstRemaining {boostedTurret.BurstRemaining}");
 });

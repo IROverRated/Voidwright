@@ -60,12 +60,38 @@ public static class CombatEngine
             CarrierParentId = carrierParentId,
             CargoKind = cargoKind,
             CargoQty = cargoQty,
-            Turrets = hull.Hardpoints.Select(hp => new TurretState { Def = hp, MaxHp = TurretMaxHpFor(hp), Hp = TurretMaxHpFor(hp), AimAngle = angle + hp.NeutralAngle }).ToArray()
+            Turrets = BuildInitialTurrets(hull, angle)
         };
         world.Ships.Add(ship);
         if (team == 0) world.Team0Started++;
         else world.Team1Started++;
         return ship;
+    }
+
+    /// <summary>Slice 8: initial turret states with a deterministic broadside
+    /// stagger. Non-PD turrets (in hardpoint order) start with cooldown
+    /// offsets of 0, 3, 6, 9, 9, ... ticks so a multi-turret broadside
+    /// ripples in rolling thunder instead of firing on one tick. PD turrets
+    /// stay at 0 so point-defense remains instant.</summary>
+    static TurretState[] BuildInitialTurrets(HullDef hull, double angle)
+    {
+        var turrets = new TurretState[hull.Hardpoints.Length];
+        int nonPdIndex = 0;
+        for (int i = 0; i < hull.Hardpoints.Length; i++)
+        {
+            var hp = hull.Hardpoints[i];
+            int stagger = hp.WeaponKind == "pd" ? 0 : Math.Min(9, nonPdIndex * 3);
+            if (hp.WeaponKind != "pd") nonPdIndex++;
+            turrets[i] = new TurretState
+            {
+                Def = hp,
+                MaxHp = TurretMaxHpFor(hp),
+                Hp = TurretMaxHpFor(hp),
+                AimAngle = angle + hp.NeutralAngle,
+                Cooldown = stagger
+            };
+        }
+        return turrets;
     }
 
     /// <summary>True when <paramref name="attacker"/> sits in <paramref name="target"/>'s
@@ -116,7 +142,7 @@ public static class CombatEngine
             if (idx < 0 || idx >= ship.Turrets.Length) continue;
             var w = WeaponCatalog.TryGet(weaponId);
             if (w == null) continue;
-            ship.Turrets[idx] = new TurretState { Def = ship.Turrets[idx].Def.WithWeapon(w), MaxHp = ship.Turrets[idx].MaxHp, Hp = ship.Turrets[idx].Hp, AimAngle = ship.Turrets[idx].AimAngle, HoldFire = ship.Turrets[idx].HoldFire };
+            ship.Turrets[idx] = new TurretState { Def = ship.Turrets[idx].Def.WithWeapon(w), MaxHp = ship.Turrets[idx].MaxHp, Hp = ship.Turrets[idx].Hp, AimAngle = ship.Turrets[idx].AimAngle, HoldFire = ship.Turrets[idx].HoldFire, Cooldown = ship.Turrets[idx].Cooldown, BurstRemaining = ship.Turrets[idx].BurstRemaining, BurstTimer = ship.Turrets[idx].BurstTimer };
         }
     }
 
