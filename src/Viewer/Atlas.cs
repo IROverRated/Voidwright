@@ -1704,18 +1704,18 @@ public partial class Atlas : Node2D
     void ApplyTitleVisibility()
     {
         bool showLeft = !TitleVisible && (_showLeftDrawer || _labMode);
-        bool showRight = !TitleVisible && !InCombat && (_showRightInspector || _labMode);
+        bool showRight = !TitleVisible && !InCombat && !InSystemLayer && (_showRightInspector || _labMode);
         if (leftPanel != null) leftPanel.Visible = showLeft;
         if (rightPanel != null) rightPanel.Visible = showRight;
         if (floatingUtilityBar != null)
         {
-            floatingUtilityBar.Visible = !TitleVisible && !InCombat;
+            floatingUtilityBar.Visible = !TitleVisible && !InCombat && !InSystemLayer;
             floatingUtilityBar.Position = new(ActiveLeftWidth + 12f, 52f);
         }
         if (hudOverlay != null) hudOverlay.Visible = !TitleVisible;
         if (commandBar != null)
         {
-            commandBar.Visible = !TitleVisible && !InCombat;
+            commandBar.Visible = !TitleVisible && !InCombat && !InSystemLayer;
             LayoutCommandBar();
         }
         if (mapLayerBar != null)
@@ -2645,7 +2645,7 @@ public partial class Atlas : Node2D
         if (refitCard?.GetParent() is Control rfPanel) rfPanel.Visible = !hideLegacyDocked;
         if (dockedGroup != null) dockedGroup.Visible = showDocked;
         if (intelGroup != null) intelGroup.Visible = !showDocked;
-        if (commandBar != null) commandBar.Visible = !TitleVisible && !InCombat;
+        if (commandBar != null) commandBar.Visible = !TitleVisible && !InCombat && !InSystemLayer;
         if (cmdFleetBtn != null) cmdFleetBtn.Visible = !InCombat;
         if (cmdStationBtn != null) cmdStationBtn.Visible = p.DockedStationId.HasValue;
         intelMenu?.Refresh(econ);
@@ -3749,8 +3749,20 @@ public partial class Atlas : Node2D
             if (gateTex != null)
             {
                 SpriteBank.DrawCentered(this, gateTex, bp, (float)elapsed * 0.15f, 44f);
-                float corePulse = 5f + 1.5f * MathF.Sin((float)elapsed * 3f);
-                DrawCircle(bp, corePulse, new Color(cyan, 0.55f));
+                // Geometric aperture accent (not a literal gate): dark
+                // aperture ring + segmented outer navigation arc + pips.
+                DrawArc(bp, 26f, 0, MathF.Tau, 32, new Color(0.02f, 0.05f, 0.09f, 0.85f), 3.5f, true);
+                float arcStart = (float)elapsed * 0.6f;
+                for (int seg = 0; seg < 3; seg++)
+                {
+                    float a0 = arcStart + seg * (MathF.Tau / 3f);
+                    DrawArc(bp, 30f, a0, a0 + 0.55f, 8, new Color(bc, 0.75f), 1.6f, true);
+                }
+                for (int pip = 0; pip < 4; pip++)
+                {
+                    float pa = pip * (MathF.Tau / 4f) + MathF.PI / 4f;
+                    DrawCircle(bp + new Vector2(MathF.Cos(pa), MathF.Sin(pa)) * 30f, 1.6f, new Color(bc, 0.9f));
+                }
                 if (blocked) DrawArc(bp, 22f, 0, MathF.Tau, 24, coral, 2.2f, true);
             }
             else
@@ -3758,7 +3770,7 @@ public partial class Atlas : Node2D
                 DrawArc(bp, 22f, 0, MathF.Tau, 24, bc, near ? 2.2f : 1.3f, true);
             }
             string nbName = string.IsNullOrEmpty(econ.Map.Systems[nb].Name) ? $"VW-{nb:D5}" : econ.Map.Systems[nb].Name;
-            DrawString(ThemeDB.FallbackFont, bp + new Vector2(-34, -26), $"{nbName} ({PlayerActions.JumpFuelCost(econ, viewSysId, nb)}F)", fontSize: 10, modulate: bc);
+            DrawString(ThemeDB.FallbackFont, bp + new Vector2(-34, -26), $"{nbName} (Gate) · {PlayerActions.JumpFuelCost(econ, viewSysId, nb)}F", fontSize: 10, modulate: bc);
             if (near && !blocked) DrawString(ThemeDB.FallbackFont, bp + new Vector2(-26, 34), "[J] JUMP", fontSize: 10, modulate: mint);
         }
 

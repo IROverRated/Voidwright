@@ -105,11 +105,21 @@ public sealed partial class HudOverlay : Control
         ClearChildren(_identity);
         ClearChildren(_pills);
         BuildIdentity(world!, currentSystemId);
-        if (world!.Player != null) BuildPlayerPills(world);
-        else BuildObsPills(world);
-        // Visual Slice 34: live sim-speed pill at the right end of the bar.
-        // Amber when paused, cyan when running.
-        AddPill(paused ? "PAUSED" : $"{Math.Max(1, speedMultiplier)}×", paused ? Gold : Cyan);
+        if (mode == HudMode.Voyage)
+        {
+            // Local-view (InSystemLayer): pilot-focused top bar. Galaxy
+            // telemetry pills are redundant with the bottom-left pilot HUD
+            // (SPD/FUEL/CARGO), so show only system identity + map hint.
+            AddPill("[M] Galaxy Map", Cyan);
+        }
+        else
+        {
+            if (world!.Player != null) BuildPlayerPills(world);
+            else BuildObsPills(world);
+            // Visual Slice 34: live sim-speed pill at the right end of the bar.
+            // Amber when paused, cyan when running.
+            AddPill(paused ? "PAUSED" : $"{Math.Max(1, speedMultiplier)}×", paused ? Gold : Cyan);
+        }
 
         // Fit to content, then centre on the top edge between the side panels.
         _topBar.ResetSize();
@@ -117,7 +127,7 @@ public sealed partial class HudOverlay : Control
         if (_topBar.Size.X > avail) _topBar.Size = new Vector2(avail, _topBar.Size.Y);
         _topBar.Position = new Vector2(CentredX(_viewport, _topBar.Size.X), 8f);
 
-        RefreshFeed(world, anyModalOpen);
+        RefreshFeed(world!, anyModalOpen);
     }
 
     float CentredX(Vector2 viewportSize, float width)
