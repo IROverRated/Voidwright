@@ -187,6 +187,54 @@ public partial class Atlas
         }
     }
 
+    // Slice 7: diegetic Tactical Log — last 4 notable events from
+    // CombatWorld.Events. Fixed at LeftWidth+16, y=170: below the kill
+    // feed (ends ~156) and above the roster's worst-case top (288 at
+    // 720p), clear of the battle header / target console on the right.
+    void DrawTacticalLog(CombatWorld w)
+    {
+        const float panelW = 344f, rowH = 16f;
+        var font = ThemeDB.FallbackFont;
+        // Collect newest-first, scanning backwards so only the tail is read.
+        var picked = new (string Kind, string Detail)[4];
+        int count = 0;
+        for (int i = w.Events.Count - 1; i >= 0 && count < 4; i--)
+        {
+            string kind = w.Events[i].Kind;
+            string lk = kind.ToLowerInvariant();
+            bool notable = lk is "subsystem_disabled" or "subsystem_repaired" or "break_off" or "emergency_retreat" or "reinforcementsarrived" or "overload"
+                || lk.Contains("destroyed");
+            if (notable) picked[count++] = (kind, w.Events[i].Detail);
+        }
+        if (count == 0) return;
+        var origin = new Vector2(LeftWidth + 16f, 170f);
+        var rect = new Rect2(origin, new Vector2(panelW, 14f + count * rowH + 4f));
+        DrawRect(rect, new Color(0.043f, 0.075f, 0.133f, 0.55f));
+        DrawRect(rect, new Color(HudBorder, 0.55f), filled: false, width: 1f);
+        DrawString(font, origin + new Vector2(8f, 12f), "TACTICAL LOG", fontSize: 9, modulate: new Color(dim, 0.9f));
+        for (int r = 0; r < count; r++)
+        {
+            var (kind, detail) = picked[count - 1 - r]; // oldest first, newest at bottom
+            string lk = kind.ToLowerInvariant();
+            // Team 0 = friendly loss (crimson/amber), Team 1 = enemy loss (emerald/steel-amber).
+            int team = -1;
+            foreach (var s in w.Ships) if (detail.Contains(s.Name, StringComparison.Ordinal)) { team = s.Team; break; }
+            if (team < 0 && detail.Contains("Team 0")) team = 0;
+            else if (team < 0 && detail.Contains("Team 1")) team = 1;
+            Color col;
+            if (lk == "subsystem_repaired") col = emerald;
+            else if (lk == "reinforcementsarrived") col = team == 0 ? cyan : coral;
+            else if (lk == "overload") col = amber;
+            else if (lk == "break_off" || lk == "emergency_retreat") col = team == 0 ? amber : new Color(0.75f, 0.82f, 0.90f);
+            else col = team == 0 ? new Color(1f, 0.38f, 0.34f) : emerald; // disabled / destroyed
+            string text = detail;
+            float maxW = panelW - 16f;
+            while (text.Length > 1 && font.GetStringSize(text, HorizontalAlignment.Left, -1, 10).X > maxW) text = text[..^1];
+            if (text != detail && text.Length > 1) text = text[..^1] + "…";
+            DrawString(font, origin + new Vector2(8f, 28f + r * rowH), text, fontSize: 10, modulate: new Color(col, 0.92f));
+        }
+    }
+
     Rect2[] _lastWeaponSlotRects = Array.Empty<Rect2>();
     readonly (Rect2 Rect, FleetOrder Order)[] _lastOrderPillRects = new (Rect2, FleetOrder)[6];
     Rect2 _lastShieldFocusRect;
