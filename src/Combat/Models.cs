@@ -340,6 +340,7 @@ public sealed class CombatWorld
     public bool Team0AutoRetreatCrippled { get; set; }
     public bool OutcomeAppliedToEconomy { get; set; }
     public List<string> PromotedEscorts { get; } = new();
+    public Dictionary<long, int> LastRamTick { get; } = new(); // Slice 14: per-pair ram cooldown (key = packed ship ids)
     public ulong RngState { get; set; }
 
     public double NextRand()

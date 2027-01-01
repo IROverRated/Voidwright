@@ -543,6 +543,36 @@ public static class CombatEngine
                 b.X += nx * overlap * (invMassB / invSum);
                 b.Y += ny * overlap * (invMassB / invSum);
                 double relVn = (b.Vx - a.Vx) * nx + (b.Vy - a.Vy) * ny;
+                // Slice 14: mass-scaled kinetic ramming. Hostile ships only,
+                // and only above a closing-speed threshold, so gentle
+                // jostling never causes friendly fire. Damage to each ship
+                // scales with the *other* ship's share of the combined mass:
+                // a cruiser crushes a frigate while taking a glancing scrape.
+                double closingSpeed = -relVn;
+                long ramKey = ((long)Math.Min(a.Id, b.Id) << 32) | (uint)Math.Max(a.Id, b.Id);
+                if (a.Team != b.Team && double.IsFinite(closingSpeed) && closingSpeed > 25.0
+                    && (!world.LastRamTick.TryGetValue(ramKey, out int lastRam) || world.Tick - lastRam >= 90))
+                {
+                    world.LastRamTick[ramKey] = world.Tick;
+                    double massA = Math.Max(1.0, a.Hull.Mass), massB = Math.Max(1.0, b.Hull.Mass);
+                    double dmgToA = Math.Min(40.0, closingSpeed * 0.55 * (massB / (massA + massB)));
+                    double dmgToB = Math.Min(40.0, closingSpeed * 0.55 * (massA / (massA + massB)));
+                    double contactX = a.X + nx * a.Hull.Radius;
+                    double contactY = a.Y + ny * a.Hull.Radius;
+                    ApplyDamageAt(world, a, dmgToA, DamageType.Kinetic, contactX, contactY, WeaponArchetype.Autocannon, b.Id, b.Vx - a.Vx, b.Vy - a.Vy);
+                    ApplyDamageAt(world, b, dmgToB, DamageType.Kinetic, contactX, contactY, WeaponArchetype.Autocannon, a.Id, a.Vx - b.Vx, a.Vy - b.Vy);
+                    var heavy = massA >= massB ? a : b;
+                    var light = ReferenceEquals(heavy, a) ? b : a;
+                    AddImpact(world, new CombatImpact
+                    {
+                        X = contactX, Y = contactY, Angle = Math.Atan2(ny, nx),
+                        Kind = "ram_impact", DamageType = DamageType.Kinetic,
+                        Radius = Math.Max(a.Hull.Radius, b.Hull.Radius), RemainingTicks = 14, MaxTicks = 14,
+                        TargetShipId = light.Id
+                    });
+                    if (Math.Max(dmgToA, dmgToB) >= 12.0)
+                        world.Events.Add(new CombatEvent(world.Tick, "ram_impact", $"{heavy.Name} rammed {light.Name}!"));
+                }
                 if (relVn < 0)
                 {
                     double impulse = -relVn * 1.4;

@@ -95,7 +95,7 @@ public partial class Atlas
         }
         foreach (var imp in combatWorld.Impacts)
         {
-            if (imp.Kind is not ("missile_blast" or "plasma_splash" or "flak_burst" or "pd_intercept" or "asteroid_shatter")) continue;
+            if (imp.Kind is not ("missile_blast" or "plasma_splash" or "flak_burst" or "pd_intercept" or "asteroid_shatter" or "ram_impact")) continue;
             float fade = imp.MaxTicks > 0 ? Math.Clamp((float)imp.RemainingTicks / imp.MaxTicks, 0f, 1f) : 1f;
             float prog = 1f - fade;
             var ip = CombatToScreen(imp.X, imp.Y);
@@ -107,6 +107,8 @@ public partial class Atlas
                 explosionShaderPool.SetSlot(slot++, ip, rad * 0.85f, prog, seed, flakHot, flakMid, flakCool, 0.85f);
             else if (imp.Kind == "asteroid_shatter")
                 explosionShaderPool.SetSlot(slot++, ip, rad * 1.1f, prog, seed, new Vector3(1.0f, 0.86f, 0.58f), new Vector3(0.62f, 0.44f, 0.26f), new Vector3(0.24f, 0.20f, 0.17f), 0.72f);
+            else if (imp.Kind == "ram_impact")
+                explosionShaderPool.SetSlot(slot++, ip, rad * 0.9f, prog, seed, new Vector3(1.0f, 0.72f, 0.30f), new Vector3(0.85f, 0.42f, 0.12f), new Vector3(0.30f, 0.22f, 0.18f), 0.85f);
             else
                 explosionShaderPool.SetSlot(slot++, ip, rad, prog, seed, fireHot, fireMid, fireCool, 1.05f);
         }
@@ -476,6 +478,26 @@ public partial class Atlas
             double speed = 100.0 + FxRand() * 160.0;
             if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
             fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.35 + FxRand() * 0.3, Color = FxRand() < 0.5 ? new Color(1f, 0.95f, 0.8f) : new Color(1f, 0.85f, 0.3f) });
+        }
+    }
+
+    // Slice 14: gritty ram burst — molten metallic sparks along the
+    // contact normal plus hull-plate shrapnel debris.
+    void SpawnRamImpactFx(double x, double y, double angle)
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            double a = angle + (FxRand() - 0.5) * 1.6;
+            double speed = 180.0 + FxRand() * 260.0;
+            if (fxSparks.Count >= MaxSparks) fxSparks.RemoveAt(0);
+            fxSparks.Add(new SparkFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Age = 0, Life = 0.3 + FxRand() * 0.35, Color = FxRand() < 0.5 ? new Color(1f, 0.72f, 0.25f) : new Color(0.85f, 0.87f, 0.89f) });
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            if (fxDebris.Count >= MaxDebris) fxDebris.RemoveAt(0);
+            double a = angle + (FxRand() - 0.5) * 2.2;
+            double speed = 60.0 + FxRand() * 120.0;
+            fxDebris.Add(new DebrisFx { X = x, Y = y, Vx = Math.Cos(a) * speed, Vy = Math.Sin(a) * speed, Angle = FxRand() * Math.Tau, Spin = (FxRand() - 0.5) * 8.0, Age = 0, Life = 1.2 + FxRand() * 1.4, Size = 2.0 + FxRand() * 3.5, Slag = true });
         }
     }
 
@@ -981,11 +1003,12 @@ public partial class Atlas
         }
         foreach (var imp in w.Impacts)
         {
-            if (imp.Kind != "flank_crit" && imp.Kind != "flare_burst" && imp.Kind != "armor_ricochet" && imp.Kind != "pd_intercept" && imp.Kind != "flak_burst" && imp.Kind != "asteroid_hit" && imp.Kind != "asteroid_shatter") continue;
+            if (imp.Kind != "flank_crit" && imp.Kind != "flare_burst" && imp.Kind != "armor_ricochet" && imp.Kind != "pd_intercept" && imp.Kind != "flak_burst" && imp.Kind != "asteroid_hit" && imp.Kind != "asteroid_shatter" && imp.Kind != "ram_impact") continue;
             if (imp.RemainingTicks != imp.MaxTicks) continue;
             if (!fxSeenImpactFx.Add($"{w.Tick}|{imp.Kind}|{imp.X}|{imp.Y}")) continue;
             if (imp.Kind == "asteroid_hit") SpawnAsteroidImpactFx(imp.X, imp.Y, imp.Angle, shatter: false); // Slice 12
             else if (imp.Kind == "asteroid_shatter") SpawnAsteroidImpactFx(imp.X, imp.Y, imp.Angle, shatter: true); // Slice 12
+            else if (imp.Kind == "ram_impact") SpawnRamImpactFx(imp.X, imp.Y, imp.Angle); // Slice 14
             else if (imp.Kind is "pd_intercept" or "flak_burst") SpawnFlakCloud(imp.X, imp.Y);
             else if (imp.Kind == "flank_crit") SpawnFlankCritFx(imp.X, imp.Y);
             else if (imp.Kind == "armor_ricochet")
@@ -1008,9 +1031,9 @@ public partial class Atlas
         foreach (var imp in w.Impacts)
         {
             if (imp.RemainingTicks != imp.MaxTicks) continue;
-            if (imp.Kind is not ("hull" or "armor" or "missile_blast" or "plasma_splash")) continue;
+            if (imp.Kind is not ("hull" or "armor" or "missile_blast" or "plasma_splash" or "ram_impact")) continue;
             var tgt = imp.TargetShipId is int tid ? w.Ships.FirstOrDefault(s => s.Id == tid) : null;
-            if (tgt != null && tgt.IsPlayerControlled) AddMassWeightedShake(tgt.Hull.Mass, imp.Kind == "missile_blast" ? 2.2 : 1.2);
+            if (tgt != null && tgt.IsPlayerControlled) AddMassWeightedShake(tgt.Hull.Mass, imp.Kind == "missile_blast" ? 2.2 : imp.Kind == "ram_impact" ? 4.5 : 1.2);
             else if (tgt != null) AddMassWeightedShake(tgt.Hull.Mass, 0.5);
         }
         // Phase 37: continuous BeamLance contact scorch sparks, 1-2 per
@@ -2413,6 +2436,27 @@ public partial class Atlas
                         DrawTaperedStreak(p + sDir * sEnd, p + sDir * sStart, sPerp, 0.9f * fade + 0.25f, new Color(1f, 0.88f, 0.56f, 0.85f * fade));
                     }
                     DrawCircle(p, 2.6f * fade + 0.5f, new Color(1f, 0.98f, 0.90f, 0.95f * fade));
+                    break;
+                }
+                case "ram_impact":
+                {
+                    // Slice 14: molten spark fan + hull-plate shrapnel streaks
+                    // along the contact normal, fading with the impact.
+                    float prog = 1f - fade;
+                    DrawSoftBloom(p, (8f + prog * 6f) * Math.Clamp(combatZoom, 0.6f, 2f), new Color(1f, 0.62f, 0.18f), 0.7f * fade);
+                    uint h = unchecked((uint)((int)(imp.X * 17) * 73856093 ^ (int)(imp.Y * 23) * 19349663));
+                    for (int k = 0; k < 8; k++)
+                    {
+                        h = h * 1664525u + 1013904223u;
+                        double jitter = (((h >> 8) & 0xFF) / 255.0 - 0.5) * 1.6;
+                        h = h * 1664525u + 1013904223u;
+                        float rayLen = (8f + (((h >> 8) & 0xFF) / 255f) * 16f) * (0.4f + 0.6f * prog);
+                        double a = imp.Angle + jitter;
+                        var rDir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a));
+                        var rPerp = new Vector2(-rDir.Y, rDir.X);
+                        DrawTaperedStreak(p + rDir * rayLen, p, rPerp, 1.2f * fade + 0.3f, new Color(k < 3 ? new Color(1f, 0.96f, 0.84f) : new Color(1f, 0.62f, 0.18f), 0.9f * fade));
+                    }
+                    DrawCircle(p, 2.6f * fade + 0.6f, new Color(1f, 0.98f, 0.90f, 0.95f * fade));
                     break;
                 }
                 case "flank_crit":

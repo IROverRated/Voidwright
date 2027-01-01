@@ -4650,4 +4650,32 @@ Test("Slice 6 all six scenarios deterministic and zero-NaN over 300 ticks with r
         foreach(var s in w1.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.ReactorHp)&&double.IsFinite(s.ShieldGenHp)&&double.IsFinite(s.EngineHp),"finite core state in "+id+": "+s.Name);
     }
 });
+Test("Slice 14 hostile cruiser rams frigate: mass-scaled damage, frigate far worse, ram_impact logged",()=>{
+    var w=new CombatWorld{ ScenarioName="ram-hostile", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var cruiser=CombatEngine.SpawnShip(w,"Cruiser",0,"cruiser_heavy",0,0,0,FleetOrder.Hold);
+    var frigate=CombatEngine.SpawnShip(w,"Frigate",1,"patrol_frigate",44,0,Math.PI,FleetOrder.Hold);
+    foreach(var s in w.Ships) foreach(var t in s.Turrets) t.Hp=0; // isolate ramming from turret fire
+    cruiser.Vx=50; frigate.Vx=-50; // head-on, closing ~85 u/s after Hold drag
+    CombatEngine.Step(w);
+    double Loss(CombatShip s)=>(s.Hull.MaxShield+s.Hull.MaxArmor+s.Hull.MaxHull)-(s.FrontShield+s.RearShield+s.Armor+s.HullHp);
+    double frigateLoss=Loss(frigate), cruiserLoss=Loss(cruiser);
+    Assert(frigateLoss>30,$"frigate should take heavy ramming damage, got {frigateLoss}");
+    Assert(frigateLoss>cruiserLoss*3,$"frigate loss {frigateLoss} should dwarf cruiser loss {cruiserLoss}");
+    Assert(cruiserLoss<20,$"cruiser should take only a glancing scrape, got {cruiserLoss}");
+    Assert(w.Events.Any(e=>e.Kind=="ram_impact" && e.Detail.Contains("Cruiser") && e.Detail.Contains("Frigate")),"ram_impact event logged");
+    Assert(w.Impacts.Any(i=>i.Kind=="ram_impact"),"ram_impact CombatImpact emitted");
+    foreach(var s in w.Ships) Assert(double.IsFinite(s.X)&&double.IsFinite(s.Y)&&double.IsFinite(s.HullHp),"finite state after ram");
+});
+Test("Slice 14 friendly collision deals zero ramming damage",()=>{
+    var w=new CombatWorld{ ScenarioName="ram-friendly", Mode=CombatMode.Arena, Seed=1, RngState=1 };
+    var cruiser=CombatEngine.SpawnShip(w,"Cruiser",0,"cruiser_heavy",0,0,0,FleetOrder.Hold);
+    var frigate=CombatEngine.SpawnShip(w,"Frigate",0,"patrol_frigate",44,0,Math.PI,FleetOrder.Hold);
+    foreach(var s in w.Ships) foreach(var t in s.Turrets) t.Hp=0;
+    cruiser.Vx=50; frigate.Vx=-50;
+    CombatEngine.Step(w);
+    Assert(!w.Events.Any(e=>e.Kind=="ram_impact"),"no ram_impact event for friendly collision");
+    Assert(!w.Impacts.Any(i=>i.Kind=="ram_impact"),"no ram_impact impact for friendly collision");
+    Assert(cruiser.HullHp==cruiser.Hull.MaxHull && frigate.HullHp==frigate.Hull.MaxHull,"friendly hulls untouched");
+    Assert(cruiser.Armor==cruiser.Hull.MaxArmor && frigate.Armor==frigate.Hull.MaxArmor,"friendly armor untouched");
+});
 Console.WriteLine($"{passed} tests passed");

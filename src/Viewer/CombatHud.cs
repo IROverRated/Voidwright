@@ -226,7 +226,7 @@ public partial class Atlas
         {
             string kind = w.Events[i].Kind;
             string lk = kind.ToLowerInvariant();
-            bool notable = lk is "subsystem_disabled" or "subsystem_repaired" or "break_off" or "emergency_retreat" or "reinforcementsarrived" or "overload"
+            bool notable = lk is "subsystem_disabled" or "subsystem_repaired" or "break_off" or "emergency_retreat" or "reinforcementsarrived" or "overload" or "ram_impact"
                 || lk.Contains("destroyed");
             // Skip consecutive duplicates (e.g. repeated break-off lines for
             // the same ship) so every visible line adds fresh information.
